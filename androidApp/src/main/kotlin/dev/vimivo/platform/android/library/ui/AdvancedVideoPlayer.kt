@@ -1500,12 +1500,35 @@ private fun GeneralSection(
     }
     if (player.capabilities?.videoAdjustments == true) {
         val colour = player.videoColour
-        MenuHeading(Icons.Outlined.FitScreen, "Colour (debug build)")
+        MenuHeading(Icons.Outlined.FitScreen, "Picture colour")
         ColourSlider("Brightness", colour.brightness) { viewModel.setVideoColour(colour.copy(brightness = it)) }
         ColourSlider("Contrast", colour.contrast) { viewModel.setVideoColour(colour.copy(contrast = it)) }
         ColourSlider("Saturation", colour.saturation) { viewModel.setVideoColour(colour.copy(saturation = it)) }
         ColourSlider("Hue", colour.hue) { viewModel.setVideoColour(colour.copy(hue = it)) }
+        if (player.engine == dev.vimivo.playback.EngineId.MPV) {
+            ColourSlider("Gamma", colour.gamma) { viewModel.setVideoColour(colour.copy(gamma = it)) }
+        }
         SettingsRow(Icons.Outlined.Close, "Reset colour", onClick = { viewModel.setVideoColour(VideoAdjustments()) })
+    }
+    if (player.engine == dev.vimivo.playback.EngineId.MPV) {
+        MenuHeading(Icons.Outlined.FitScreen, "Deinterlace")
+        val deinterlaceModes = listOf(
+            dev.vimivo.playback.DeinterlaceMode.OFF,
+            dev.vimivo.playback.DeinterlaceMode.AUTO,
+            dev.vimivo.playback.DeinterlaceMode.YADIF,
+        )
+        androidx.compose.foundation.lazy.LazyRow(
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(deinterlaceModes.size) { idx ->
+                val mode = deinterlaceModes[idx]
+                AssistChip(
+                    onClick = { viewModel.setDeinterlaceMode(mode) },
+                    label = { Text(mode.name.lowercase().replaceFirstChar(Char::uppercase)) },
+                )
+            }
+        }
     }
     if (player.capabilities?.videoAdjustments == false && player.videoColour != VideoAdjustments()) {
         MenuHeading(Icons.Outlined.FitScreen, "Colour (debug build)")
@@ -1533,7 +1556,7 @@ private fun GeneralSection(
     when {
         abStart == null -> SettingsRow(Icons.Outlined.Repeat, "Set A at current position", onClick = viewModel::setAbRepeatStart)
         abEnd == null -> {
-            SettingsRow(Icons.Outlined.Repeat, "A: ${formatVideoTime(abStart)}", "Choose B at least one second later") {}
+            SettingsRow(Icons.Outlined.Repeat, "A: ${formatVideoTime(abStart)}", "Tap to seek to A · choose B at least 1s later", onClick = { viewModel.seekTo(abStart) })
             SettingsRow(Icons.Outlined.Repeat, "Set B at current position", onClick = viewModel::setAbRepeatEnd)
             SettingsRow(Icons.Outlined.Close, "Clear A–B repeat", onClick = viewModel::clearAbRepeat)
         }
@@ -1603,11 +1626,15 @@ private fun SubtitleAppearanceControls(
         valueRange = 0.02f..0.35f,
         modifier = Modifier.padding(horizontal = 20.dp),
     )
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        AssistChip({ onChange(appearance.copy(textColorArgb = 0xFFFFFFFF)) }, { Text("White") })
-        AssistChip({ onChange(appearance.copy(textColorArgb = 0xFFFFFF00)) }, { Text("Yellow") })
-        AssistChip({ onChange(appearance.copy(backgroundColorArgb = 0x00000000)) }, { Text("No background") })
-        AssistChip({ onChange(appearance.copy(backgroundColorArgb = 0x99000000)) }, { Text("Dark background") })
+    androidx.compose.foundation.lazy.LazyRow(
+        modifier = Modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item { AssistChip({ onChange(appearance.copy(textColorArgb = 0xFFFFFFFF)) }, { Text("White") }) }
+        item { AssistChip({ onChange(appearance.copy(textColorArgb = 0xFFFFFF00)) }, { Text("Yellow") }) }
+        item { AssistChip({ onChange(appearance.copy(backgroundColorArgb = 0x00000000)) }, { Text("No background") }) }
+        item { AssistChip({ onChange(appearance.copy(backgroundColorArgb = 0x99000000)) }, { Text("Dark background") }) }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         SubtitleEdgeStyle.entries.forEach { style ->

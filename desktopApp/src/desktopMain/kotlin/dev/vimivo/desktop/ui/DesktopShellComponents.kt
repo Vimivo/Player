@@ -214,6 +214,7 @@ internal fun DesktopSidebarView(
 ) {
     val scrollState = rememberScrollState()
     val colors = MaterialTheme.colorScheme
+    val strings = desktopStrings()
 
     Surface(
         modifier = modifier.fillMaxHeight(),
@@ -287,34 +288,65 @@ internal fun DesktopSidebarView(
 
             Spacer(Modifier.height(14.dp))
 
-            // Navigation groups
+            // Navigation groups (TOOLS collapses by default so the sidebar stays focused and uncluttered)
+            var toolsExpanded by remember(selected) {
+                mutableStateOf(
+                    DesktopNavGroups.firstOrNull { it.title == "TOOLS" }?.destinations?.contains(selected) == true,
+                )
+            }
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(scrollState),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 DesktopNavGroups.forEach { group ->
+                    val isCollapsible = group.title == "TOOLS" && !collapsed
+                    val showItems = !isCollapsible || toolsExpanded
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         if (!collapsed) {
-                            Text(
-                                text = group.title,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = 1.2.sp,
-                                    fontSize = 10.sp,
-                                ),
-                                color = colors.onSurfaceVariant.copy(alpha = 0.7f),
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .then(
+                                        if (isCollapsible) {
+                                            Modifier.clickable { toolsExpanded = !toolsExpanded }
+                                        } else {
+                                            Modifier
+                                        },
+                                    )
+                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = strings.groupTitle(group.title),
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        letterSpacing = 1.2.sp,
+                                        fontSize = 10.sp,
+                                    ),
+                                    color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+                                )
+                                if (isCollapsible) {
+                                    Text(
+                                        text = if (toolsExpanded) "▾" else "▸",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant.copy(alpha = 0.7f),
+                                    )
+                                }
+                            }
                         }
-                        group.destinations.forEach { dest ->
-                            DesktopSidebarRow(
-                                destination = dest,
-                                isSelected = selected == dest,
-                                collapsed = collapsed,
-                                onClick = { onDestinationSelected(dest) },
-                            )
+                        if (showItems) {
+                            group.destinations.forEach { dest ->
+                                DesktopSidebarRow(
+                                    destination = dest,
+                                    isSelected = selected == dest,
+                                    collapsed = collapsed,
+                                    onClick = { onDestinationSelected(dest) },
+                                )
+                            }
                         }
                     }
                 }
@@ -331,6 +363,8 @@ private fun DesktopSidebarRow(
     onClick: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = desktopStrings()
+    val label = strings.destinationTitle(destination)
     val backgroundColor = if (isSelected) {
         colors.primary.copy(alpha = 0.14f)
     } else {
@@ -375,7 +409,7 @@ private fun DesktopSidebarRow(
             )
             if (!collapsed) {
                 Text(
-                    text = destination.title,
+                    text = label,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
                     ),
@@ -1178,7 +1212,7 @@ internal fun DesktopPlaybackBarView(
             ) {
                 // LEFT: Artwork, Title, Artist, Favorite
                 Row(
-                    modifier = Modifier.width(260.dp),
+                    modifier = Modifier.weight(0.28f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -1214,7 +1248,7 @@ internal fun DesktopPlaybackBarView(
 
                 // CENTER: Transport & Seekbar
                 Column(
-                    modifier = Modifier.weight(1f).padding(horizontal = 24.dp),
+                    modifier = Modifier.weight(0.40f).padding(horizontal = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
@@ -1303,7 +1337,7 @@ internal fun DesktopPlaybackBarView(
                     ) {
                         Text(
                             text = formatDuration(state.positionMillis),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
                             color = colors.onSurfaceVariant,
                         )
 
@@ -1330,7 +1364,7 @@ internal fun DesktopPlaybackBarView(
                         } else {
                             Text(
                                 text = formatDuration(state.durationMillis ?: 0L),
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
                                 color = colors.onSurfaceVariant,
                             )
                         }
@@ -1339,7 +1373,7 @@ internal fun DesktopPlaybackBarView(
 
                 // RIGHT: Volume, Speed, EQ, Stats, Queue
                 Row(
-                    modifier = Modifier.width(260.dp),
+                    modifier = Modifier.weight(0.32f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End,
                 ) {
@@ -1364,7 +1398,7 @@ internal fun DesktopPlaybackBarView(
                         onValueChange = onSetVolume,
                         valueRange = 0f..maxVolume,
                         colors = SliderDefaults.colors(thumbColor = volumeTint, activeTrackColor = volumeTint),
-                        modifier = Modifier.width(96.dp).height(20.dp)
+                        modifier = Modifier.width(72.dp).height(20.dp)
                             .semantics { stateDescription = "Volume ${(state.volume * 100).roundToInt()} percent" },
                     )
                     Text(

@@ -84,6 +84,7 @@ class MpvPlayerEngine : PlayerEngine {
     private var renderer: DesktopVideoRenderer? = null
     private var videoSurface: Canvas? = null
     private var hwdecMode: HardwareAccelerationMode = HardwareAccelerationMode.AUTO
+    @Volatile private var pendingVideoQuality: VideoQualitySettings? = null
     private val audioChain = MpvAudioChain { filter -> setProperty("af", filter) }
 
     private val preparedNext = MpvPreparedNext(
@@ -391,7 +392,16 @@ class MpvPlayerEngine : PlayerEngine {
         command("add", "chapter", "-1")
     }
 
-    override fun applyVideoQuality(settings: VideoQualitySettings): Result<Unit> = action {
+    override fun applyVideoQuality(settings: VideoQualitySettings): Result<Unit> = synchronized(nativeLock) {
+        if (closed) return@synchronized Result.failure(IllegalStateException("Player is closed"))
+        if (context == null) {
+            pendingVideoQuality = settings
+            return@synchronized Result.success(Unit)
+        }
+        runCatching { applyVideoQualityNow(settings) }
+    }
+
+    private fun applyVideoQualityNow(settings: VideoQualitySettings) {
         settings.toMpvOptions().forEach { (name, value) -> setProperty(name, value) }
     }
 
@@ -618,6 +628,12 @@ class MpvPlayerEngine : PlayerEngine {
         audioChain.setSettings(effective)
         val active = effective.enabled || effective.volumeNormalization
         setProperty("balance", effective.balance.toString())
+        val replayGainValue = when (effective.replayGainMode) {
+            ReplayGainMode.OFF -> "no"
+            ReplayGainMode.TRACK -> "track"
+            ReplayGainMode.ALBUM -> "album"
+        }
+        setProperty("replaygain", replayGainValue)
         mutableAudio.value = AudioEnhancementState(
             capabilities = capabilities.audioEnhancements,
             settings = effective,
@@ -723,6 +739,10 @@ class MpvPlayerEngine : PlayerEngine {
         // Log lines arrive as events; the polling loop reads them (see handleLogMessages). "v" includes the renderer
         // name libmpv reports when its video output starts.
         loaded.mpv_request_log_messages(created, "v")
+        pendingVideoQuality?.let { quality ->
+            pendingVideoQuality = null
+            applyVideoQualityNow(quality)
+        }
     }
 
     private fun startPolling(expectedSession: Long) {
@@ -734,6 +754,7 @@ class MpvPlayerEngine : PlayerEngine {
                 var cachedAudio: List<TrackInfo> = emptyList()
                 var cachedVideo: List<TrackInfo> = emptyList()
                 var cachedSubtitle: List<TrackInfo> = emptyList()
+                var cachedChapters: List<ChapterInfo> = emptyList()
                 val emptyTags = PlaybackMetadata()
                 var cachedTags = emptyTags
                 var fastTagReads = 0
@@ -766,6 +787,7 @@ class MpvPlayerEngine : PlayerEngine {
                         cachedAudio = lists.audio
                         cachedVideo = lists.video
                         cachedSubtitle = lists.subtitle
+                        cachedChapters = getChapters()
                     }
                     // Retry late tags during startup, then use the track refresh cadence for untagged files.
                     val retryMissingTags = cachedTags == emptyTags && fastTagReads < 4
@@ -817,6 +839,7 @@ class MpvPlayerEngine : PlayerEngine {
                             audioTracks = cachedAudio,
                             videoTracks = cachedVideo,
                             subtitleTracks = cachedSubtitle,
+                            chapters = cachedChapters,
                             metadata = current.metadata.withTags(cachedTags),
                             sessionId = expectedSession,
                         )
@@ -954,7 +977,8 @@ class MpvPlayerEngine : PlayerEngine {
         private const val MPV_FORMAT_INT64 = 4
         private const val MPV_FORMAT_DOUBLE = 5
         private val SUPPORTED_SCHEMES = setOf(
-            "file", "http", "https", "rtsp", "rtsps", "rtp", "udp", "mms", "mmsh", "mmst", "bd",
+            "file", "http", "https", "rtsp", "rtsps", "rtp", "udp", "mms", "mmsh", "mmst", "bd", "dvd",
+            "av", "avfoundation", "dshow", "v4l2", "gdigrab", "x11grab",
         )
 
         /** libmpv `video-aspect-override` values; Fill keeps the source aspect and crops through `panscan`. */

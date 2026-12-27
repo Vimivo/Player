@@ -288,6 +288,64 @@ class LibraryViewModel(
     fun importFile(uri: String) = viewModelScope.launch { repository.importFile(uri).onFailure(::showError) }
     fun importFolder(uri: String) = viewModelScope.launch { repository.importFolder(uri).onFailure(::showError) }
 
+    /** Extracts audio in viewModelScope so dismissing a bottom sheet does not cancel extraction. */
+    fun extractAudio(
+        context: android.content.Context,
+        items: List<MediaItem>,
+        onResult: (String) -> Unit,
+    ) = viewModelScope.launch {
+        val appContext = context.applicationContext
+        var succeeded = 0
+        var lastError: String? = null
+        for (item in items) {
+            val uri = android.net.Uri.parse(item.uri)
+            val res = AndroidMediaConverter.extractAudio(appContext, uri, "${item.title}.m4a")
+            res.onSuccess { file ->
+                succeeded++
+                repository.importFile(android.net.Uri.fromFile(file).toString())
+            }.onFailure { err ->
+                lastError = err.message
+            }
+        }
+        val summary = when {
+            succeeded > 0 && lastError == null -> if (succeeded == 1) "Audio extracted to Music/Vimivo" else "Extracted audio from $succeeded videos"
+            succeeded > 0 -> "Extracted $succeeded; some failed: $lastError"
+            else -> "Extract failed: ${lastError ?: "Unsupported audio track"}"
+        }
+        onResult(summary)
+    }
+
+    /** Attempts to delete selected media via DocumentsContract/ContentResolver, then refreshes the index. */
+    fun deleteMedia(
+        context: android.content.Context,
+        items: List<MediaItem>,
+        onResult: (String) -> Unit,
+    ) = viewModelScope.launch {
+        val resolver = context.applicationContext.contentResolver
+        var deleted = 0
+        for (item in items) {
+            val uri = android.net.Uri.parse(item.uri)
+            val removed = runCatching {
+                when {
+                    android.provider.DocumentsContract.isDocumentUri(context, uri) ->
+                        android.provider.DocumentsContract.deleteDocument(resolver, uri)
+                    uri.scheme == "content" -> resolver.delete(uri, null, null) > 0
+                    uri.scheme == "file" -> java.io.File(uri.path ?: return@runCatching false).delete()
+                    else -> false
+                }
+            }.getOrDefault(false)
+            if (removed) deleted++
+        }
+        if (deleted > 0) {
+            repository.removeMissing()
+            repository.refresh()
+            load(reset = true)
+            onResult(if (deleted == 1) "Deleted 1 item" else "Deleted $deleted items")
+        } else {
+            onResult("Android requires system permission to delete files owned by other apps")
+        }
+    }
+
     fun toggleFavorite(item: MediaItem) = viewModelScope.launch {
         repository.setFavorite(item.id, !item.isFavorite).onFailure(::showError)
         load(reset = true)

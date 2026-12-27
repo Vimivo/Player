@@ -29,6 +29,8 @@ private struct Provider: TimelineProvider {
 
 private struct WidgetSnapshot: Codable { let title: String; let artist: String; let artworkPath: String?; let isPlaying: Bool; let positionSeconds: Double; let durationSeconds: Double; let updatedAt: Date }
 
+private let vimivoAuroraCyan = Color(red: 0.22, green: 0.74, blue: 0.97)
+
 private struct WidgetView: View {
     @Environment(\.widgetFamily) private var family
     let entry: Entry
@@ -38,20 +40,34 @@ private struct WidgetView: View {
                 artwork
                 VStack(alignment: .leading) { Text(entry.snapshot.title).font(.headline).lineLimit(1); Text(entry.snapshot.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
             }
-            if family != .systemSmall { ProgressView(value: progress).tint(.purple) }
+            if family != .systemSmall {
+                if entry.snapshot.isPlaying, entry.snapshot.duration > 0, let interval = playbackInterval {
+                    ProgressView(timerInterval: interval, countsDown: false)
+                        .labelsHidden()
+                        .tint(vimivoAuroraCyan)
+                } else {
+                    ProgressView(value: progress).tint(vimivoAuroraCyan)
+                }
+            }
             if #available(iOS 17.0, *) {
                 HStack { Button(intent: PreviousWidgetTrackIntent()) { Image(systemName: "backward.fill") }; Spacer(); Button(intent: ToggleWidgetPlaybackIntent()) { Image(systemName: entry.snapshot.isPlaying ? "pause.fill" : "play.fill") }; Spacer(); Button(intent: NextWidgetTrackIntent()) { Image(systemName: "forward.fill") } }.buttonStyle(.plain)
             }
-        }.containerBackground(for: .widget) { Color.indigo.opacity(0.14) }.widgetURL(URL(string: "vimivo://now-playing"))
+        }.containerBackground(for: .widget) { vimivoAuroraCyan.opacity(0.12) }.widgetURL(URL(string: "vimivo://now-playing"))
     }
     private var progress: Double { guard entry.snapshot.duration > 0 else { return 0 }; return min(max(entry.snapshot.position / entry.snapshot.duration, 0), 1) }
+    private var playbackInterval: ClosedRange<Date>? {
+        guard entry.snapshot.duration > 0 else { return nil }
+        let start = entry.snapshot.updatedAt.addingTimeInterval(-entry.snapshot.position)
+        let end = start.addingTimeInterval(entry.snapshot.duration)
+        return end > start ? start...end : nil
+    }
 
     @ViewBuilder private var artwork: some View {
         if let path = entry.snapshot.artworkPath,
            let image = UIImage(contentsOfFile: URL(string: path)?.path ?? path) {
             Image(uiImage: image).resizable().scaledToFill().frame(width: 42, height: 42).clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         } else {
-            Image(systemName: "music.note.list").font(.title2).foregroundStyle(.purple).frame(width: 42, height: 42)
+            Image(systemName: "music.note.list").font(.title2).foregroundStyle(vimivoAuroraCyan).frame(width: 42, height: 42)
         }
     }
 }
@@ -74,7 +90,7 @@ struct VimivoPlaybackLiveActivity: Widget {
                     HStack(spacing: 8) {
                         Image(systemName: "music.note")
                             .font(.title3)
-                            .foregroundStyle(.purple)
+                            .foregroundStyle(vimivoAuroraCyan)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(context.state.title)
                                 .font(.subheadline)
@@ -90,13 +106,13 @@ struct VimivoPlaybackLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     Image(systemName: context.state.isPlaying ? "waveform" : "pause.fill")
                         .font(.title3)
-                        .foregroundStyle(.purple)
+                        .foregroundStyle(vimivoAuroraCyan)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(spacing: 8) {
                         if context.state.durationSeconds > 0 {
                             ProgressView(value: min(max(context.state.positionSeconds / context.state.durationSeconds, 0), 1))
-                                .tint(.purple)
+                                .tint(vimivoAuroraCyan)
                         }
                         if #available(iOS 17.0, *) {
                             HStack {
@@ -118,13 +134,13 @@ struct VimivoPlaybackLiveActivity: Widget {
                 }
             } compactLeading: {
                 Image(systemName: "music.note")
-                    .foregroundStyle(.purple)
+                    .foregroundStyle(vimivoAuroraCyan)
             } compactTrailing: {
                 Image(systemName: context.state.isPlaying ? "waveform" : "pause.fill")
-                    .foregroundStyle(.purple)
+                    .foregroundStyle(vimivoAuroraCyan)
             } minimal: {
                 Image(systemName: context.state.isPlaying ? "waveform" : "music.note")
-                    .foregroundStyle(.purple)
+                    .foregroundStyle(vimivoAuroraCyan)
             }
             .widgetURL(URL(string: "vimivo://now-playing"))
         }
@@ -139,9 +155,9 @@ private struct LiveActivityLockScreenView: View {
         HStack(spacing: 12) {
             Image(systemName: "music.note.list")
                 .font(.title2)
-                .foregroundStyle(.purple)
+                .foregroundStyle(vimivoAuroraCyan)
                 .frame(width: 44, height: 44)
-                .background(Color.purple.opacity(0.15))
+                .background(vimivoAuroraCyan.opacity(0.15))
                 .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             VStack(alignment: .leading, spacing: 4) {
@@ -155,7 +171,7 @@ private struct LiveActivityLockScreenView: View {
 
                 if state.durationSeconds > 0 {
                     ProgressView(value: min(max(state.positionSeconds / state.durationSeconds, 0), 1))
-                        .tint(.purple)
+                        .tint(vimivoAuroraCyan)
                 }
             }
 

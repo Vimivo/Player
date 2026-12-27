@@ -7,6 +7,8 @@ import dev.vimivo.playback.ABRepeatRange
 import dev.vimivo.playback.AudioEnhancementCapabilities
 import dev.vimivo.playback.AudioEnhancementSettings
 import dev.vimivo.playback.AudioEnhancementState
+import dev.vimivo.playback.DeinterlaceMode
+import dev.vimivo.playback.EngineCapabilities
 import dev.vimivo.playback.ExternalSubtitle
 import dev.vimivo.playback.PlaybackEngineManager
 import dev.vimivo.playback.PlaybackState
@@ -77,6 +79,21 @@ class PlaybackDiagnostics {
 
     fun setAbRepeat(range: ABRepeatRange): Result<Unit> = manager?.setABRepeat(range)
         ?: Result.failure(IllegalStateException("Playback service is unavailable"))
+
+    fun activeCapabilities(): EngineCapabilities? = manager?.activeEngine?.value?.capabilities
+
+    fun setDeinterlaceMode(mode: DeinterlaceMode): Result<Unit> =
+        manager?.activeEngine?.value?.setDeinterlaceMode(mode)
+            ?: Result.failure(IllegalStateException("Playback service is unavailable"))
+
+    suspend fun reopenCurrent(positionMillis: Long, resumePlaying: Boolean): Result<Unit> {
+        val currentManager = manager ?: return Result.failure(IllegalStateException("Playback service is unavailable"))
+        val media = currentManager.state.value.media
+            ?: return Result.failure(IllegalStateException("Nothing is currently playing"))
+        return currentManager.open(media, positionMillis).also { result ->
+            if (result.isSuccess && resumePlaying) currentManager.play()
+        }
+    }
 
     fun applyVideoAdjustments(adjustments: VideoAdjustments): Result<Unit> =
         manager?.activeEngine?.value?.applyVideoAdjustments(adjustments)

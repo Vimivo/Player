@@ -68,13 +68,13 @@ internal class DesktopLibraryRepository(private val database: DesktopDatabase) {
         val baseSql = "SELECT $BASE_SELECT_COLUMNS $BASE_JOINS WHERE m.available=1 AND m.kind=?"
 
         if (trimmed.isEmpty()) {
-            connection.prepareStatement("$baseSql ORDER BY COALESCE(o.title,NULLIF(x.title,''),m.title) COLLATE NOCASE LIMIT 500").use { statement ->
+            connection.prepareStatement("$baseSql ORDER BY COALESCE(o.title,NULLIF(x.title,''),m.title) COLLATE NOCASE").use { statement ->
                 statement.setString(1, kind.name)
                 statement.executeQuery().use { rows -> buildList { while (rows.next()) add(rows.toMedia()) } }
             }
         } else {
             val ftsQuery = trimmed.replace("\"", "\"\"")
-            val ftsSql = "$baseSql AND m.id IN (SELECT media_id FROM media_fts WHERE media_fts MATCH ?) LIMIT 500"
+            val ftsSql = "$baseSql AND m.id IN (SELECT media_id FROM media_fts WHERE media_fts MATCH ?)"
             val unranked = runCatching {
                 connection.prepareStatement(ftsSql).use { statement ->
                     statement.setString(1, kind.name)
@@ -84,7 +84,7 @@ internal class DesktopLibraryRepository(private val database: DesktopDatabase) {
             }.getOrElse {
                 connection.prepareStatement(
                     "$baseSql AND (COALESCE(o.title,NULLIF(x.title,''),m.title) LIKE ? OR m.file_name LIKE ? " +
-                        "OR COALESCE(o.artist,x.artist) LIKE ? OR COALESCE(o.album,x.album) LIKE ?) LIMIT 500",
+                        "OR COALESCE(o.artist,x.artist) LIKE ? OR COALESCE(o.album,x.album) LIKE ?)",
                 ).use { statement ->
                     statement.setString(1, kind.name)
                     repeat(4) { statement.setString(it + 2, "%$trimmed%") }

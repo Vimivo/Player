@@ -10,6 +10,7 @@ import dev.vimivo.playback.ABRepeatRange
 import dev.vimivo.playback.AbRegionWatcher
 import dev.vimivo.playback.AudioEnhancementCapabilities
 import dev.vimivo.playback.AudioEnhancementState
+import dev.vimivo.playback.DeinterlaceMode
 import dev.vimivo.playback.EngineCapabilities
 import dev.vimivo.playback.EngineId
 import dev.vimivo.playback.ExternalSubtitle
@@ -23,6 +24,7 @@ import dev.vimivo.playback.PlayerEngineFactory
 import dev.vimivo.playback.SupportLevel
 import dev.vimivo.playback.TrackInfo
 import dev.vimivo.playback.TrackType
+import dev.vimivo.playback.VideoAdjustments
 import dev.vimivo.settings.DecoderPreference
 import dev.vimivo.settings.SettingsRepository
 import kotlinx.coroutines.CoroutineScope
@@ -180,8 +182,29 @@ class LibmpvPlayerEngine(
     }
 
     override fun setVolume(volume: Float): Result<Unit> = runCatching {
-        require(volume in 0f..1f) { "Volume must be between 0 and 1" }
+        require(volume in 0f..AndroidAudioEnhancementController.MAX_BOOST) { "Volume must be between 0 and 2" }
         setProperty("volume", (volume * MAX_VOLUME).toString())
+        mutableState.update { it.copy(volume = volume) }
+    }
+
+    override fun applyVideoAdjustments(adjustments: VideoAdjustments): Result<Unit> = runCatching {
+        checkOpen()
+        setProperty("brightness", adjustments.brightness.coerceIn(-100, 100).toString())
+        setProperty("contrast", adjustments.contrast.coerceIn(-100, 100).toString())
+        setProperty("saturation", adjustments.saturation.coerceIn(-100, 100).toString())
+        setProperty("gamma", adjustments.gamma.coerceIn(-100, 100).toString())
+        setProperty("hue", adjustments.hue.coerceIn(-100, 100).toString())
+        mutableState.update { it.copy(videoAdjustments = adjustments) }
+    }
+
+    override fun setDeinterlaceMode(mode: DeinterlaceMode): Result<Unit> = runCatching {
+        checkOpen()
+        when (mode) {
+            DeinterlaceMode.OFF -> setProperty("deinterlace", "no")
+            DeinterlaceMode.AUTO -> setProperty("deinterlace", "auto")
+            else -> setProperty("deinterlace", "yes")
+        }
+        mutableState.update { it.copy(deinterlaceMode = mode) }
     }
 
     override fun selectAudioTrack(trackId: String?): Result<Unit> = selectTrack("aid", trackId)
@@ -321,7 +344,7 @@ class LibmpvPlayerEngine(
         ),
         tracks = TrackLists(tracks(TrackType.AUDIO), tracks(TrackType.VIDEO), tracks(TrackType.SUBTITLE)),
         speed = property("speed")?.toFloatOrNull(),
-        volume = property("volume")?.toFloatOrNull()?.div(MAX_VOLUME)?.coerceIn(0f, 1f),
+        volume = property("volume")?.toFloatOrNull()?.div(MAX_VOLUME)?.coerceIn(0f, AndroidAudioEnhancementController.MAX_BOOST),
     )
 
     /**
@@ -491,6 +514,7 @@ class LibmpvPlayerEngine(
             "sub-font" to "Roboto",
             "network-timeout" to "15",
             "user-agent" to "Vimivo/1.0.0 (Android)",
+            "volume-max" to "200",
         )
 
         val CAPABILITIES = EngineCapabilities(
@@ -513,6 +537,7 @@ class LibmpvPlayerEngine(
             frameStepping = true,
             screenshots = true,
             abRepeat = true,
+            videoAdjustments = true,
             audioEnhancements = AudioEnhancementCapabilities(
                 pitchPreservation = true,
                 limitation = "The fallback engine plays without Vimivo's system equalizer. Effects are disabled " +

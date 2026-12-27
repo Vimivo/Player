@@ -2,7 +2,9 @@
 
 use crate::model::*;
 use rusqlite::{params, Connection, OptionalExtension, Result};
+use std::collections::HashMap;
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 pub struct VimivoDatabase {
     conn: Connection,
@@ -10,15 +12,40 @@ pub struct VimivoDatabase {
 
 pub const CURRENT_SCHEMA_VERSION: i32 = 7;
 
+fn now_epoch_millis() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredResumeState {
     pub position_millis: i64,
     pub completed: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredSmartPlaylist {
+    pub id: String,
+    pub name: String,
+    pub rule_json: String,
+    pub created_at_ms: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredMetadataOverride {
+    pub media_id: String,
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub album: Option<String>,
+    pub updated_at_ms: i64,
+}
+
 impl VimivoDatabase {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let conn = Connection::open(path)?;
+        Self::configure_pragmas(&conn, true)?;
         let mut db = Self { conn };
         db.migrate()?;
         Ok(db)
@@ -26,9 +53,18 @@ impl VimivoDatabase {
 
     pub fn open_in_memory() -> Result<Self> {
         let conn = Connection::open_in_memory()?;
+        Self::configure_pragmas(&conn, false)?;
         let mut db = Self { conn };
         db.migrate()?;
         Ok(db)
+    }
+
+    fn configure_pragmas(conn: &Connection, enable_wal: bool) -> Result<()> {
+        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")?;
+        if enable_wal {
+            let _ = conn.pragma_update(None, "journal_mode", "WAL");
+        }
+        Ok(())
     }
 
     pub fn version(&self) -> Result<i32> {
@@ -44,6 +80,15 @@ impl VimivoDatabase {
 
     pub fn migrate(&mut self) -> Result<()> {
         let from = self.version()?;
+        if from > CURRENT_SCHEMA_VERSION {
+            return Err(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_MISMATCH),
+                Some(format!(
+                    "Database schema version {} is newer than supported version {}",
+                    from, CURRENT_SCHEMA_VERSION
+                )),
+            ));
+        }
 
         if from < 1 {
             let tx = self.conn.transaction()?;
@@ -355,7 +400,17 @@ impl VimivoDatabase {
     pub fn get_media_item(&self, id: &str) -> Result<Option<MediaItem>> {
         self.conn
             .query_row(
-                "SELECT * FROM media_items WHERE id = ?1",
+                r#"
+                SELECT m.*,
+                       CASE WHEN f.media_id IS NOT NULL THEN 1 ELSE 0 END AS is_favorite,
+                       COALESCE(p.position_ms, h.position_millis, 0) AS last_playback_position_millis,
+                       h.last_played_at_millis AS last_played_at_epoch_millis
+                FROM media_items m
+                LEFT JOIN favorites f ON f.media_id = m.id
+                LEFT JOIN playback_positions p ON p.media_id = m.id
+                LEFT JOIN playback_history h ON h.media_id = m.id
+                WHERE m.id = ?1
+                "#,
                 params![id],
                 |row| Self::row_to_media_item(row),
             )
@@ -363,11 +418,21 @@ impl VimivoDatabase {
     }
 
     pub fn query_media_items(&self, query: &LibraryQuery) -> Result<LibraryPage> {
-        let mut sql = String::from("SELECT * FROM media_items WHERE 1=1 ");
+        let mut sql = String::from(
+            r#"SELECT m.*,
+                      CASE WHEN f.media_id IS NOT NULL THEN 1 ELSE 0 END AS is_favorite,
+                      COALESCE(p.position_ms, h.position_millis, 0) AS last_playback_position_millis,
+                      h.last_played_at_millis AS last_played_at_epoch_millis
+               FROM media_items m
+               LEFT JOIN favorites f ON f.media_id = m.id
+               LEFT JOIN playback_positions p ON p.media_id = m.id
+               LEFT JOIN playback_history h ON h.media_id = m.id
+               WHERE 1=1 "#,
+        );
         let mut params_vec: Vec<Box<dyn rusqlite::ToSql>> = Vec::new();
 
         if !query.text.is_empty() {
-            sql.push_str("AND (title LIKE ? OR artist LIKE ? OR album LIKE ?) ");
+            sql.push_str("AND (m.title LIKE ? OR m.artist LIKE ? OR m.album LIKE ?) ");
             let pattern = format!("%{}%", query.text);
             params_vec.push(Box::new(pattern.clone()));
             params_vec.push(Box::new(pattern.clone()));
@@ -375,7 +440,7 @@ impl VimivoDatabase {
         }
 
         if let Some(kind) = query.kind {
-            sql.push_str("AND kind = ? ");
+            sql.push_str("AND m.kind = ? ");
             let kind_str = match kind {
                 MediaKind::Audio => "AUDIO",
                 MediaKind::Video => "VIDEO",
@@ -385,35 +450,89 @@ impl VimivoDatabase {
         }
 
         if let Some(artist) = &query.artist {
-            sql.push_str("AND artist = ? ");
+            sql.push_str("AND m.artist = ? ");
             params_vec.push(Box::new(artist.clone()));
         }
 
+        if let Some(album_artist) = &query.album_artist {
+            sql.push_str("AND m.album_artist = ? ");
+            params_vec.push(Box::new(album_artist.clone()));
+        }
+
         if let Some(album) = &query.album {
-            sql.push_str("AND album = ? ");
+            sql.push_str("AND m.album = ? ");
             params_vec.push(Box::new(album.clone()));
         }
 
+        if let Some(genre) = &query.genre {
+            sql.push_str("AND m.genre = ? ");
+            params_vec.push(Box::new(genre.clone()));
+        }
+
         if let Some(folder) = &query.folder_path {
-            sql.push_str("AND folder_path = ? ");
+            sql.push_str("AND m.folder_path = ? ");
             params_vec.push(Box::new(folder.clone()));
         }
 
+        if !query.excluded_folder_paths.is_empty() {
+            let placeholders = vec!["?"; query.excluded_folder_paths.len()].join(", ");
+            sql.push_str(&format!(
+                "AND (m.folder_path IS NULL OR m.folder_path NOT IN ({})) ",
+                placeholders
+            ));
+            for excluded in &query.excluded_folder_paths {
+                params_vec.push(Box::new(excluded.clone()));
+            }
+        }
+
+        if query.favorites_only {
+            sql.push_str("AND f.media_id IS NOT NULL ");
+        }
+
+        if query.recently_played_only {
+            sql.push_str("AND h.last_played_at_millis IS NOT NULL ");
+        }
+
+        if query.recently_watched_only {
+            sql.push_str("AND m.kind = 'VIDEO' AND h.last_played_at_millis IS NOT NULL ");
+        }
+
+        if query.continue_watching_only {
+            sql.push_str(
+                "AND m.kind = 'VIDEO' AND COALESCE(p.position_ms, h.position_millis, 0) > 0 AND COALESCE(h.completed, p.completed, 0) = 0 ",
+            );
+        }
+
+        if let Some(min_dur) = query.minimum_duration_millis {
+            sql.push_str("AND m.duration_millis >= ? ");
+            params_vec.push(Box::new(min_dur));
+        }
+
+        if let Some(max_dur) = query.maximum_duration_millis {
+            sql.push_str("AND m.duration_millis <= ? ");
+            params_vec.push(Box::new(max_dur));
+        }
+
+        if let Some(mime) = &query.mime_type {
+            sql.push_str("AND m.mime_type = ? ");
+            params_vec.push(Box::new(mime.clone()));
+        }
+
         // Sorting
-        let sort_col = match query.sort {
-            LibrarySort::Title => "title",
-            LibrarySort::Artist => "artist",
-            LibrarySort::Album => "album",
-            LibrarySort::Duration => "duration_millis",
-            LibrarySort::DateAdded => "date_added_epoch_seconds",
-            LibrarySort::DateModified => "date_modified_epoch_seconds",
-            LibrarySort::FileSize => "size_bytes",
-            LibrarySort::TrackNumber => "track_number",
-            LibrarySort::LastPlayed => "date_modified_epoch_seconds",
+        let sort_expr = match query.sort {
+            LibrarySort::Title => "m.title COLLATE NOCASE",
+            LibrarySort::Artist => "m.artist COLLATE NOCASE",
+            LibrarySort::Album => "m.album COLLATE NOCASE",
+            LibrarySort::Duration => "m.duration_millis",
+            LibrarySort::DateAdded => "m.date_added_epoch_seconds",
+            LibrarySort::DateModified => "m.date_modified_epoch_seconds",
+            LibrarySort::FileSize => "m.size_bytes",
+            LibrarySort::TrackNumber => "m.track_number",
+            LibrarySort::LastPlayed => "COALESCE(h.last_played_at_millis, 0)",
         };
 
         let dir = if query.descending { "DESC" } else { "ASC" };
-        sql.push_str(&format!("ORDER BY {} COLLATE NOCASE {} ", sort_col, dir));
+        sql.push_str(&format!("ORDER BY {} {} ", sort_expr, dir));
 
         // Total count
         let count_sql = format!("SELECT COUNT(*) FROM ({})", sql);
@@ -538,11 +657,11 @@ impl VimivoDatabase {
             folder_path: row.get("folder_path")?,
             source,
             volume_name: row.get("volume_name")?,
-            is_favorite: false,
+            is_favorite: row.get::<_, i32>("is_favorite").unwrap_or(0) != 0,
             is_available: is_available_int != 0,
             bookmark_data: row.get("bookmark_data").ok().flatten(),
-            last_playback_position_millis: 0,
-            last_played_at_epoch_millis: None,
+            last_playback_position_millis: row.get::<_, i64>("last_playback_position_millis").unwrap_or(0),
+            last_played_at_epoch_millis: row.get::<_, Option<i64>>("last_played_at_epoch_millis").ok().flatten(),
         })
     }
 
@@ -554,7 +673,7 @@ impl VimivoDatabase {
         if is_fav {
             self.conn.execute(
                 "INSERT OR IGNORE INTO favorites (media_id, created_at_millis) VALUES (?1, ?2)",
-                params![media_id, 0],
+                params![media_id, now_epoch_millis()],
             )?;
         } else {
             self.conn.execute(
@@ -617,7 +736,7 @@ impl VimivoDatabase {
             INSERT OR REPLACE INTO lyrics (media_id, source, text, saved_at_millis)
             VALUES (?1, ?2, ?3, ?4)
             "#,
-            params![media_id, source, text, 0],
+            params![media_id, source, text, now_epoch_millis()],
         )?;
         Ok(())
     }
@@ -645,10 +764,14 @@ impl VimivoDatabase {
     pub fn update_playback_position(&self, media_id: &str, position_ms: i64, duration_ms: Option<i64>) -> Result<()> {
         self.conn.execute(
             r#"
-            INSERT OR REPLACE INTO playback_positions (media_id, position_ms, duration_ms, completed, updated_at_ms)
+            INSERT INTO playback_positions (media_id, position_ms, duration_ms, completed, updated_at_ms)
             VALUES (?1, ?2, ?3, 0, ?4)
+            ON CONFLICT(media_id) DO UPDATE SET
+                position_ms = excluded.position_ms,
+                duration_ms = COALESCE(excluded.duration_ms, playback_positions.duration_ms),
+                updated_at_ms = excluded.updated_at_ms
             "#,
-            params![media_id, position_ms, duration_ms, 0],
+            params![media_id, position_ms, duration_ms, now_epoch_millis()],
         )?;
         Ok(())
     }
@@ -851,11 +974,16 @@ impl VimivoDatabase {
     }
 
     pub fn delete_media_item(&self, id: &str) -> Result<()> {
-        self.conn.execute("DELETE FROM media_items WHERE id = ?1", params![id])?;
-        self.conn.execute("DELETE FROM favorites WHERE media_id = ?1", params![id])?;
-        self.conn.execute("DELETE FROM playlist_items WHERE media_id = ?1", params![id])?;
-        self.conn.execute("DELETE FROM playback_positions WHERE media_id = ?1", params![id])?;
-        self.conn.execute("DELETE FROM lyrics WHERE media_id = ?1", params![id])?;
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("DELETE FROM media_items WHERE id = ?1", params![id])?;
+        tx.execute("DELETE FROM favorites WHERE media_id = ?1", params![id])?;
+        tx.execute("DELETE FROM playlist_items WHERE media_id = ?1", params![id])?;
+        tx.execute("DELETE FROM playback_positions WHERE media_id = ?1", params![id])?;
+        tx.execute("DELETE FROM playback_history WHERE media_id = ?1", params![id])?;
+        tx.execute("DELETE FROM bookmarks WHERE media_id = ?1", params![id])?;
+        tx.execute("DELETE FROM user_metadata_overrides WHERE media_id = ?1", params![id])?;
+        tx.execute("DELETE FROM lyrics WHERE media_id = ?1", params![id])?;
+        tx.commit()?;
         Ok(())
     }
 
@@ -902,7 +1030,19 @@ impl VimivoDatabase {
     }
 
     pub fn get_all_media_items(&self) -> Result<Vec<MediaItem>> {
-        let mut stmt = self.conn.prepare("SELECT * FROM media_items ORDER BY title COLLATE NOCASE ASC")?;
+        let mut stmt = self.conn.prepare(
+            r#"
+            SELECT m.*,
+                   CASE WHEN f.media_id IS NOT NULL THEN 1 ELSE 0 END AS is_favorite,
+                   COALESCE(p.position_ms, h.position_millis, 0) AS last_playback_position_millis,
+                   h.last_played_at_millis AS last_played_at_epoch_millis
+            FROM media_items m
+            LEFT JOIN favorites f ON f.media_id = m.id
+            LEFT JOIN playback_positions p ON p.media_id = m.id
+            LEFT JOIN playback_history h ON h.media_id = m.id
+            ORDER BY m.title COLLATE NOCASE ASC
+            "#,
+        )?;
         let rows = stmt.query_map([], |row| Self::row_to_media_item(row))?;
         let mut items = Vec::new();
         for r in rows {
@@ -954,6 +1094,16 @@ impl VimivoDatabase {
     }
 
     pub fn get_all_playlists(&self) -> Result<Vec<StoredPlaylist>> {
+        let mut item_stmt = self.conn.prepare(
+            "SELECT playlist_id, media_id FROM playlist_items ORDER BY playlist_id ASC, position ASC",
+        )?;
+        let mut items_by_playlist: HashMap<String, Vec<String>> = HashMap::new();
+        let item_rows = item_stmt.query_map([], |ir| Ok((ir.get::<_, String>(0)?, ir.get::<_, String>(1)?)))?;
+        for pair in item_rows {
+            let (pid, mid) = pair?;
+            items_by_playlist.entry(pid).or_default().push(mid);
+        }
+
         let mut stmt = self.conn.prepare(
             "SELECT id, name, created_at_millis FROM playlists ORDER BY created_at_millis DESC",
         )?;
@@ -964,14 +1114,7 @@ impl VimivoDatabase {
         let mut playlists = Vec::new();
         for r in rows {
             let (pid, name, created_at) = r?;
-            let mut item_stmt = self.conn.prepare(
-                "SELECT media_id FROM playlist_items WHERE playlist_id = ?1 ORDER BY position ASC",
-            )?;
-            let item_rows = item_stmt.query_map(params![&pid], |ir| ir.get::<_, String>(0))?;
-            let mut media_ids = Vec::new();
-            for mid in item_rows {
-                media_ids.push(mid?);
-            }
+            let media_ids = items_by_playlist.remove(&pid).unwrap_or_default();
             playlists.push(StoredPlaylist {
                 id: pid,
                 name,
@@ -980,6 +1123,86 @@ impl VimivoDatabase {
             });
         }
         Ok(playlists)
+    }
+
+    // -----------------------------------------------------------------------
+    // Smart Playlists & User Metadata Overrides
+    // -----------------------------------------------------------------------
+
+    pub fn save_smart_playlist(&self, playlist: &StoredSmartPlaylist) -> Result<()> {
+        self.conn.execute(
+            r#"
+            INSERT INTO smart_playlists (id, name, rule_json, created_at_ms)
+            VALUES (?1, ?2, ?3, ?4)
+            ON CONFLICT(id) DO UPDATE SET name = excluded.name, rule_json = excluded.rule_json
+            "#,
+            params![playlist.id, playlist.name, playlist.rule_json, playlist.created_at_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_smart_playlists(&self) -> Result<Vec<StoredSmartPlaylist>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, rule_json, created_at_ms FROM smart_playlists ORDER BY created_at_ms DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(StoredSmartPlaylist {
+                id: r.get(0)?,
+                name: r.get(1)?,
+                rule_json: r.get(2)?,
+                created_at_ms: r.get(3)?,
+            })
+        })?;
+        let mut out = Vec::new();
+        for r in rows {
+            out.push(r?);
+        }
+        Ok(out)
+    }
+
+    pub fn delete_smart_playlist(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM smart_playlists WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn save_metadata_override(&self, override_row: &StoredMetadataOverride) -> Result<()> {
+        self.conn.execute(
+            r#"
+            INSERT INTO user_metadata_overrides (media_id, title, artist, album, updated_at_ms)
+            VALUES (?1, ?2, ?3, ?4, ?5)
+            ON CONFLICT(media_id) DO UPDATE SET
+                title = excluded.title,
+                artist = excluded.artist,
+                album = excluded.album,
+                updated_at_ms = excluded.updated_at_ms
+            "#,
+            params![
+                override_row.media_id,
+                override_row.title,
+                override_row.artist,
+                override_row.album,
+                override_row.updated_at_ms
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_metadata_override(&self, media_id: &str) -> Result<Option<StoredMetadataOverride>> {
+        self.conn
+            .query_row(
+                "SELECT media_id, title, artist, album, updated_at_ms FROM user_metadata_overrides WHERE media_id = ?1",
+                params![media_id],
+                |r| {
+                    Ok(StoredMetadataOverride {
+                        media_id: r.get(0)?,
+                        title: r.get(1)?,
+                        artist: r.get(2)?,
+                        album: r.get(3)?,
+                        updated_at_ms: r.get(4)?,
+                    })
+                },
+            )
+            .optional()
     }
 }
 
@@ -1089,5 +1312,67 @@ mod tests {
         let (loaded_ids, loaded_idx) = db.load_queue().unwrap();
         assert_eq!(loaded_ids, ids);
         assert_eq!(loaded_idx, 1);
+    }
+
+    #[test]
+    fn test_extended_query_filters_and_cascade_cleanup() {
+        let db = VimivoDatabase::open_in_memory().unwrap();
+        let mut a = MediaItem::new("a1", "file:///music/a.flac", "Alpha", MediaKind::Audio);
+        a.genre = Some("Jazz".into());
+        a.folder_path = Some("/music/public".into());
+        a.duration_millis = Some(180_000);
+        let mut v = MediaItem::new("v1", "file:///videos/hidden/v.mp4", "Secret Video", MediaKind::Video);
+        v.folder_path = Some("/videos/hidden".into());
+        v.duration_millis = Some(600_000);
+        db.upsert_media_item(&a).unwrap();
+        db.upsert_media_item(&v).unwrap();
+        db.set_favorite("a1", true).unwrap();
+        db.record_play_start("v1", 5_000).unwrap();
+        db.save_position("v1", 120_000, false, 6_000).unwrap();
+
+        // Excluded folder filter
+        let mut q = LibraryQuery::default();
+        q.excluded_folder_paths = vec!["/videos/hidden".into()];
+        let page = db.query_media_items(&q).unwrap();
+        assert_eq!(page.total_count, 1);
+        assert_eq!(page.items[0].id.0, "a1");
+        assert!(page.items[0].is_favorite);
+
+        // Continue watching filter
+        let mut cw = LibraryQuery::default();
+        cw.continue_watching_only = true;
+        let cw_page = db.query_media_items(&cw).unwrap();
+        assert_eq!(cw_page.total_count, 1);
+        assert_eq!(cw_page.items[0].id.0, "v1");
+        assert_eq!(cw_page.items[0].last_playback_position_millis, 120_000);
+
+        // Smart playlist & metadata override CRUD + cascade delete
+        db.save_smart_playlist(&StoredSmartPlaylist {
+            id: "sp-1".into(),
+            name: "Jazz".into(),
+            rule_json: "{}".into(),
+            created_at_ms: 100,
+        }).unwrap();
+        assert_eq!(db.get_smart_playlists().unwrap().len(), 1);
+
+        db.save_metadata_override(&StoredMetadataOverride {
+            media_id: "v1".into(),
+            title: Some("Renamed".into()),
+            artist: None,
+            album: None,
+            updated_at_ms: 200,
+        }).unwrap();
+        assert_eq!(db.get_metadata_override("v1").unwrap().unwrap().title.as_deref(), Some("Renamed"));
+
+        db.delete_media_item("v1").unwrap();
+        assert!(db.get_metadata_override("v1").unwrap().is_none());
+        assert!(db.get_history().unwrap().is_empty());
+    }
+
+    #[test]
+    fn test_schema_downgrade_guard_rejects_future_version() {
+        let mut db = VimivoDatabase::open_in_memory().unwrap();
+        db.set_version(CURRENT_SCHEMA_VERSION + 1).unwrap();
+        assert!(db.migrate().is_err());
     }
 }

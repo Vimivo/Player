@@ -114,6 +114,8 @@ class PlaybackViewModel(
     val state: StateFlow<PlaybackUiState> = mutableState.asStateFlow()
     val sleepTimerState = sleepTimer.state
     val audioEnhancementState = diagnostics.audio
+    private val multiQueue = dev.vimivo.playback.MultiQueueManager()
+    val multiQueueState = multiQueue.state
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = publish(
@@ -147,8 +149,13 @@ class PlaybackViewModel(
                     delay(POSITION_TICK_MILLIS)
                     val current = player ?: break
                     val position = current.currentPosition.coerceAtLeast(0)
-                    mutableState.update {
-                        it.copy(positionMillis = position, bufferedPositionMillis = current.bufferedPosition.coerceAtLeast(0))
+                    mutableState.update { state ->
+                        val activeLyric = state.lyrics?.findActiveLineIndex(position) ?: -1
+                        state.copy(
+                            positionMillis = position,
+                            bufferedPositionMillis = current.bufferedPosition.coerceAtLeast(0),
+                            currentLyricIndex = activeLyric,
+                        )
                     }
                     reportSeekPosition(current, position)
                 }
@@ -156,15 +163,16 @@ class PlaybackViewModel(
         }
         viewModelScope.launch {
             diagnostics.state.collect { engineState ->
+                val mediaUriKey = engineState.media?.uri ?: currentMediaId
                 mutableState.value = mutableState.value.copy(
                     engine = engineState.engine,
                     capabilities = engineState.engine?.let { engine ->
-                        if (engineState.media == null) null else diagnosticsCapabilities(engine)
+                        if (engineState.media == null) null else diagnostics.activeCapabilities() ?: diagnosticsCapabilities(engine)
                     },
                     audioTracks = engineState.audioTracks,
                     videoTracks = engineState.videoTracks,
                     subtitleTracks = engineState.subtitleTracks,
-                    decoderMode = resolveDecoderMode(engineState.engine, currentMediaId),
+                    decoderMode = resolveDecoderMode(engineState.engine, mediaUriKey),
                 )
             }
         }
@@ -178,17 +186,23 @@ class PlaybackViewModel(
     }
 
     fun setDecoderMode(mode: dev.vimivo.playback.MobileDecoderMode) {
-        val currentUri = state.value.current?.mediaId ?: return
-        dev.vimivo.playback.InMemoryDecoderPreferenceStore.shared.setDecoderForMedia(currentUri, mode)
+        val currentItem = state.value.current ?: return
+        val mediaUri = currentItem.localConfiguration?.uri?.toString() ?: currentItem.mediaId
+        dev.vimivo.playback.InMemoryDecoderPreferenceStore.shared.setDecoderForMedia(mediaUri, mode)
         mutableState.update { it.copy(decoderMode = mode) }
         val currentPos = state.value.positionMillis
         val wasPlaying = state.value.isPlaying
         viewModelScope.launch {
-            val p = player ?: return@launch
-            p.seekTo(currentPos)
-            if (wasPlaying) p.play()
+            diagnostics.reopenCurrent(currentPos, wasPlaying).onFailure {
+                val p = player ?: return@onFailure
+                p.seekTo(currentPos)
+                if (wasPlaying) p.play()
+            }
         }
     }
+
+    fun setDeinterlaceMode(mode: dev.vimivo.playback.DeinterlaceMode) =
+        reportTrackResult(diagnostics.setDeinterlaceMode(mode))
 
     fun togglePlayback() = player?.let {
         when {
@@ -213,6 +227,92 @@ class PlaybackViewModel(
     fun playQueueIndex(index: Int) = player?.seekToDefaultPosition(index)
     fun removeQueueItem(index: Int) = player?.removeMediaItem(index)
     fun moveQueueItem(from: Int, to: Int) = player?.moveMediaItem(from, to)
+
+    fun switchQueueLane(targetLane: dev.vimivo.playback.QueueLane) {
+        val currentSnapshot = buildQueueSnapshot()
+        val restored = multiQueue.switchLane(targetLane, currentSnapshot) ?: return
+        applyQueueSnapshot(restored)
+    }
+
+    fun saveQueueSnapshot(name: String) {
+        val snapshot = buildQueueSnapshot() ?: return
+        val lane = currentQueueLane()
+        multiQueue.saveNamedSnapshot(
+            name = name.ifBlank { "Queue ${System.currentTimeMillis() % 1000}" },
+            snapshot = snapshot,
+            lane = lane,
+            nowEpochMillis = System.currentTimeMillis(),
+        )
+    }
+
+    fun restoreQueueSnapshot(id: String) {
+        val entry = multiQueue.findNamedSnapshot(id) ?: return
+        multiQueue.recordActiveSnapshot(currentQueueLane(), buildQueueSnapshot())
+        multiQueue.recordActiveSnapshot(entry.lane, entry.snapshot)
+        applyQueueSnapshot(entry.snapshot)
+    }
+
+    fun deleteQueueSnapshot(id: String) = multiQueue.deleteNamedSnapshot(id)
+
+    private fun currentQueueLane(): dev.vimivo.playback.QueueLane {
+        val current = state.value.current ?: state.value.queue.firstOrNull()
+        val isVideo = current?.localConfiguration?.mimeType?.startsWith("video/") == true
+        return if (isVideo) dev.vimivo.playback.QueueLane.VIDEO else dev.vimivo.playback.QueueLane.MUSIC
+    }
+
+    private fun buildQueueSnapshot(): dev.vimivo.playback.PlaybackQueueSnapshot? {
+        val s = state.value
+        if (s.queue.isEmpty()) return null
+        val items = s.queue.mapIndexed { idx, media3 ->
+            dev.vimivo.playback.QueueItem(
+                queueId = (idx + 1).toLong(),
+                media = dev.vimivo.core.model.MediaItem(
+                    id = MediaId(media3.mediaId),
+                    uri = media3.localConfiguration?.uri?.toString().orEmpty(),
+                    title = media3.mediaMetadata.title?.toString() ?: media3.mediaId,
+                    kind = if (media3.localConfiguration?.mimeType?.startsWith("video/") == true) {
+                        dev.vimivo.core.model.MediaKind.VIDEO
+                    } else {
+                        dev.vimivo.core.model.MediaKind.AUDIO
+                    },
+                    artist = media3.mediaMetadata.artist?.toString(),
+                    album = media3.mediaMetadata.albumTitle?.toString(),
+                    artworkUri = media3.mediaMetadata.artworkUri?.toString(),
+                    durationMillis = media3.mediaMetadata.durationMs,
+                ),
+            )
+        }
+        val currentId = items.getOrNull(s.currentIndex)?.queueId ?: items.firstOrNull()?.queueId
+        val repeat = when (s.repeatMode) {
+            Player.REPEAT_MODE_ONE -> dev.vimivo.playback.QueueRepeatMode.ONE
+            Player.REPEAT_MODE_ALL -> dev.vimivo.playback.QueueRepeatMode.ALL
+            else -> dev.vimivo.playback.QueueRepeatMode.OFF
+        }
+        return dev.vimivo.playback.PlaybackQueueSnapshot(
+            sourceItems = items,
+            playbackItems = items,
+            currentQueueId = currentId,
+            shuffleEnabled = s.shuffleEnabled,
+            repeatMode = repeat,
+        )
+    }
+
+    private fun applyQueueSnapshot(snapshot: dev.vimivo.playback.PlaybackQueueSnapshot) {
+        val p = player ?: return
+        if (snapshot.playbackItems.isEmpty()) return
+        val startIndex = snapshot.playbackItems
+            .indexOfFirst { it.queueId == snapshot.currentQueueId }
+            .coerceAtLeast(0)
+        p.setMediaItems(snapshot.playbackItems.map { it.media.toMedia3() }, startIndex, 0L)
+        p.shuffleModeEnabled = snapshot.shuffleEnabled
+        p.repeatMode = when (snapshot.repeatMode) {
+            dev.vimivo.playback.QueueRepeatMode.ONE -> Player.REPEAT_MODE_ONE
+            dev.vimivo.playback.QueueRepeatMode.ALL -> Player.REPEAT_MODE_ALL
+            dev.vimivo.playback.QueueRepeatMode.OFF -> Player.REPEAT_MODE_OFF
+        }
+        p.prepare()
+        p.play()
+    }
     fun toggleShuffle() { player?.let { it.shuffleModeEnabled = !it.shuffleModeEnabled } }
 
     /** Loop on repeats the current item; off returns to no repeat. */
@@ -406,6 +506,16 @@ class PlaybackViewModel(
             List(count, player::getMediaItemAt)
         } else {
             previous.queue
+        }
+        if (queue.isNotEmpty() && previous.queue.isNotEmpty()) {
+            val prevVideo = previous.current?.localConfiguration?.mimeType?.startsWith("video/") == true
+            val nowVideo = current?.localConfiguration?.mimeType?.startsWith("video/") == true
+            if (prevVideo != nowVideo) {
+                val prevLane = if (prevVideo) dev.vimivo.playback.QueueLane.VIDEO else dev.vimivo.playback.QueueLane.MUSIC
+                val nextLane = if (nowVideo) dev.vimivo.playback.QueueLane.VIDEO else dev.vimivo.playback.QueueLane.MUSIC
+                multiQueue.recordActiveSnapshot(prevLane, buildQueueSnapshot())
+                multiQueue.recordActiveSnapshot(nextLane, null)
+            }
         }
         mutableState.value = PlaybackUiState(
             connected = true,

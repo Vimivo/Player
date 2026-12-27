@@ -1,7 +1,9 @@
 package dev.vimivo.platform.android.library.ui
 
 import android.content.ContentResolver
+import android.content.Context
 import android.net.Uri
+import android.net.wifi.WifiManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -85,7 +87,17 @@ internal fun CastSheet(session: CastSession, media: MediaItem?, onPausePlayback:
 
     LaunchedEffect(round) {
         searching = true
-        renderers = withContext(Dispatchers.IO) { DlnaDiscovery.discover() }
+        renderers = withContext(Dispatchers.IO) {
+            val wifi = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            val lock = runCatching { wifi?.createMulticastLock("vimivo-dlna-discovery") }.getOrNull()
+            try {
+                lock?.setReferenceCounted(true)
+                runCatching { lock?.acquire() }
+                DlnaDiscovery.discover()
+            } finally {
+                if (lock?.isHeld == true) runCatching { lock.release() }
+            }
+        }
         searching = false
     }
 

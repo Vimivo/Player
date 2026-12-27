@@ -67,7 +67,7 @@ void onButton(SystemMediaTransportControls const &, SystemMediaTransportControls
     case SystemMediaTransportControlsButton::Pause: callJava("remotePause", "()V"); break;
     case SystemMediaTransportControlsButton::Next: callJava("remoteNext", "()V"); break;
     case SystemMediaTransportControlsButton::Previous: callJava("remotePrevious", "()V"); break;
-    case SystemMediaTransportControlsButton::Stop: callJava("remotePause", "()V"); break;
+    case SystemMediaTransportControlsButton::Stop: callJava("remoteStop", "()V"); break;
     default: break;
     }
 }

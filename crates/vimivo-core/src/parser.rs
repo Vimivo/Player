@@ -3,6 +3,7 @@
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 // ---------------------------------------------------------------------------
 // 1. Title Parser
@@ -50,20 +51,31 @@ impl TitleParser {
             .next()
             .unwrap_or(file_name);
 
-        let ext_re = Regex::new(r"\.[A-Za-z0-9]{2,4}$").unwrap();
+        static EXT_RE: OnceLock<Regex> = OnceLock::new();
+        static NOISE_RE: OnceLock<Regex> = OnceLock::new();
+        static EPISODE_RE: OnceLock<Regex> = OnceLock::new();
+        static ALT_EPISODE_RE: OnceLock<Regex> = OnceLock::new();
+        static YEAR_RE: OnceLock<Regex> = OnceLock::new();
+        static BRACKETS_RE: OnceLock<Regex> = OnceLock::new();
+        static SEPARATORS_RE: OnceLock<Regex> = OnceLock::new();
+        static SPACES_RE: OnceLock<Regex> = OnceLock::new();
+
+        let ext_re = EXT_RE.get_or_init(|| Regex::new(r"\.[A-Za-z0-9]{2,4}$").unwrap());
         let name_without_ext = ext_re.replace(name, "").to_string();
         let raw = name_without_ext.clone();
 
-        let noise_re = Regex::new(
-            r"(?i)\b(2160p|1440p|1080p|1080i|720p|576p|480p|4k|uhd|hdr10?|dolby ?vision|bluray|blu-ray|bdrip|brrip|webrip|web-dl|webdl|hdrip|dvdrip|dvdscr|hdtv|remux|x264|x265|h ?264|h ?265|hevc|avc|xvid|divx|aac|ac3|eac3|dts|truehd|atmos|flac|10bit|8bit|proper|repack|extended|unrated|remastered|imax|multi|dual[ -]?audio|subbed|dubbed|yify|yts|rarbg|ettv|eztv)\b",
-        ).unwrap();
+        let noise_re = NOISE_RE.get_or_init(|| {
+            Regex::new(
+                r"(?i)\b(2160p|1440p|1080p|1080i|720p|576p|480p|4k|uhd|hdr10?|dolby ?vision|bluray|blu-ray|bdrip|brrip|webrip|web-dl|webdl|hdrip|dvdrip|dvdscr|hdtv|remux|x264|x265|h ?264|h ?265|hevc|avc|xvid|divx|aac|ac3|eac3|dts|truehd|atmos|flac|10bit|8bit|proper|repack|extended|unrated|remastered|imax|multi|dual[ -]?audio|subbed|dubbed|yify|yts|rarbg|ettv|eztv)\b",
+            ).unwrap()
+        });
 
-        let episode_re = Regex::new(r"(?i)\bS(\d{1,2})[ ._-]?E(\d{1,3})\b").unwrap();
-        let alt_episode_re = Regex::new(r"(?i)\b(\d{1,2})x(\d{2,3})\b").unwrap();
-        let year_re = Regex::new(r"\b(19[2-9][0-9]|20[0-4][0-9])\b").unwrap();
-        let brackets_re = Regex::new(r"[\[({][^\])}]*[\])}]").unwrap();
-        let separators_re = Regex::new(r"[._]+").unwrap();
-        let spaces_re = Regex::new(r"\s+").unwrap();
+        let episode_re = EPISODE_RE.get_or_init(|| Regex::new(r"(?i)\bS(\d{1,2})[ ._-]?E(\d{1,3})\b").unwrap());
+        let alt_episode_re = ALT_EPISODE_RE.get_or_init(|| Regex::new(r"(?i)\b(\d{1,2})x(\d{2,3})\b").unwrap());
+        let year_re = YEAR_RE.get_or_init(|| Regex::new(r"\b(19[2-9][0-9]|20[0-4][0-9])\b").unwrap());
+        let brackets_re = BRACKETS_RE.get_or_init(|| Regex::new(r"[\[({][^\])}]*[\])}]").unwrap());
+        let separators_re = SEPARATORS_RE.get_or_init(|| Regex::new(r"[._]+").unwrap());
+        let spaces_re = SPACES_RE.get_or_init(|| Regex::new(r"\s+").unwrap());
 
         // If handwritten with normal spaces and no release tags, keep as is
         let dotted = raw.contains('.') || raw.contains('_');
@@ -195,8 +207,10 @@ pub struct LrcLyricsParser;
 
 impl LrcLyricsParser {
     pub fn parse(text: &str, source_uri: &str) -> LyricsDocument {
-        let timestamp_re = Regex::new(r"\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]").unwrap();
-        let meta_re = Regex::new(r"(?i)^\[(ti|ar|al|by|offset|length|re|ve):(.*)\]$").unwrap();
+        static TIMESTAMP_RE: OnceLock<Regex> = OnceLock::new();
+        static META_RE: OnceLock<Regex> = OnceLock::new();
+        let timestamp_re = TIMESTAMP_RE.get_or_init(|| Regex::new(r"\[(\d{1,3}):(\d{2})(?:[.:](\d{1,3}))?\]").unwrap());
+        let meta_re = META_RE.get_or_init(|| Regex::new(r"(?i)^\[(ti|ar|al|by|offset|length|re|ve):(.*)\]$").unwrap());
 
         let mut metadata = HashMap::new();
         let mut offset_millis = 0i64;
@@ -298,7 +312,8 @@ pub struct PlaylistM3uHandler;
 
 impl PlaylistM3uHandler {
     pub fn parse(content: &str, default_name: &str) -> ParsedPlaylist {
-        let extinf_re = Regex::new(r"^#EXTINF:(-?\d+)\s*,\s*(.*)$").unwrap();
+        static EXTINF_RE: OnceLock<Regex> = OnceLock::new();
+        let extinf_re = EXTINF_RE.get_or_init(|| Regex::new(r"^#EXTINF:(-?\d+)\s*,\s*(.*)$").unwrap());
         let mut entries = Vec::new();
         let mut pending_title = None;
         let mut pending_duration = None;
@@ -351,7 +366,8 @@ impl PlaylistPlsHandler {
     }
 
     pub fn parse(content: &str, default_name: &str) -> ParsedPlaylist {
-        let key_re = Regex::new(r"(?i)^(File|Title|Length)(\d+)$").unwrap();
+        static KEY_RE: OnceLock<Regex> = OnceLock::new();
+        let key_re = KEY_RE.get_or_init(|| Regex::new(r"(?i)^(File|Title|Length)(\d+)$").unwrap());
         let mut files: HashMap<i32, String> = HashMap::new();
         let mut titles: HashMap<i32, String> = HashMap::new();
         let mut lengths: HashMap<i32, i32> = HashMap::new();
@@ -431,8 +447,14 @@ impl PlaylistXspfHandler {
             return Err("Not an XSPF playlist".into());
         }
 
-        let track_list_re = Regex::new(r"(?is)<trackList\b[^>]*>(.*?)</trackList>").unwrap();
-        let track_re = Regex::new(r"(?is)<track\b[^>]*>(.*?)</track>").unwrap();
+        static TRACK_LIST_RE: OnceLock<Regex> = OnceLock::new();
+        static TRACK_RE: OnceLock<Regex> = OnceLock::new();
+        static TITLE_RE: OnceLock<Regex> = OnceLock::new();
+        static LOC_RE: OnceLock<Regex> = OnceLock::new();
+        static DUR_RE: OnceLock<Regex> = OnceLock::new();
+
+        let track_list_re = TRACK_LIST_RE.get_or_init(|| Regex::new(r"(?is)<trackList\b[^>]*>(.*?)</trackList>").unwrap());
+        let track_re = TRACK_RE.get_or_init(|| Regex::new(r"(?is)<track\b[^>]*>(.*?)</track>").unwrap());
 
         let track_list_content = track_list_re
             .captures(content)
@@ -440,9 +462,9 @@ impl PlaylistXspfHandler {
             .map(|m| m.as_str())
             .unwrap_or(content);
 
-        let title_re = Regex::new(r"(?is)<title\b[^>]*>(.*?)</title>").unwrap();
-        let loc_re = Regex::new(r"(?is)<location\b[^>]*>(.*?)</location>").unwrap();
-        let dur_re = Regex::new(r"(?is)<duration\b[^>]*>(.*?)</duration>").unwrap();
+        let title_re = TITLE_RE.get_or_init(|| Regex::new(r"(?is)<title\b[^>]*>(.*?)</title>").unwrap());
+        let loc_re = LOC_RE.get_or_init(|| Regex::new(r"(?is)<location\b[^>]*>(.*?)</location>").unwrap());
+        let dur_re = DUR_RE.get_or_init(|| Regex::new(r"(?is)<duration\b[^>]*>(.*?)</duration>").unwrap());
 
         let playlist_name = title_re
             .captures(&content[..track_list_re.find(content).map(|m| m.start()).unwrap_or(content.len())])

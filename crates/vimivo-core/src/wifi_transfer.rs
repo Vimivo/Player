@@ -77,7 +77,8 @@ impl WifiTransferServer {
     }
 
     fn handle_connection(stream: &mut TcpStream, device_name: &str, storage_dir: &std::path::Path) {
-        let Some(request) = Self::read_request_headers(BufReader::new(&mut *stream)) else {
+        let mut reader = BufReader::new(&mut *stream);
+        let Some(request) = Self::read_request_headers(&mut reader) else {
             return;
         };
         let first_line = request.lines().next().unwrap_or("");
@@ -95,8 +96,9 @@ impl WifiTransferServer {
             );
             let _ = stream.write_all(response.as_bytes());
         } else if method == "GET" && path.starts_with("/download/") {
-            let file_name = path.trim_start_matches("/download/");
-            let sanitized = WifiTransferEngine::sanitize_filename(file_name);
+            let raw_name = path.trim_start_matches("/download/");
+            let decoded_name = url_decode(raw_name);
+            let sanitized = WifiTransferEngine::sanitize_filename(&decoded_name);
             let file_path = storage_dir.join(&sanitized);
 
             if let Ok(metadata) = std::fs::metadata(&file_path) {
@@ -142,12 +144,127 @@ impl WifiTransferServer {
                 let _ = stream.write_all(not_found.as_bytes());
             }
         } else if method == "POST" && path == "/upload" {
-            let response = "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK";
-            let _ = stream.write_all(response.as_bytes());
+            const MAX_UPLOAD_BYTES: u64 = 256 * 1024 * 1024;
+            let content_length = request.lines().find_map(|line| {
+                let (k, v) = line.split_once(':')?;
+                if k.eq_ignore_ascii_case("content-length") {
+                    v.trim().parse::<u64>().ok()
+                } else {
+                    None
+                }
+            });
+            let content_type = request.lines().find_map(|line| {
+                let (k, v) = line.split_once(':')?;
+                if k.eq_ignore_ascii_case("content-type") {
+                    Some(v.trim().to_string())
+                } else {
+                    None
+                }
+            });
+
+            let Some(len) = content_length else {
+                let bad = "HTTP/1.1 411 Length Required\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                let _ = stream.write_all(bad.as_bytes());
+                return;
+            };
+            if len == 0 || len > MAX_UPLOAD_BYTES {
+                let too_large = "HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                let _ = stream.write_all(too_large.as_bytes());
+                return;
+            }
+
+            let mut body = Vec::with_capacity(len.min(1024 * 1024) as usize);
+            if reader.take(len).read_to_end(&mut body).is_err() {
+                let err = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                let _ = stream.write_all(err.as_bytes());
+                return;
+            }
+
+            let saved = match content_type.as_deref().and_then(extract_multipart_boundary) {
+                Some(boundary) => Self::save_multipart_upload(&body, &boundary, storage_dir),
+                None => {
+                    let raw_name = request
+                        .lines()
+                        .find_map(|line| {
+                            let (k, v) = line.split_once(':')?;
+                            if k.eq_ignore_ascii_case("x-filename") {
+                                Some(url_decode(v.trim()))
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or_else(|| "uploaded_media.bin".to_string());
+                    let sanitized = WifiTransferEngine::sanitize_filename(&raw_name);
+                    std::fs::create_dir_all(storage_dir)
+                        .and_then(|_| std::fs::write(storage_dir.join(&sanitized), &body))
+                        .map(|_| sanitized)
+                }
+            };
+
+            match saved {
+                Ok(saved_name) => {
+                    let msg = format!("Saved {}", saved_name);
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        msg.len(),
+                        msg
+                    );
+                    let _ = stream.write_all(response.as_bytes());
+                }
+                Err(_) => {
+                    let err = "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                    let _ = stream.write_all(err.as_bytes());
+                }
+            }
         } else {
             let not_found = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
             let _ = stream.write_all(not_found.as_bytes());
         }
+    }
+
+    fn save_multipart_upload(
+        body: &[u8],
+        boundary: &str,
+        storage_dir: &std::path::Path,
+    ) -> Result<String, std::io::Error> {
+        let marker = format!("--{}", boundary).into_bytes();
+        let start = find_subslice(body, &marker)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing boundary"))?;
+        let after_marker = &body[start + marker.len()..];
+        let after_crlf = after_marker.strip_prefix(b"\r\n").unwrap_or(after_marker);
+        let header_end = find_subslice(after_crlf, b"\r\n\r\n")
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing part headers"))?;
+        let part_headers = String::from_utf8_lossy(&after_crlf[..header_end]);
+        let payload_start = &after_crlf[header_end + 4..];
+
+        let closing_marker = format!("\r\n--{}", boundary).into_bytes();
+        let payload_end = find_subslice(payload_start, &closing_marker)
+            .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidData, "missing closing boundary"))?;
+        let file_bytes = &payload_start[..payload_end];
+
+        let raw_filename = part_headers
+            .lines()
+            .find_map(|line| {
+                let lower = line.to_lowercase();
+                if lower.starts_with("content-disposition:") {
+                    let idx = line.find("filename=")?;
+                    let rest = &line[idx + "filename=".len()..];
+                    let trimmed = rest.trim();
+                    if let Some(stripped) = trimmed.strip_prefix('"') {
+                        stripped.split('"').next().map(|s| s.to_string())
+                    } else {
+                        trimmed.split(';').next().map(|s| s.trim().to_string())
+                    }
+                } else {
+                    None
+                }
+            })
+            .unwrap_or_else(|| "uploaded_media.bin".to_string());
+
+        let sanitized = WifiTransferEngine::sanitize_filename(&raw_filename);
+        std::fs::create_dir_all(storage_dir)?;
+        std::fs::write(storage_dir.join(&sanitized), file_bytes)?;
+        Ok(sanitized)
     }
 
     fn read_request_headers(reader: impl BufRead) -> Option<String> {
@@ -379,12 +496,63 @@ fn html_escape(s: &str) -> String {
 }
 
 fn url_encode(s: &str) -> String {
-    s.chars()
-        .map(|c| match c {
-            'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '_' | '.' | '~' => c.to_string(),
-            _ => format!("%{:02X}", c as u32),
-        })
-        .collect()
+    let mut out = String::with_capacity(s.len());
+    for byte in s.as_bytes() {
+        match byte {
+            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(*byte as char);
+            }
+            _ => out.push_str(&format!("%{:02X}", byte)),
+        }
+    }
+    out
+}
+
+fn url_decode(s: &str) -> String {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(val) = u8::from_str_radix(hex, 16) {
+                    out.push(val);
+                    i += 3;
+                    continue;
+                }
+            }
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn extract_multipart_boundary(content_type: &str) -> Option<String> {
+    if !content_type.to_lowercase().contains("multipart/form-data") {
+        return None;
+    }
+    for part in content_type.split(';').skip(1) {
+        let trimmed = part.trim();
+        if let Some(rest) = trimmed.strip_prefix("boundary=").or_else(|| trimmed.strip_prefix("BOUNDARY=")) {
+            let boundary = rest.trim_matches('"').trim();
+            if !boundary.is_empty() {
+                return Some(boundary.to_string());
+            }
+        }
+    }
+    None
+}
+
+fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    haystack.windows(needle.len()).position(|w| w == needle)
 }
 
 #[cfg(test)]
@@ -490,5 +658,45 @@ mod tests {
 
         server.stop();
         assert!(!server.is_running());
+    }
+
+    #[test]
+    fn test_wifi_server_multipart_upload_and_url_decoded_download() {
+        let temp_dir = tempfile::tempdir().unwrap();
+        let server = WifiTransferServer::start("127.0.0.1:0", "TestDevice".into(), temp_dir.path().to_path_buf())
+            .expect("Server binds successfully");
+
+        let boundary = "----VimivoBoundary123";
+        let payload = b"HELLO_VIMIVO_AUDIO_BYTES";
+        let mut body = Vec::new();
+        body.extend_from_slice(format!("--{}\r\n", boundary).as_bytes());
+        body.extend_from_slice(b"Content-Disposition: form-data; name=\"file\"; filename=\"My Song 01.mp3\"\r\n");
+        body.extend_from_slice(b"Content-Type: audio/mpeg\r\n\r\n");
+        body.extend_from_slice(payload);
+        body.extend_from_slice(format!("\r\n--{}--\r\n", boundary).as_bytes());
+
+        let mut client = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+        let req = format!(
+            "POST /upload HTTP/1.1\r\nHost: localhost\r\nContent-Type: multipart/form-data; boundary={}\r\nContent-Length: {}\r\n\r\n",
+            boundary,
+            body.len()
+        );
+        client.write_all(req.as_bytes()).unwrap();
+        client.write_all(&body).unwrap();
+        let mut upload_resp = Vec::new();
+        client.read_to_end(&mut upload_resp).unwrap();
+        assert!(String::from_utf8_lossy(&upload_resp).starts_with("HTTP/1.1 200 OK"));
+        assert_eq!(std::fs::read(temp_dir.path().join("My Song 01.mp3")).unwrap(), payload);
+
+        // Download with URL-encoded spaces
+        let mut dl = TcpStream::connect(("127.0.0.1", server.port)).unwrap();
+        dl.write_all(b"GET /download/My%20Song%2001.mp3 HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        let mut dl_resp = Vec::new();
+        dl.read_to_end(&mut dl_resp).unwrap();
+        let dl_str = String::from_utf8_lossy(&dl_resp);
+        assert!(dl_str.starts_with("HTTP/1.1 200 OK"));
+        assert!(dl_str.ends_with("HELLO_VIMIVO_AUDIO_BYTES"));
+
+        server.stop();
     }
 }

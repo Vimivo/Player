@@ -28,8 +28,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Floating popup player service that renders playback in a movable window above other applications
- * matching MX Player's signature popup window player.
+ * Floating popup player service that renders video playback in a movable window above other apps.
  */
 class AndroidFloatingPlayerService : Service() {
     private val connection: PlaybackController by inject()
@@ -43,11 +42,20 @@ class AndroidFloatingPlayerService : Service() {
     override fun onCreate() {
         super.onCreate()
         if (!Settings.canDrawOverlays(this)) {
+            runCatching {
+                val request = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    android.net.Uri.parse("package:$packageName"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(request)
+            }
             stopSelf()
             return
         }
         setupFloatingWindow()
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun setupFloatingWindow() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -59,23 +67,25 @@ class AndroidFloatingPlayerService : Service() {
         }
 
         val params = WindowManager.LayoutParams(
-            POPUP_WIDTH_DP,
-            POPUP_HEIGHT_DP,
+            dp(POPUP_WIDTH_DP),
+            dp(POPUP_HEIGHT_DP),
             layoutType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = 100
-            y = 200
+            x = dp(24)
+            y = dp(96)
         }
 
         val root = FrameLayout(this).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
+            elevation = dp(12).toFloat()
         }
 
         val playerView = PlayerView(this).apply {
             useController = false
+            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
         root.addView(
             playerView,
@@ -86,22 +96,23 @@ class AndroidFloatingPlayerService : Service() {
         )
 
         // Overlay controls
+        val buttonSizePx = dp(40)
         val controls = FrameLayout(this)
         val closeBtn = ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
-            setBackgroundColor(android.graphics.Color.argb(128, 0, 0, 0))
+            setBackgroundColor(android.graphics.Color.argb(150, 18, 22, 30))
             setOnClickListener { stopSelf() }
         }
         controls.addView(
             closeBtn,
-            FrameLayout.LayoutParams(80, 80).apply {
+            FrameLayout.LayoutParams(buttonSizePx, buttonSizePx).apply {
                 gravity = Gravity.TOP or Gravity.END
             },
         )
 
         val playBtn = ImageButton(this).apply {
             setImageResource(android.R.drawable.ic_media_play)
-            setBackgroundColor(android.graphics.Color.argb(128, 0, 0, 0))
+            setBackgroundColor(android.graphics.Color.argb(150, 18, 22, 30))
             setOnClickListener {
                 player?.let { p ->
                     if (p.isPlaying) {
@@ -116,7 +127,7 @@ class AndroidFloatingPlayerService : Service() {
         }
         controls.addView(
             playBtn,
-            FrameLayout.LayoutParams(80, 80).apply {
+            FrameLayout.LayoutParams(buttonSizePx, buttonSizePx).apply {
                 gravity = Gravity.CENTER
             },
         )
@@ -170,10 +181,20 @@ class AndroidFloatingPlayerService : Service() {
     }
 
     companion object {
-        private const val POPUP_WIDTH_DP = 640
-        private const val POPUP_HEIGHT_DP = 360
+        private const val POPUP_WIDTH_DP = 280
+        private const val POPUP_HEIGHT_DP = 158
 
         fun start(context: Context) {
+            if (!Settings.canDrawOverlays(context)) {
+                runCatching {
+                    val request = Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:${context.packageName}"),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(request)
+                }
+                return
+            }
             val intent = Intent(context, AndroidFloatingPlayerService::class.java)
             context.startService(intent)
         }

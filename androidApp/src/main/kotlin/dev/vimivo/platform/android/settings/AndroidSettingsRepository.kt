@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import dev.vimivo.settings.AppSettings
 import dev.vimivo.playback.AudioEnhancementSettings
@@ -81,6 +82,7 @@ class AndroidSettingsRepository(private val context: Context) : SettingsReposito
                 trebleGainDb = preferences[Keys.trebleGain] ?: 0f,
                 preampDb = preferences[Keys.preamp] ?: 0f,
                 replayGainMode = preferences.enum(Keys.replayGain, ReplayGainMode.OFF),
+                monoDownmix = preferences[Keys.monoDownmix] ?: false,
             ),
             audioVisualizerEnabled = preferences[Keys.audioVisualizer] ?: true,
             subtitleAppearance = SubtitleAppearance(
@@ -100,6 +102,23 @@ class AndroidSettingsRepository(private val context: Context) : SettingsReposito
                 ?.mapNotNull { runCatching { HomeSection.valueOf(it) }.getOrNull() }
                 ?.takeIf(List<HomeSection>::isNotEmpty)
                 ?: HomeSection.entries,
+            gestureSeekEnabled = preferences[Keys.gestureSeekEnabled] ?: true,
+            gestureVolumeEnabled = preferences[Keys.gestureVolumeEnabled] ?: true,
+            gestureBrightnessEnabled = preferences[Keys.gestureBrightnessEnabled] ?: true,
+            gestureZoomEnabled = preferences[Keys.gestureZoomEnabled] ?: true,
+            swapVolumeBrightnessSides = preferences[Keys.swapVolumeBrightnessSides] ?: false,
+            nightModeDimFraction = preferences[Keys.nightModeDimFraction] ?: 0f,
+            pauseOnHeadsetUnplug = preferences[Keys.pauseOnHeadsetUnplug] ?: true,
+            resumeOnHeadsetReconnect = preferences[Keys.resumeOnHeadsetReconnect] ?: false,
+            sortAscending = preferences[Keys.sortAscending] ?: true,
+            hiddenFolders = preferences[Keys.hiddenFolders] ?: emptySet(),
+            showHiddenFolders = preferences[Keys.showHiddenFolders] ?: false,
+            privateFolderPinHash = preferences[Keys.privateFolderPinHash]?.takeIf { it.isNotBlank() },
+            appLanguage = preferences[Keys.appLanguage] ?: "system",
+            subtitleEncoding = preferences[Keys.subtitleEncoding] ?: "auto",
+            deviceAudioProfiles = dev.vimivo.audio.DeviceAudioProfileCatalog.decode(
+                preferences[Keys.deviceAudioProfiles],
+            ),
         )
     }
 
@@ -143,6 +162,7 @@ class AndroidSettingsRepository(private val context: Context) : SettingsReposito
             preferences[Keys.trebleGain] = updated.audioEnhancements.trebleGainDb
             preferences[Keys.preamp] = updated.audioEnhancements.preampDb
             preferences[Keys.replayGain] = updated.audioEnhancements.replayGainMode.name
+            preferences[Keys.monoDownmix] = updated.audioEnhancements.monoDownmix
             preferences[Keys.audioVisualizer] = updated.audioVisualizerEnabled
             preferences[Keys.subtitleTextSize] = updated.subtitleAppearance.textSizeSp
             preferences[Keys.subtitlePosition] = updated.subtitleAppearance.positionFraction
@@ -153,6 +173,27 @@ class AndroidSettingsRepository(private val context: Context) : SettingsReposito
             preferences[Keys.homeSections] = updated.homeSections.joinToString(",", transform = HomeSection::name)
             preferences[Keys.hiddenMediaBehavior] = updated.hiddenMediaBehavior.name
             preferences[Keys.autoReconnectStreams] = updated.autoReconnectStreams
+            preferences[Keys.gestureSeekEnabled] = updated.gestureSeekEnabled
+            preferences[Keys.gestureVolumeEnabled] = updated.gestureVolumeEnabled
+            preferences[Keys.gestureBrightnessEnabled] = updated.gestureBrightnessEnabled
+            preferences[Keys.gestureZoomEnabled] = updated.gestureZoomEnabled
+            preferences[Keys.swapVolumeBrightnessSides] = updated.swapVolumeBrightnessSides
+            preferences[Keys.nightModeDimFraction] = updated.nightModeDimFraction
+            preferences[Keys.pauseOnHeadsetUnplug] = updated.pauseOnHeadsetUnplug
+            preferences[Keys.resumeOnHeadsetReconnect] = updated.resumeOnHeadsetReconnect
+            preferences[Keys.sortAscending] = updated.sortAscending
+            preferences[Keys.hiddenFolders] = updated.hiddenFolders
+            preferences[Keys.showHiddenFolders] = updated.showHiddenFolders
+            val pinHash = updated.privateFolderPinHash
+            if (pinHash.isNullOrBlank()) {
+                preferences.remove(Keys.privateFolderPinHash)
+            } else {
+                preferences[Keys.privateFolderPinHash] = pinHash
+            }
+            preferences[Keys.appLanguage] = updated.appLanguage
+            preferences[Keys.subtitleEncoding] = updated.subtitleEncoding
+            preferences[Keys.deviceAudioProfiles] =
+                dev.vimivo.audio.DeviceAudioProfileCatalog.encode(updated.deviceAudioProfiles)
         }
     }
 
@@ -192,6 +233,7 @@ class AndroidSettingsRepository(private val context: Context) : SettingsReposito
         val trebleGain = floatPreferencesKey("audio_treble_gain")
         val preamp = floatPreferencesKey("audio_preamp")
         val replayGain = stringPreferencesKey("audio_replay_gain")
+        val monoDownmix = booleanPreferencesKey("audio_mono_downmix")
         val audioVisualizer = booleanPreferencesKey("audio_visualizer")
         val subtitleTextSize = floatPreferencesKey("subtitle_text_size_sp")
         val subtitlePosition = floatPreferencesKey("subtitle_position_fraction")
@@ -202,6 +244,21 @@ class AndroidSettingsRepository(private val context: Context) : SettingsReposito
         val homeSections = stringPreferencesKey("home_sections")
         val hiddenMediaBehavior = stringPreferencesKey("hidden_media_behavior")
         val autoReconnectStreams = booleanPreferencesKey("auto_reconnect_streams")
+        val gestureSeekEnabled = booleanPreferencesKey("gesture_seek_enabled")
+        val gestureVolumeEnabled = booleanPreferencesKey("gesture_volume_enabled")
+        val gestureBrightnessEnabled = booleanPreferencesKey("gesture_brightness_enabled")
+        val gestureZoomEnabled = booleanPreferencesKey("gesture_zoom_enabled")
+        val swapVolumeBrightnessSides = booleanPreferencesKey("swap_volume_brightness_sides")
+        val nightModeDimFraction = floatPreferencesKey("night_mode_dim_fraction")
+        val pauseOnHeadsetUnplug = booleanPreferencesKey("pause_on_headset_unplug")
+        val resumeOnHeadsetReconnect = booleanPreferencesKey("resume_on_headset_reconnect")
+        val sortAscending = booleanPreferencesKey("sort_ascending")
+        val hiddenFolders = stringSetPreferencesKey("hidden_folders")
+        val showHiddenFolders = booleanPreferencesKey("show_hidden_folders")
+        val privateFolderPinHash = stringPreferencesKey("private_folder_pin_hash")
+        val appLanguage = stringPreferencesKey("app_language")
+        val subtitleEncoding = stringPreferencesKey("subtitle_encoding")
+        val deviceAudioProfiles = stringPreferencesKey("device_audio_profiles")
     }
 }
 

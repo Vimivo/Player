@@ -16,6 +16,8 @@ public struct VimivoApp: App {
         WindowGroup {
             MainTabView(engine: engine, router: router)
                 .preferredColorScheme(colorScheme)
+                .background(theme == "amoled" ? Color.black.ignoresSafeArea() : Color.clear.ignoresSafeArea())
+                .environment(\.vimivoIsAmoled, theme == "amoled")
                 // "System" follows the phone; English or Bengali is chosen in Settings and applies at once.
                 .environment(\.locale, appLanguage == "system" ? Locale.autoupdatingCurrent : Locale(identifier: appLanguage))
                 .tint(Color.accentColor)
@@ -46,6 +48,17 @@ public struct VimivoApp: App {
         case "light": return .light
         default: return nil
         }
+    }
+}
+
+private struct VimivoAmoledKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
+extension EnvironmentValues {
+    var vimivoIsAmoled: Bool {
+        get { self[VimivoAmoledKey.self] }
+        set { self[VimivoAmoledKey.self] = newValue }
     }
 }
 

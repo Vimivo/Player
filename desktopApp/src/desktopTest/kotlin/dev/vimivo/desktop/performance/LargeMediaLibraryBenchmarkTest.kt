@@ -107,7 +107,7 @@ class LargeMediaLibraryBenchmarkTest {
             }
             println("Benchmark [$size items] - Unfiltered Media Query: ${browseTimeMs}ms (returned ${mediaList.size} items)")
             PerformanceBudget.check("[$size] browse query", browseTimeMs, maxQueryMs)
-            assertEquals(minOf(size, 500), mediaList.size)
+            assertEquals(size, mediaList.size)
 
             // 3. Measure Targeted Search Query
             var searchResults: List<MediaItem>

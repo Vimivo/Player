@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package dev.vimivo.ui.theme
 
 import androidx.compose.material3.Typography
@@ -112,13 +114,18 @@ enum class VimivoGlassVariant {
     CONTROL,
     SHEET,
     POPOVER,
+    ON_VIDEO,
     SOLID_FALLBACK,
 }
 
-/** Component-layer tokens for a glass surface variant. */
+/** Component-layer tokens for an optical Aurora Liquid Glass surface variant. */
 data class VimivoGlassTokens(
     val containerAlpha: Float,
     val borderAlpha: Float,
+    val topSpecularAlpha: Float,
+    val sheenAlpha: Float,
+    val blurRadius: Dp,
+    val noiseFactor: Float,
     val radius: Dp,
     val elevation: Dp,
     val opaque: Boolean,
@@ -131,7 +138,11 @@ fun resolveGlassTokens(
     val opaque = reducedTransparency || variant == VimivoGlassVariant.SOLID_FALLBACK
     return VimivoGlassTokens(
         containerAlpha = if (opaque) 1f else glassContainerAlpha(variant),
-        borderAlpha = if (opaque) 0.72f else 0.32f,
+        borderAlpha = if (opaque) 0.72f else glassBorderAlpha(variant),
+        topSpecularAlpha = if (opaque) 0f else glassTopSpecularAlpha(variant),
+        sheenAlpha = if (opaque) 0f else glassSheenAlpha(variant),
+        blurRadius = if (opaque || variant == VimivoGlassVariant.ON_VIDEO) 0.dp else glassBlurRadius(variant),
+        noiseFactor = if (opaque || variant == VimivoGlassVariant.ON_VIDEO) 0f else 0.035f,
         radius = glassRadius(variant),
         elevation = if (opaque) VimivoElevation.level0 else glassElevation(variant),
         opaque = opaque,
@@ -139,22 +150,51 @@ fun resolveGlassTokens(
 }
 
 private fun glassContainerAlpha(variant: VimivoGlassVariant): Float = when (variant) {
-    VimivoGlassVariant.FLOATING_PLAYER -> 0.94f
-    VimivoGlassVariant.SHEET -> 0.96f
-    VimivoGlassVariant.CONTROL -> 0.88f
-    else -> 0.90f
+    VimivoGlassVariant.FLOATING_PLAYER -> 0.84f
+    VimivoGlassVariant.SHEET -> 0.88f
+    VimivoGlassVariant.ON_VIDEO -> 0.88f
+    VimivoGlassVariant.CONTROL -> 0.78f
+    VimivoGlassVariant.POPOVER -> 0.84f
+    else -> 0.82f
+}
+
+private fun glassBorderAlpha(variant: VimivoGlassVariant): Float = when (variant) {
+    VimivoGlassVariant.ON_VIDEO -> 0.34f
+    VimivoGlassVariant.FLOATING_PLAYER, VimivoGlassVariant.SHEET -> 0.28f
+    else -> 0.24f
+}
+
+private fun glassTopSpecularAlpha(variant: VimivoGlassVariant): Float = when (variant) {
+    VimivoGlassVariant.ON_VIDEO -> 0.38f
+    VimivoGlassVariant.FLOATING_PLAYER, VimivoGlassVariant.CONTROL -> 0.36f
+    VimivoGlassVariant.SHEET, VimivoGlassVariant.POPOVER -> 0.30f
+    else -> 0.26f
+}
+
+private fun glassSheenAlpha(variant: VimivoGlassVariant): Float = when (variant) {
+    VimivoGlassVariant.FLOATING_PLAYER, VimivoGlassVariant.CONTROL -> 0.11f
+    VimivoGlassVariant.ON_VIDEO -> 0.09f
+    VimivoGlassVariant.SHEET, VimivoGlassVariant.POPOVER -> 0.08f
+    else -> 0.06f
+}
+
+private fun glassBlurRadius(variant: VimivoGlassVariant): Dp = when (variant) {
+    VimivoGlassVariant.SHEET -> 28.dp
+    VimivoGlassVariant.FLOATING_PLAYER, VimivoGlassVariant.NAVIGATION -> 24.dp
+    VimivoGlassVariant.POPOVER, VimivoGlassVariant.CONTROL -> 20.dp
+    else -> 0.dp
 }
 
 private fun glassRadius(variant: VimivoGlassVariant): Dp = when (variant) {
     VimivoGlassVariant.FLOATING_PLAYER, VimivoGlassVariant.SHEET -> VimivoRadius.xl
-    VimivoGlassVariant.CONTROL -> VimivoRadius.pill
+    VimivoGlassVariant.CONTROL, VimivoGlassVariant.ON_VIDEO -> VimivoRadius.pill
     VimivoGlassVariant.POPOVER, VimivoGlassVariant.NAVIGATION -> VimivoRadius.lg
     VimivoGlassVariant.SOLID_FALLBACK -> VimivoRadius.md
 }
 
 private fun glassElevation(variant: VimivoGlassVariant): Dp = when (variant) {
     VimivoGlassVariant.FLOATING_PLAYER, VimivoGlassVariant.SHEET -> VimivoElevation.level4
-    VimivoGlassVariant.POPOVER -> VimivoElevation.level3
+    VimivoGlassVariant.POPOVER, VimivoGlassVariant.ON_VIDEO -> VimivoElevation.level3
     VimivoGlassVariant.NAVIGATION -> VimivoElevation.level2
     else -> VimivoElevation.level1
 }
@@ -185,6 +225,7 @@ enum class WindowSizeClass {
 val LocalReducedMotion = staticCompositionLocalOf { false }
 val LocalReducedTransparency = staticCompositionLocalOf { false }
 val LocalHighContrast = staticCompositionLocalOf { false }
+val LocalIsAmoled = staticCompositionLocalOf { false }
 val LocalWindowSizeClass = staticCompositionLocalOf { WindowSizeClass.MEDIUM }
 val LocalTouchTargetScale = staticCompositionLocalOf { 1.0f }
 
@@ -319,15 +360,23 @@ val VimivoHighContrastLightColorScheme = lightColorScheme(
     onPrimaryContainer = Color(0xFFFFFFFF),
     secondary = Color(0xFF000000),
     onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFE0E0E0),
+    onSecondaryContainer = Color(0xFF000000),
     background = Color(0xFFFFFFFF),
     onBackground = Color(0xFF000000),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF000000),
     surfaceVariant = Color(0xFFEEEEEE),
     onSurfaceVariant = Color(0xFF000000),
+    surfaceContainerLowest = Color(0xFFFFFFFF),
+    surfaceContainerLow = Color(0xFFF7F7F7),
+    surfaceContainer = Color(0xFFF0F0F0),
+    surfaceContainerHigh = Color(0xFFE8E8E8),
+    surfaceContainerHighest = Color(0xFFDFDFDF),
     error = Color(0xFF990000),
     onError = Color(0xFFFFFFFF),
     outline = Color(0xFF000000),
+    outlineVariant = Color(0xFF333333),
 )
 
 val VimivoHighContrastDarkColorScheme = darkColorScheme(
@@ -337,16 +386,27 @@ val VimivoHighContrastDarkColorScheme = darkColorScheme(
     onPrimaryContainer = Color(0xFF000000),
     secondary = Color(0xFFFFFFFF),
     onSecondary = Color(0xFF000000),
+    secondaryContainer = Color(0xFF2B2B2B),
+    onSecondaryContainer = Color(0xFFFFFFFF),
     background = Color(0xFF000000),
     onBackground = Color(0xFFFFFFFF),
     surface = Color(0xFF000000),
     onSurface = Color(0xFFFFFFFF),
     surfaceVariant = Color(0xFF1A1A1A),
     onSurfaceVariant = Color(0xFFFFFFFF),
+    surfaceContainerLowest = Color(0xFF000000),
+    surfaceContainerLow = Color(0xFF0A0A0A),
+    surfaceContainer = Color(0xFF121212),
+    surfaceContainerHigh = Color(0xFF1C1C1C),
+    surfaceContainerHighest = Color(0xFF262626),
     error = Color(0xFFFF6666),
     onError = Color(0xFF000000),
     outline = Color(0xFFFFFFFF),
+    outlineVariant = Color(0xFFCCCCCC),
 )
+
+/** Shared tabular-numeral text style helper so timestamps and bitrates never jitter horizontally. */
+fun TextStyle.tabularNumerals(): TextStyle = copy(fontFeatureSettings = "tnum")
 
 val VimivoTypography = Typography(
     displayLarge = TextStyle(
@@ -354,30 +414,35 @@ val VimivoTypography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 40.sp,
         lineHeight = 48.sp,
+        letterSpacing = (-0.5).sp,
     ),
     displayMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 32.sp,
         lineHeight = 40.sp,
+        letterSpacing = (-0.4).sp,
     ),
     displaySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 36.sp,
+        letterSpacing = (-0.25).sp,
     ),
     headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 32.sp,
+        letterSpacing = (-0.25).sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
         lineHeight = 28.sp,
+        letterSpacing = (-0.15).sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -426,18 +491,21 @@ val VimivoTypography = Typography(
         fontWeight = FontWeight.SemiBold,
         fontSize = 13.sp,
         lineHeight = 18.sp,
+        letterSpacing = 0.1.sp,
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 16.sp,
+        letterSpacing = 0.2.sp,
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 10.sp,
         lineHeight = 14.sp,
+        letterSpacing = 0.35.sp,
     ),
 )
 

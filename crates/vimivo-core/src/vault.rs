@@ -1,7 +1,13 @@
-//! Private Video Vault: Passcode & PIN protection, SHA-256 key stretching (PBKDF2),
-//! Brute-force rate limiting, and Session Auto-Locking.
+//! Private Video Vault: Passcode & PIN protection, PBKDF2-HMAC-SHA256 key derivation,
+//! CSPRNG salts/tokens, brute-force rate limiting, and Session Auto-Locking.
 
+use rand::rngs::OsRng;
+use rand::RngCore;
 use serde::{Deserialize, Serialize};
+
+const PBKDF2_ITERATIONS: u32 = 100_000;
+const SALT_BYTES: usize = 16;
+const TOKEN_BYTES: usize = 32;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum VaultError {
@@ -63,15 +69,16 @@ impl VaultManager {
         self.config.is_initialized
     }
 
-    /// Set initial PIN (at least 4 characters).
+    /// Set initial PIN (at least 4 characters) with a CSPRNG random salt and PBKDF2-HMAC-SHA256.
     pub fn setup_pin(&mut self, pin: &str) -> Result<(), VaultError> {
         let pin = pin.trim();
         if pin.len() < 4 {
             return Err(VaultError::PinTooShort);
         }
 
-        // Generate pseudo-random salt based on PIN and standard entropy
-        let salt = format!("vimivo_vault_salt_{}", pin.len() * 31);
+        let mut salt_bytes = [0u8; SALT_BYTES];
+        OsRng.fill_bytes(&mut salt_bytes);
+        let salt = to_hex_string(&salt_bytes);
         let hash = Self::hash_pin(pin, &salt);
 
         self.config.is_initialized = true;
@@ -95,12 +102,14 @@ impl VaultManager {
         }
 
         let computed_hash = Self::hash_pin(pin.trim(), &self.config.salt_hex);
-        if computed_hash == self.config.password_hash_hex {
-            // Success: reset failed attempts and generate session token
+        if constant_time_eq(computed_hash.as_bytes(), self.config.password_hash_hex.as_bytes()) {
+            // Success: reset failed attempts and generate CSPRNG session token
             self.config.failed_attempts = 0;
             self.config.lockout_until_timestamp_sec = 0;
 
-            let token = format!("vault_tok_{:x}_{:x}", current_time_sec, pin.len());
+            let mut token_bytes = [0u8; TOKEN_BYTES];
+            OsRng.fill_bytes(&mut token_bytes);
+            let token = format!("vvt_{}", to_hex_string(&token_bytes));
             self.active_session_token = Some(token.clone());
             self.session_expires_at_sec = current_time_sec + self.config.auto_lock_timeout_sec;
             Ok(token)
@@ -125,7 +134,10 @@ impl VaultManager {
     /// Checks if a valid session is active and not expired.
     pub fn is_unlocked(&self, token: &str, current_time_sec: u64) -> bool {
         match &self.active_session_token {
-            Some(active) => active == token && current_time_sec <= self.session_expires_at_sec,
+            Some(active) => {
+                constant_time_eq(active.as_bytes(), token.as_bytes())
+                    && current_time_sec <= self.session_expires_at_sec
+            }
             None => false,
         }
     }
@@ -143,14 +155,65 @@ impl VaultManager {
         self.session_expires_at_sec = 0;
     }
 
-    /// Cryptographic key stretching: 1,000 iterations of SHA-256 with salt.
+    /// RFC 2898 PBKDF2-HMAC-SHA256 key derivation (100,000 iterations, 32-byte derived key).
     pub fn hash_pin(pin: &str, salt: &str) -> String {
-        let mut data = format!("{}:{}", salt, pin).into_bytes();
-        for _ in 0..1000 {
-            data = sha256_digest(&data).to_vec();
-        }
-        to_hex_string(&data)
+        let dk = pbkdf2_hmac_sha256(pin.as_bytes(), salt.as_bytes(), PBKDF2_ITERATIONS);
+        to_hex_string(&dk)
     }
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn hmac_sha256(key: &[u8], message: &[u8]) -> [u8; 32] {
+    let mut key_block = [0u8; 64];
+    if key.len() > 64 {
+        let hashed = sha256_digest(key);
+        key_block[..32].copy_from_slice(&hashed);
+    } else {
+        key_block[..key.len()].copy_from_slice(key);
+    }
+
+    let mut ipad = [0x36u8; 64];
+    let mut opad = [0x5cu8; 64];
+    for i in 0..64 {
+        ipad[i] ^= key_block[i];
+        opad[i] ^= key_block[i];
+    }
+
+    let mut inner = Vec::with_capacity(64 + message.len());
+    inner.extend_from_slice(&ipad);
+    inner.extend_from_slice(message);
+    let inner_hash = sha256_digest(&inner);
+
+    let mut outer = [0u8; 96];
+    outer[..64].copy_from_slice(&opad);
+    outer[64..].copy_from_slice(&inner_hash);
+    sha256_digest(&outer)
+}
+
+pub fn pbkdf2_hmac_sha256(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
+    let mut salt_block = Vec::with_capacity(salt.len() + 4);
+    salt_block.extend_from_slice(salt);
+    salt_block.extend_from_slice(&1u32.to_be_bytes());
+
+    let mut u = hmac_sha256(password, &salt_block);
+    let mut out = u;
+    for _ in 1..iterations {
+        u = hmac_sha256(password, &u);
+        for (o, b) in out.iter_mut().zip(u.iter()) {
+            *o ^= *b;
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------------------
@@ -312,5 +375,25 @@ mod tests {
         // After lockout passes (1031s), correct PIN succeeds
         let token = vault.unlock("4321", 1035).expect("succeeds after lockout");
         assert!(vault.is_unlocked(&token, 1035));
+    }
+
+    #[test]
+    fn test_pbkdf2_hmac_sha256_vector_and_random_salts() {
+        let dk = pbkdf2_hmac_sha256(b"password", b"salt", 1);
+        assert_eq!(
+            to_hex_string(&dk),
+            "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b"
+        );
+
+        let mut v1 = VaultManager::new(VaultConfig::default());
+        let mut v2 = VaultManager::new(VaultConfig::default());
+        v1.setup_pin("1234").unwrap();
+        v2.setup_pin("1234").unwrap();
+        assert_ne!(v1.config().salt_hex, v2.config().salt_hex);
+        assert_ne!(v1.config().password_hash_hex, v2.config().password_hash_hex);
+
+        let t1 = v1.unlock("1234", 1000).unwrap();
+        let t2 = v1.unlock("1234", 1000).unwrap();
+        assert_ne!(t1, t2);
     }
 }

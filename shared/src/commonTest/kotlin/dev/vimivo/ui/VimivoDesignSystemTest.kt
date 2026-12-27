@@ -201,14 +201,19 @@ class VimivoDesignSystemTest {
     fun testGlassVariantsHaveBoundedAlphaAndOpaqueFallback() {
         VimivoGlassVariant.entries.forEach { variant ->
             val normal = resolveGlassTokens(variant, reducedTransparency = false)
-            assertTrue(normal.containerAlpha in 0.85f..1f)
-            assertTrue(normal.borderAlpha >= 0.3f)
+            assertTrue(normal.containerAlpha in 0.72f..1f)
+            assertTrue(normal.borderAlpha >= 0.22f)
             assertTrue(normal.radius >= 0.dp)
+            if (variant == VimivoGlassVariant.ON_VIDEO) {
+                assertEquals(0.dp, normal.blurRadius)
+            }
 
             val fallback = resolveGlassTokens(variant, reducedTransparency = true)
             assertTrue(fallback.opaque)
             assertEquals(1f, fallback.containerAlpha)
             assertEquals(0.dp, fallback.elevation)
+            assertEquals(0.dp, fallback.blurRadius)
+            assertEquals(0f, fallback.sheenAlpha)
         }
     }
 

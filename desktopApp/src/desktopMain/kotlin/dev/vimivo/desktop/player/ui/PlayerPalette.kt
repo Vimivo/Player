@@ -27,8 +27,9 @@ internal object PlayerPalette {
     val transport = Color(0xFFE4ECFF)
     val transportIcon = Color(0xFF15233D)
 
-    val controlGlass = Brush.verticalGradient(listOf(Color(0xE3313744), Color(0xE5161B24)))
-    val controlEdge = Brush.verticalGradient(listOf(Color(0x4DFFFFFF), Color(0x22FFFFFF)))
+    val controlGlass = Brush.verticalGradient(listOf(Color(0xEB364052), Color(0xEB151A24)))
+    val controlSheen = Brush.verticalGradient(listOf(Color(0x1CFFFFFF), Color.Transparent))
+    val controlEdge = Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x1CFFFFFF)))
 }
 
 internal data class PlayerAppearance(
@@ -40,12 +41,12 @@ internal data class PlayerAppearance(
 internal fun Modifier.playerControlSurface(appearance: PlayerAppearance): Modifier {
     val shape = PlayerPalette.controlShape
     val fill = when {
-        appearance.amoled -> background(Color.Black, shape)
+        appearance.amoled -> background(Color(0xFF060608), shape)
         appearance.reduceTransparency || appearance.highContrast -> background(Color(0xFF171C24), shape)
-        else -> background(PlayerPalette.controlGlass, shape)
+        else -> background(PlayerPalette.controlGlass, shape).background(PlayerPalette.controlSheen, shape)
     }
     return if (appearance.highContrast) {
-        fill.border(1.dp, Color(0xFF94A3B8), shape)
+        fill.border(1.5.dp, Color(0xFFE2E8F0), shape)
     } else {
         fill.border(1.dp, PlayerPalette.controlEdge, shape)
     }

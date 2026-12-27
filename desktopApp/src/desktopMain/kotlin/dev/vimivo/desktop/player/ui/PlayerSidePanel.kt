@@ -155,22 +155,31 @@ private fun AudioTab(playback: PlaybackState, engine: MpvPlayerEngine, commands:
     PanelSection("DSP Enhancements")
     SliderRow(
         "Bass Boost",
-        audioSettings.bassBoostStrength,
+        audioSettings.bassStrength,
         0f..1f,
-        "${(audioSettings.bassBoostStrength * 100).roundToInt()}%",
+        "${(audioSettings.bassStrength * 100).roundToInt()}%",
         reset = 0f,
     ) { strength ->
-        engine.applyAudioEnhancements(audioSettings.copy(bassBoostStrength = strength))
+        engine.applyAudioEnhancements(audioSettings.copy(enabled = true, bassStrength = strength))
     }
 
     SliderRow(
-        "Virtualizer",
-        audioSettings.virtualizerStrength,
+        "Stereo Widener",
+        audioSettings.stereoWidenerStrength,
         0f..1f,
-        "${(audioSettings.virtualizerStrength * 100).roundToInt()}%",
+        "${(audioSettings.stereoWidenerStrength * 100).roundToInt()}%",
         reset = 0f,
     ) { strength ->
-        engine.applyAudioEnhancements(audioSettings.copy(virtualizerStrength = strength))
+        engine.applyAudioEnhancements(audioSettings.copy(enabled = true, stereoWidenerStrength = strength))
+    }
+
+    PanelRow("Spatial") {
+        PanelButton(
+            if (audioSettings.spatializerEnabled) "Spatializer (On)" else "Spatializer (Off)",
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            engine.applyAudioEnhancements(audioSettings.copy(enabled = true, spatializerEnabled = !audioSettings.spatializerEnabled))
+        }
     }
 
     PanelRow("Clarity") {

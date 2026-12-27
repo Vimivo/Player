@@ -61,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import dev.vimivo.core.diagnostics.DiagnosticReport
 import dev.vimivo.core.feedback.FeedbackCategory
 import dev.vimivo.core.feedback.FeedbackDraft
 import dev.vimivo.core.feedback.FeedbackReportFormatter
@@ -93,6 +94,22 @@ fun AndroidFeedbackDialog(
     }
 
     val osVersion = remember { "Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})" }
+
+    fun buildDiagnosticReport(): DiagnosticReport? = if (!includeDiagnostics) {
+        null
+    } else {
+        DiagnosticReport(
+            appVersion = appVersion,
+            buildCommit = "android-local",
+            platform = "Android",
+            osVersion = osVersion,
+            architecture = Build.SUPPORTED_ABIS.firstOrNull().orEmpty(),
+            generatedTimestampEpochMs = System.currentTimeMillis(),
+            playbackBackend = mediaContext?.playbackEngine ?: "Media3 / libmpv",
+            recentEvents = emptyList(),
+            errorSummaries = emptyList(),
+        )
+    }
 
     fun buildCurrentDraft(): FeedbackDraft {
         return FeedbackDraft(
@@ -268,7 +285,7 @@ fun AndroidFeedbackDialog(
                 OutlinedButton(
                     onClick = {
                         val draft = buildCurrentDraft()
-                        val markdown = FeedbackReportFormatter.formatMarkdown(draft, null)
+                        val markdown = FeedbackReportFormatter.formatMarkdown(draft, buildDiagnosticReport())
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         clipboard?.setPrimaryClip(ClipData.newPlainText("Vimivo Feedback", markdown))
                         statusMessage = "Sanitized report copied to clipboard!"
@@ -283,7 +300,7 @@ fun AndroidFeedbackDialog(
                 OutlinedButton(
                     onClick = {
                         val draft = buildCurrentDraft()
-                        val markdown = FeedbackReportFormatter.formatMarkdown(draft, null)
+                        val markdown = FeedbackReportFormatter.formatMarkdown(draft, buildDiagnosticReport())
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_SUBJECT, "[Vimivo Feedback] ${draft.title}")
@@ -300,7 +317,7 @@ fun AndroidFeedbackDialog(
                 Button(
                     onClick = {
                         val draft = buildCurrentDraft()
-                        val url = FeedbackReportFormatter.generateGitHubIssueUrl(draft, null)
+                        val url = FeedbackReportFormatter.generateGitHubIssueUrl(draft, buildDiagnosticReport())
                         runCatching {
                             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                         }.onFailure {

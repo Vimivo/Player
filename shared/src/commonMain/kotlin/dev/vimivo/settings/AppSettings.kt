@@ -1,5 +1,6 @@
 package dev.vimivo.settings
 
+import dev.vimivo.audio.DeviceAudioProfileCatalog
 import dev.vimivo.core.model.LibrarySort
 import dev.vimivo.playback.AudioEnhancementSettings
 import kotlinx.coroutines.flow.Flow
@@ -84,6 +85,7 @@ data class AppSettings(
     val privateFolderPinHash: String? = null,
     val appLanguage: String = "system",
     val subtitleEncoding: String = "auto",
+    val deviceAudioProfiles: DeviceAudioProfileCatalog = DeviceAudioProfileCatalog(),
 )
 
 interface SettingsRepository {

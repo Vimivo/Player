@@ -48,6 +48,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.BookmarkAdd
 import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.Cast
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -116,10 +117,11 @@ import dev.vimivo.platform.android.ui.components.MediaArtwork
 import dev.vimivo.platform.android.ui.components.SettingsRow
 import dev.vimivo.platform.android.ui.theme.LocalReducedMotion
 import dev.vimivo.playback.SleepTimerOptions
+import dev.vimivo.ui.components.VimivoEqualizerAnimation
 import dev.vimivo.ui.components.VimivoGlassSurface
 import dev.vimivo.ui.theme.VimivoGlassVariant
 
-private enum class NowPlayingSheet { NONE, OPTIONS, EQUALIZER, SLEEP }
+private enum class NowPlayingSheet { NONE, OPTIONS, EQUALIZER, SLEEP, CAST }
 
 /**
  * The music player: artwork, title, format, a seek bar, transport, and shortcuts to the queue, lyrics, equalizer and
@@ -139,6 +141,8 @@ internal fun NowPlayingScreen(
     val player by viewModel.state.collectAsState()
     var sheet by remember { mutableStateOf(NowPlayingSheet.NONE) }
     var lyricsMode by rememberSaveable { mutableStateOf(false) }
+    val castSession = remember { dev.vimivo.cast.CastSession() }
+    androidx.compose.runtime.DisposableEffect(castSession) { onDispose { castSession.close() } }
     val controller by playback.controller.collectAsState()
     val current = remember(player.current) { player.current?.toDomain() }
     val accent by produceState<Int?>(null, current?.uri, current?.artworkUri, artworkAccents) {
@@ -162,7 +166,7 @@ internal fun NowPlayingScreen(
                 BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
                     val landscape = maxWidth > maxHeight
                     val ui = NowPlayingUi(
-                        player, current, thumbnails, controller, lyricsMode, visualizerEnabled,
+                        player, current, thumbnails, controller, lyricsMode, visualizerEnabled, ambient,
                         onToggleLyrics = { lyricsMode = !lyricsMode },
                         viewModel = viewModel,
                         openQueue = openQueue,
@@ -171,7 +175,14 @@ internal fun NowPlayingScreen(
                     )
                     if (landscape) LandscapeLayout(ui, maxWidth, maxHeight) else PortraitLayout(ui, maxWidth, maxHeight)
                 }
-                if (sheet != NowPlayingSheet.NONE) {
+                if (sheet == NowPlayingSheet.CAST) {
+                    CastSheet(
+                        session = castSession,
+                        media = current,
+                        onPausePlayback = { if (player.isPlaying) viewModel.togglePlayback() },
+                        onDismiss = { sheet = NowPlayingSheet.NONE },
+                    )
+                } else if (sheet != NowPlayingSheet.NONE) {
                     PlayerPanel({ sheet = NowPlayingSheet.NONE }) {
                         PlayerSheetContent(sheet, player, viewModel, settingsViewModel) { sheet = NowPlayingSheet.NONE }
                     }
@@ -188,6 +199,7 @@ private class NowPlayingUi(
     val controller: androidx.media3.common.Player?,
     val lyricsMode: Boolean,
     val styledSeekBar: Boolean,
+    val ambientColor: Color,
     val onToggleLyrics: () -> Unit,
     val viewModel: PlaybackViewModel,
     val openQueue: () -> Unit,
@@ -240,7 +252,11 @@ private fun LandscapeLayout(ui: NowPlayingUi, width: Dp, height: Dp) {
 
 @Composable
 private fun MusicControlsDock(ui: NowPlayingUi, modifier: Modifier) {
-    VimivoGlassSurface(variant = VimivoGlassVariant.FLOATING_PLAYER, modifier = modifier) {
+    VimivoGlassSurface(
+        variant = VimivoGlassVariant.FLOATING_PLAYER,
+        ambientTint = ui.ambientColor,
+        modifier = modifier,
+    ) {
         Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
             Scrubber(ui)
             Transport(ui)
@@ -375,6 +391,9 @@ private fun FormatBadges(ui: NowPlayingUi) {
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
             )
         }
+        if (ui.styledSeekBar && ui.player.isPlaying) {
+            VimivoEqualizerAnimation(isPlaying = true, color = MaterialTheme.colorScheme.primary)
+        }
         if (parts.isNotEmpty()) Text(parts.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -407,7 +426,8 @@ private fun Shortcuts(ui: NowPlayingUi) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         PlayerAction(Icons.AutoMirrored.Outlined.QueueMusic, "Queue", ui.openQueue, modifier = Modifier.weight(1f), badge = ui.player.queue.size.takeIf { it > 1 }?.toString())
         PlayerAction(Icons.Outlined.Lyrics, "Lyrics", ui.onToggleLyrics, modifier = Modifier.weight(1f), active = ui.lyricsMode)
-        PlayerAction(Icons.Outlined.GraphicEq, "Equalizer", { ui.openSheet(NowPlayingSheet.EQUALIZER) }, Modifier.weight(1f))
+        PlayerAction(Icons.Outlined.GraphicEq, "EQ", { ui.openSheet(NowPlayingSheet.EQUALIZER) }, Modifier.weight(1f))
+        PlayerAction(Icons.Outlined.Cast, "Cast", { ui.openSheet(NowPlayingSheet.CAST) }, Modifier.weight(1f))
         PlayerAction(Icons.Outlined.Bedtime, "Sleep", { ui.openSheet(NowPlayingSheet.SLEEP) }, Modifier.weight(1f))
     }
 }
@@ -484,7 +504,13 @@ private fun PlayerSheetContent(
         NowPlayingSheet.EQUALIZER -> {
             val settings by settingsViewModel.state.collectAsState()
             val audio by settingsViewModel.audio.collectAsState()
-            EqualizerContent(settings.audioEnhancements, audio, settingsViewModel::setAudioEnhancements)
+            EqualizerContent(
+                settings = settings.audioEnhancements,
+                audio = audio,
+                onChange = settingsViewModel::setAudioEnhancements,
+                perDeviceAutoEq = settings.deviceAudioProfiles.autoSwitchEnabled,
+                onTogglePerDeviceAutoEq = settingsViewModel::setPerDeviceAutoEq,
+            )
         }
         NowPlayingSheet.SLEEP -> SleepSheet(viewModel, onDismiss)
         else -> OptionsSheet(player, viewModel, onDismiss)
@@ -507,9 +533,9 @@ private fun OptionsSheet(player: PlaybackUiState, viewModel: PlaybackViewModel, 
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            items(listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f).size) { index ->
-                val speed = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)[index]
-                FilterChip(player.speed == speed, { viewModel.setSpeed(speed) }, { Text("$speed×") })
+            items(RustPlaybackSpeeds.presets.size) { index ->
+                val speed = RustPlaybackSpeeds.presets[index]
+                FilterChip(kotlin.math.abs(player.speed - speed) < 0.01f, { viewModel.setSpeed(speed) }, { Text(formatSpeed(speed)) })
             }
         }
         SettingsRow(Icons.Outlined.BookmarkAdd, "Save bookmark", detail = formatClock(player.positionMillis), onClick = {

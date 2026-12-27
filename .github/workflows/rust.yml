@@ -1,0 +1,30 @@
+name: Rust Core & FFI CI
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/**'
+      - '.github/workflows/rust.yml'
+  pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/**'
+      - '.github/workflows/rust.yml'
+
+jobs:
+  rust-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Run vimivo-core and vimivo-ffi tests
+        run: cargo test --locked -p vimivo-core -p vimivo-ffi
+      - name: Run clippy on core and ffi
+        run: cargo clippy --locked -p vimivo-core -p vimivo-ffi --all-targets

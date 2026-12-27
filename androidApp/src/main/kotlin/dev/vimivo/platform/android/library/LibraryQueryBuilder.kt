@@ -102,7 +102,7 @@ internal object LibraryQueryBuilder {
         if (query.text.isNotBlank()) {
             where += "(title LIKE ? ESCAPE '\\' OR artist LIKE ? ESCAPE '\\' OR album LIKE ? ESCAPE '\\' " +
                 "OR folderPath LIKE ? ESCAPE '\\' OR fileName LIKE ? ESCAPE '\\')"
-            val term = "${query.text.trim().escapeLike()}%"
+            val term = "%${query.text.trim().escapeLike()}%"
             repeat(5) { args += term }
         }
     }

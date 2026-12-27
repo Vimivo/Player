@@ -5,8 +5,13 @@ package dev.vimivo.platform.android.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import android.net.Uri
+import dev.vimivo.audio.DeviceAudioProfileCatalog
 import dev.vimivo.settings.AppSettings
 import dev.vimivo.playback.AudioEnhancementSettings
+import dev.vimivo.playback.AudioRouteType
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import dev.vimivo.settings.AccentColor
 import dev.vimivo.settings.DecoderPreference
 import dev.vimivo.settings.HiddenMediaBehavior
@@ -54,7 +59,25 @@ class SettingsViewModel(
     val operations = mutableOperations.asStateFlow()
     val audio = playbackDiagnostics.audio
 
-    init { refreshExclusions() }
+    init {
+        refreshExclusions()
+        viewModelScope.launch {
+            playbackDiagnostics.audio
+                .map { it.route }
+                .distinctUntilChanged()
+                .collect { route ->
+                    if (route == AudioRouteType.UNKNOWN) return@collect
+                    val currentSettings = repository.settings.first()
+                    val profile = currentSettings.deviceAudioProfiles.resolve(
+                        DeviceAudioProfileCatalog.routeKey(route),
+                    ) ?: return@collect
+                    if (profile.settings != currentSettings.audioEnhancements) {
+                        playbackDiagnostics.applyAudioEnhancements(profile.settings)
+                        repository.update { it.copy(audioEnhancements = profile.settings) }
+                    }
+                }
+        }
+    }
 
     fun setTheme(mode: ThemeMode) = update { it.copy(themeMode = mode) }
     fun setDynamicColor(enabled: Boolean) = update { it.copy(dynamicColor = enabled) }
@@ -70,7 +93,17 @@ class SettingsViewModel(
     fun setMusicResume(value: ResumeBehavior) = update { it.copy(musicResumeBehavior = value) }
     fun setDefaultSort(value: LibrarySort) = update { it.copy(defaultLibrarySort = value) }
     fun setQueueRestoration(enabled: Boolean) = update { it.copy(restoreQueue = enabled) }
-    fun setDefaultVideoSpeed(value: Float) = update { it.copy(defaultVideoSpeed = value.coerceIn(0.5f, 2f)) }
+    fun setDefaultVideoSpeed(value: Float) = update { it.copy(defaultVideoSpeed = value.coerceIn(0.25f, 4f)) }
+    fun setGestureSeekEnabled(enabled: Boolean) = update { it.copy(gestureSeekEnabled = enabled) }
+    fun setGestureVolumeEnabled(enabled: Boolean) = update { it.copy(gestureVolumeEnabled = enabled) }
+    fun setGestureBrightnessEnabled(enabled: Boolean) = update { it.copy(gestureBrightnessEnabled = enabled) }
+    fun setGestureZoomEnabled(enabled: Boolean) = update { it.copy(gestureZoomEnabled = enabled) }
+    fun setSwapVolumeBrightnessSides(swapped: Boolean) = update { it.copy(swapVolumeBrightnessSides = swapped) }
+    fun setNightModeDimFraction(fraction: Float) = update { it.copy(nightModeDimFraction = fraction.coerceIn(0f, 0.7f)) }
+    fun setPauseOnHeadsetUnplug(enabled: Boolean) = update { it.copy(pauseOnHeadsetUnplug = enabled) }
+    fun setResumeOnHeadsetReconnect(enabled: Boolean) = update { it.copy(resumeOnHeadsetReconnect = enabled) }
+    fun setAppLanguage(language: String) = update { it.copy(appLanguage = language) }
+    fun setSubtitleEncoding(encoding: String) = update { it.copy(subtitleEncoding = encoding) }
     fun setDoubleTapSeekSeconds(value: Int) = update { it.copy(doubleTapSeekSeconds = value.coerceIn(5, 60)) }
     fun setVideoGestureSensitivity(value: Float) = update {
         it.copy(videoGestureSensitivity = value.coerceIn(0.5f, 2f))
@@ -90,7 +123,22 @@ class SettingsViewModel(
     fun setAudioDelay(delayMillis: Long) = update { it.copy(audioDelayMillis = delayMillis.coerceIn(-10_000, 10_000)) }
     fun setAudioEnhancements(value: AudioEnhancementSettings) {
         playbackDiagnostics.applyAudioEnhancements(value)
-        update { it.copy(audioEnhancements = value) }
+        val route = playbackDiagnostics.audio.value.route
+        update { current ->
+            val updatedProfiles = if (current.deviceAudioProfiles.autoSwitchEnabled && route != AudioRouteType.UNKNOWN) {
+                current.deviceAudioProfiles.remember(
+                    deviceKey = DeviceAudioProfileCatalog.routeKey(route),
+                    displayName = DeviceAudioProfileCatalog.routeDisplayName(route),
+                    settings = value,
+                )
+            } else {
+                current.deviceAudioProfiles
+            }
+            current.copy(audioEnhancements = value, deviceAudioProfiles = updatedProfiles)
+        }
+    }
+    fun setPerDeviceAutoEq(enabled: Boolean) = update {
+        it.copy(deviceAudioProfiles = it.deviceAudioProfiles.copy(autoSwitchEnabled = enabled))
     }
     fun setAudioVisualizer(enabled: Boolean) = update { it.copy(audioVisualizerEnabled = enabled) }
     fun setSubtitleAppearance(appearance: SubtitleAppearance) = update { it.copy(subtitleAppearance = appearance) }

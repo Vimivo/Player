@@ -8,6 +8,7 @@ import dev.vimivo.playback.PlaybackQueueController
 import dev.vimivo.playback.PlaybackQueueState
 import dev.vimivo.playback.PlaybackState
 import dev.vimivo.playback.PlaybackStatus
+import dev.vimivo.playback.QueueRepeatMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,7 +58,8 @@ internal class WindowsMediaControlsService(
             positionMillis = playback.positionMillis,
             playing = playback.status == PlaybackStatus.Playing,
             video = media?.kind == MediaKind.VIDEO,
-            hasNext = index in 0 until queueState.items.size - 1,
+            hasNext = index in 0 until queueState.items.size - 1 ||
+                (queueState.repeatMode == QueueRepeatMode.ALL && queueState.items.isNotEmpty()),
             hasPrevious = index > 0 || playback.positionMillis > 0,
         )
     }
@@ -70,6 +72,11 @@ internal class WindowsMediaControlsService(
     @Suppress("unused") // Called from the native bridge.
     fun remotePause() {
         engine.pause()
+    }
+
+    @Suppress("unused") // Called from the native bridge.
+    fun remoteStop() {
+        engine.stop()
     }
 
     @Suppress("unused") // Called from the native bridge.

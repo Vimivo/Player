@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -676,8 +677,102 @@ private fun VideoAndKeyboardCard(
                 Switch(checked = quality.exclusiveAudio, onCheckedChange = { onChange(quality.copy(exclusiveAudio = it)) })
             }
             if (hotkeyPreset != null && onHotkeyPreset != null) {
-                VimivoSettingsSectionHeader(title = "Keyboard shortcuts", subtitle = "Pick the key layout you already know.")
+                VimivoSettingsSectionHeader(title = "Keyboard shortcuts", subtitle = "Pick the key layout you already know or override individual keys.")
                 ChoiceRow("Layout", HotkeyPreset.entries, hotkeyPreset, { it.displayName }, onHotkeyPreset)
+                CustomHotkeyEditorSection()
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomHotkeyEditorSection() {
+    val prefs = remember {
+        dev.vimivo.desktop.platform.DesktopPreferences(
+            dev.vimivo.desktop.platform.DesktopDirectories.resolve().data.resolve("preferences.properties").toFile(),
+        )
+    }
+    var expanded by remember { mutableStateOf(false) }
+    var overrides by remember { mutableStateOf(prefs.loadCustomHotkeys()) }
+    var conflicts by remember { mutableStateOf<List<String>>(emptyList()) }
+    val editableCommands = remember {
+        listOf(
+            dev.vimivo.desktop.playback.DesktopPlayerCommand.TOGGLE_PLAYBACK,
+            dev.vimivo.desktop.playback.DesktopPlayerCommand.SEEK_BACK_SHORT,
+            dev.vimivo.desktop.playback.DesktopPlayerCommand.SEEK_FORWARD_SHORT,
+            dev.vimivo.desktop.playback.DesktopPlayerCommand.TOGGLE_MUTE,
+            dev.vimivo.desktop.playback.DesktopPlayerCommand.TOGGLE_FULLSCREEN,
+            dev.vimivo.desktop.playback.DesktopPlayerCommand.SNAPSHOT,
+            dev.vimivo.desktop.playback.DesktopPlayerCommand.AB_LOOP,
+            dev.vimivo.desktop.playback.DesktopPlayerCommand.CYCLE_AUDIO_TRACK,
+            dev.vimivo.desktop.playback.DesktopPlayerCommand.CYCLE_SUBTITLE_TRACK,
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        OutlinedButton(onClick = { expanded = !expanded }) {
+            Text(if (expanded) "Hide custom keybindings" else "Customize keybindings (${overrides.size})")
+        }
+        if (overrides.isNotEmpty()) {
+            androidx.compose.material3.TextButton(
+                onClick = {
+                    overrides = emptyMap()
+                    conflicts = emptyList()
+                    prefs.saveCustomHotkeys(emptyMap())
+                    dev.vimivo.desktop.playback.DesktopPlayerShortcuts.setCustomOverrides(emptyMap())
+                },
+            ) { Text("Reset custom") }
+        }
+    }
+    if (expanded) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "Type a single key (e.g. Space, F, M, Shift+S) to override the preset. Leave blank to inherit the preset.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            editableCommands.forEach { cmd ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(cmd.label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    androidx.compose.material3.OutlinedTextField(
+                        value = overrides[cmd.name].orEmpty(),
+                        onValueChange = { input ->
+                            val next = overrides.toMutableMap().apply {
+                                if (input.isBlank()) remove(cmd.name) else put(cmd.name, input.trim())
+                            }
+                            overrides = next
+                            val parsedMap = linkedMapOf<Pair<androidx.compose.ui.input.key.Key, Boolean>, dev.vimivo.desktop.playback.DesktopPlayerCommand>()
+                            val localConflicts = mutableListOf<String>()
+                            next.forEach { (name, spec) ->
+                                val c = dev.vimivo.desktop.playback.DesktopPlayerCommand.entries.firstOrNull { it.name == name } ?: return@forEach
+                                val km = dev.vimivo.desktop.playback.DesktopPlayerShortcuts.parseKeySpec(spec) ?: return@forEach
+                                if (parsedMap.containsKey(km) && parsedMap[km] != c) {
+                                    localConflicts += "Conflict: $spec assigned to both ${parsedMap[km]!!.label} and ${c.label}"
+                                } else {
+                                    parsedMap[km] = c
+                                }
+                            }
+                            conflicts = localConflicts + dev.vimivo.desktop.playback.DesktopPlayerShortcuts.detectConflicts(parsedMap)
+                            if (conflicts.isEmpty()) {
+                                prefs.saveCustomHotkeys(next)
+                                dev.vimivo.desktop.playback.DesktopPlayerShortcuts.setCustomOverrides(next)
+                            }
+                        },
+                        placeholder = { Text("Default") },
+                        singleLine = true,
+                        modifier = Modifier.width(140.dp),
+                    )
+                }
+            }
+            conflicts.forEach { warning ->
+                Text(warning, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
             }
         }
     }
@@ -706,6 +801,7 @@ private fun <T> ChoiceRow(label: String, options: List<T>, selected: T, name: (T
 @Composable
 private fun LanguageCard(selected: String, onSelect: (String) -> Unit) {
     var changed by remember { mutableStateOf(false) }
+    val strings = dev.vimivo.desktop.ui.desktopStrings()
     val choices = listOf("system" to "Same as computer", "en" to "English", "bn" to "বাংলা")
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -713,8 +809,8 @@ private fun LanguageCard(selected: String, onSelect: (String) -> Unit) {
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             VimivoSettingsSectionHeader(
-                title = "Language",
-                subtitle = "Playback messages, queue and file-opening text are translated. Some menus and panels are still English.",
+                title = "Language / ভাষা",
+                subtitle = strings.languageSubtitle,
             )
             ChoiceRow("Language", choices, choices.first { it.first == selected }, { it.second }) {
                 changed = it.first != selected

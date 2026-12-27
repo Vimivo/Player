@@ -44,23 +44,33 @@ class AndroidThumbnailRepository(private val context: Context) {
         paletteCache[key]?.let { return it }
         return load(uri, artworkUri)?.let { bitmap ->
             withContext(Dispatchers.Default) {
-                var red = 0L
-                var green = 0L
-                var blue = 0L
-                var samples = 0
-                val stepX = (bitmap.width / 12).coerceAtLeast(1)
-                val stepY = (bitmap.height / 12).coerceAtLeast(1)
+                var weightedRed = 0.0
+                var weightedGreen = 0.0
+                var weightedBlue = 0.0
+                var totalWeight = 0.0
+                val hsv = FloatArray(3)
+                val stepX = (bitmap.width / 16).coerceAtLeast(1)
+                val stepY = (bitmap.height / 16).coerceAtLeast(1)
                 for (x in 0 until bitmap.width step stepX) for (y in 0 until bitmap.height step stepY) {
                     val color = bitmap.getPixel(x, y)
-                    red += android.graphics.Color.red(color)
-                    green += android.graphics.Color.green(color)
-                    blue += android.graphics.Color.blue(color)
-                    samples++
+                    android.graphics.Color.colorToHSV(color, hsv)
+                    val sat = hsv[1]
+                    val value = hsv[2]
+                    // Favor vibrant mid-bright artwork hues so glass tints look luminous instead of muddy gray.
+                    val weight = if (value in 0.14f..0.92f) {
+                        0.15 + (sat * sat * 3.0)
+                    } else {
+                        0.05
+                    }
+                    weightedRed += android.graphics.Color.red(color) * weight
+                    weightedGreen += android.graphics.Color.green(color) * weight
+                    weightedBlue += android.graphics.Color.blue(color) * weight
+                    totalWeight += weight
                 }
-                if (samples == 0) null else android.graphics.Color.rgb(
-                    (red / samples).toInt(),
-                    (green / samples).toInt(),
-                    (blue / samples).toInt(),
+                if (totalWeight <= 0.0) null else android.graphics.Color.rgb(
+                    (weightedRed / totalWeight).toInt().coerceIn(0, 255),
+                    (weightedGreen / totalWeight).toInt().coerceIn(0, 255),
+                    (weightedBlue / totalWeight).toInt().coerceIn(0, 255),
                 ).also { paletteCache.put(key, it) }
             }
         }
@@ -73,20 +83,24 @@ class AndroidThumbnailRepository(private val context: Context) {
 
     private fun loadBitmap(value: String): Bitmap? = runCatching {
         val uri = Uri.parse(value)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            context.contentResolver.loadThumbnail(uri, Size(THUMBNAIL_SIZE, THUMBNAIL_SIZE), CancellationSignal())
+        val systemThumb = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                context.contentResolver.loadThumbnail(uri, Size(THUMBNAIL_SIZE, THUMBNAIL_SIZE), CancellationSignal())
+            }.getOrNull()
         } else {
-            decodeUri(uri)
-                ?: MediaMetadataRetriever().let { retriever ->
-                    try {
-                        retriever.setDataSource(context, uri)
-                        retriever.embeddedPicture?.let(::decodeBytes)
-                            ?: retriever.thumbnailAt(0)
-                    } finally {
-                        retriever.release()
-                    }
-                }
+            null
         }
+        systemThumb
+            ?: runCatching { decodeUri(uri) }.getOrNull()
+            ?: MediaMetadataRetriever().let { retriever ->
+                try {
+                    retriever.setDataSource(context, uri)
+                    retriever.embeddedPicture?.let(::decodeBytes)
+                        ?: retriever.thumbnailAt(0)
+                } finally {
+                    retriever.release()
+                }
+            }
     }.getOrNull()
 
     private fun decodeUri(uri: Uri): Bitmap? {

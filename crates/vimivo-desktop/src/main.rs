@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 use vimivo_core::audio::{BassBoost, SpectrumVisualizer, StereoVirtualizer, VoiceClarity};
 use vimivo_core::db::VimivoDatabase;
-use vimivo_core::model::{LibraryQuery, MediaItem, MediaKind, QueueRepeatMode};
+use vimivo_core::model::{LibraryQuery, QueueRepeatMode};
 use vimivo_core::queue::PlayQueue;
 use vimivo_core::vault::{VaultConfig, VaultManager};
 use vimivo_core::wifi_transfer::{WifiServerHandle, WifiTransferServer};
@@ -75,7 +75,7 @@ fn get_database_dir() -> Option<std::path::PathBuf> {
 fn main() -> Result<(), slint::PlatformError> {
     let main_window = AppWindow::new()?;
 
-    // 1. Initialize Vimivo Core Database
+    // 1. Initialize Vimivo Core Database (experimental Rust prototype; never seeds fake tracks)
     let db = {
         let opened_db = if let Some(dir) = get_database_dir() {
             let _ = std::fs::create_dir_all(&dir);
@@ -87,81 +87,7 @@ fn main() -> Result<(), slint::PlatformError> {
         };
 
         match opened_db {
-            Ok(database) => {
-                // Seed demo tracks if database is empty
-                if let Ok(page) = database.query_media_items(&LibraryQuery::default()) {
-                    if page.total_count == 0 {
-                        let _ = database.upsert_media_item(&MediaItem {
-                            id: "track-1".into(),
-                            uri: "file:///music/solaris.flac".into(),
-                            title: "Solaris Flare".into(),
-                            kind: MediaKind::Audio,
-                            duration_millis: Some(214000),
-                            artist: Some("Vimivo Studio".into()),
-                            album: Some("Aurora Horizon".into()),
-                            artwork_uri: None,
-                            album_artist: None,
-                            genre: Some("Ambient".into()),
-                            size_bytes: Some(15400000),
-                            mime_type: Some("audio/flac".into()),
-                            file_name: Some("solaris.flac".into()),
-                            date_added_epoch_seconds: None,
-                            date_modified_epoch_seconds: None,
-                            width: None,
-                            height: None,
-                            frame_rate: None,
-                            bitrate: None,
-                            track_number: Some(1),
-                            disc_number: Some(1),
-                            release_year: Some(2026),
-                            folder_name: None,
-                            folder_path: None,
-                            source: vimivo_core::model::MediaSource::LocalFile,
-                            volume_name: None,
-                            is_favorite: false,
-                            is_available: true,
-                            bookmark_data: None,
-                            last_playback_position_millis: 0,
-                            last_played_at_epoch_millis: None,
-                        });
-
-                        let _ = database.upsert_media_item(&MediaItem {
-                            id: "track-2".into(),
-                            uri: "file:///music/lunar.mp3".into(),
-                            title: "Lunar Gravity".into(),
-                            kind: MediaKind::Audio,
-                            duration_millis: Some(185000),
-                            artist: Some("Deep Space".into()),
-                            album: Some("Orbital Sound".into()),
-                            artwork_uri: None,
-                            album_artist: None,
-                            genre: Some("Electronic".into()),
-                            size_bytes: Some(7400000),
-                            mime_type: Some("audio/mp3".into()),
-                            file_name: Some("lunar.mp3".into()),
-                            date_added_epoch_seconds: None,
-                            date_modified_epoch_seconds: None,
-                            width: None,
-                            height: None,
-                            frame_rate: None,
-                            bitrate: None,
-                            track_number: Some(2),
-                            disc_number: Some(1),
-                            release_year: Some(2026),
-                            folder_name: None,
-                            folder_path: None,
-                            source: vimivo_core::model::MediaSource::LocalFile,
-                            volume_name: None,
-                            is_favorite: false,
-                            is_available: true,
-                            bookmark_data: None,
-                            last_playback_position_millis: 0,
-                            last_played_at_epoch_millis: None,
-                        });
-                    }
-                }
-                database
-            }
+            Ok(database) => database,
             Err(e) => panic!("Failed to initialize database: {}", e),
         }
     };
@@ -174,11 +100,8 @@ fn main() -> Result<(), slint::PlatformError> {
     let virtualizer_ref = Rc::new(Mutex::new(StereoVirtualizer::new(1.0)));
     let voice_clarity_ref = Rc::new(Mutex::new(VoiceClarity::new(44100, 2)));
 
-    let vault_manager = {
-        let mut vm = VaultManager::new(VaultConfig::default());
-        let _ = vm.setup_pin("1234"); // default demo PIN
-        Rc::new(Mutex::new(vm))
-    };
+    // Vault starts uninitialized; user sets a PIN on first open instead of a hardcoded PIN.
+    let vault_manager = Rc::new(Mutex::new(VaultManager::new(VaultConfig::default())));
 
     let wifi_server_ref: Rc<Mutex<Option<WifiServerHandle>>> = Rc::new(Mutex::new(None));
 
@@ -454,11 +377,21 @@ fn main() -> Result<(), slint::PlatformError> {
     // Vault Callbacks
     {
         let window_weak = main_window.as_weak();
+        let vault_ref = Rc::clone(&vault_manager);
         main_window.on_open_vault_dialog(move || {
             if let Some(window) = window_weak.upgrade() {
+                let initialized = vault_ref
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .is_initialized();
                 window.set_show_vault_dialog(true);
                 window.set_vault_pin_input("".into());
-                window.set_vault_status_msg("Enter 4-digit PIN to access Private Vault".into());
+                let prompt = if initialized {
+                    "Enter 4-digit PIN to access Private Vault"
+                } else {
+                    "Create a new 4+ digit PIN to initialize Private Vault"
+                };
+                window.set_vault_status_msg(prompt.into());
             }
         });
     }
@@ -477,37 +410,54 @@ fn main() -> Result<(), slint::PlatformError> {
         let vault_ref = Rc::clone(&vault_manager);
         main_window.on_submit_vault_pin(move |pin| {
             if let Some(window) = window_weak.upgrade() {
-                let mut vm = vault_ref.lock().unwrap();
+                let mut vm = vault_ref.lock().unwrap_or_else(|e| e.into_inner());
                 let now = current_epoch_seconds();
-                match vm.unlock(&pin, now) {
-                    Ok(_token) => {
-                        window.set_vault_unlocked(true);
-                        window.set_show_vault_dialog(false);
-                        window.set_vault_status_msg("Vault unlocked successfully!".into());
+                if !vm.is_initialized() {
+                    match vm.setup_pin(&pin) {
+                        Ok(()) => {
+                            window.set_vault_unlocked(true);
+                            window.set_show_vault_dialog(false);
+                            window.set_vault_status_msg("Vault PIN created and unlocked.".into());
+                        }
+                        Err(e) => {
+                            window.set_vault_status_msg(e.to_string().into());
+                        }
                     }
-                    Err(e) => {
-                        window.set_vault_status_msg(e.to_string().into());
+                } else {
+                    match vm.unlock(&pin, now) {
+                        Ok(_token) => {
+                            window.set_vault_unlocked(true);
+                            window.set_show_vault_dialog(false);
+                            window.set_vault_status_msg("Vault unlocked successfully!".into());
+                        }
+                        Err(e) => {
+                            window.set_vault_status_msg(e.to_string().into());
+                        }
                     }
                 }
             }
         });
     }
 
-    // Wi-Fi Transfer Server Callback
+    // Wi-Fi Transfer Server Callback — NEVER expose the database directory!
     {
         let window_weak = main_window.as_weak();
         let wifi_ref = Rc::clone(&wifi_server_ref);
         main_window.on_toggle_wifi_server(move || {
             if let Some(window) = window_weak.upgrade() {
-                let mut handle_opt = wifi_ref.lock().unwrap();
+                let mut handle_opt = wifi_ref.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(handle) = handle_opt.take() {
                     handle.stop();
                     window.set_wifi_server_active(false);
                     window.set_wifi_server_url("".into());
                 } else {
-                    let dir = get_database_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
-                    if let Ok(server) = WifiTransferServer::start("0.0.0.0:8080", "Vimivo Desktop".into(), dir) {
-                        let url = format!("http://localhost:{}", server.port);
+                    let transfer_dir = get_database_dir()
+                        .map(|d| d.join("wifi_transfers"))
+                        .unwrap_or_else(|| std::env::temp_dir().join("vimivo_wifi_transfers"));
+                    let _ = std::fs::create_dir_all(&transfer_dir);
+                    // Bind to loopback by default in prototype mode until LAN pairing token UI exists
+                    if let Ok(server) = WifiTransferServer::start("127.0.0.1:0", "Vimivo Desktop".into(), transfer_dir) {
+                        let url = format!("http://127.0.0.1:{}", server.port);
                         window.set_wifi_server_active(true);
                         window.set_wifi_server_url(url.into());
                         *handle_opt = Some(server);

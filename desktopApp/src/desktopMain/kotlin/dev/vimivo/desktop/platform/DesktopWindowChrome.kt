@@ -51,6 +51,7 @@ internal object DesktopWindowChrome {
     private fun macTitleBar(window: Window) {
         val root = (window as? JFrame)?.rootPane ?: return
         root.putClientProperty("apple.awt.transparentTitleBar", true)
+        root.putClientProperty("apple.awt.fullWindowContent", true)
         window.background = TITLE_BAR
     }
 
@@ -66,6 +67,9 @@ internal object DesktopWindowChrome {
         if (dwm.DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, enabled, Int.SIZE_BYTES) != 0) {
             dwm.DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1, enabled, Int.SIZE_BYTES)
         }
+        // Windows 11 rounded corners + Mica system backdrop (best-effort; silently ignored on Windows 10).
+        dwm.DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, IntByReference(DWMWCP_ROUND), Int.SIZE_BYTES)
+        dwm.DwmSetWindowAttribute(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, IntByReference(DWMSBT_MAINWINDOW), Int.SIZE_BYTES)
     }
 
     @Suppress("LongParameterList") // Mirrors Xlib's C signatures.
@@ -111,6 +115,10 @@ internal object DesktopWindowChrome {
 
     private const val DWMWA_USE_IMMERSIVE_DARK_MODE = 20
     private const val DWMWA_USE_IMMERSIVE_DARK_MODE_BEFORE_20H1 = 19
+    private const val DWMWA_WINDOW_CORNER_PREFERENCE = 33
+    private const val DWMWA_SYSTEMBACKDROP_TYPE = 38
+    private const val DWMWCP_ROUND = 2
+    private const val DWMSBT_MAINWINDOW = 2
     private const val BITS_PER_ELEMENT = 8
     private const val PROP_MODE_REPLACE = 0
 }

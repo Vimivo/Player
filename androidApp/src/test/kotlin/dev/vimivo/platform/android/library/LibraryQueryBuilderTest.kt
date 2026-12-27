@@ -19,7 +19,7 @@ class LibraryQueryBuilderTest {
 
         assertEquals("AUDIO", bindings[1])
         assertEquals("Private/", bindings[2])
-        assertEquals("Solaris%", bindings[3])
+        assertEquals("%Solaris%", bindings[3])
         assertTrue(sql.sql.contains("folderPath NOT IN (?)"))
     }
 
@@ -50,7 +50,7 @@ class LibraryQueryBuilderTest {
         assertTrue(sql.sql.contains("LIKE ? ESCAPE"))
         assertFalse(sql.sql.contains(query.text))
         assertEquals("AUDIO", bindings[1])
-        assertEquals("100\\%\\_mix%", bindings[2])
+        assertEquals("%100\\%\\_mix%", bindings[2])
         assertEquals(100L, bindings[7])
         assertEquals(200L, bindings[8])
     }

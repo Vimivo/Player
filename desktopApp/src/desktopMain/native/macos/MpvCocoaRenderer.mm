@@ -91,6 +91,8 @@ static bool boundFramebufferSize(GLint framebuffer, int *width, int *height) {
 static std::atomic<long long> sizeMismatches{0};
 // True between a window's will-enter/exit-fullscreen and did-enter/exit notifications. AppKit ignores a fullscreen
 // toggle requested while the previous one is animating, so the app waits on this before the next request.
+@class VimivoMpvLayer;
+static VimivoMpvLayer *activeLayer = nil;
 static std::atomic<bool> fullscreenTransitioning{false};
 
 static void observeFullscreenTransitions() {
@@ -103,6 +105,14 @@ static void observeFullscreenTransitions() {
         for (NSNotificationName name in @[NSWindowDidEnterFullScreenNotification, NSWindowDidExitFullScreenNotification]) {
             [center addObserverForName:name object:nil queue:nil usingBlock:^(NSNotification *) { fullscreenTransitioning = false; }];
         }
+        [center addObserverForName:NSWindowDidChangeBackingPropertiesNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            NSWindow *window = note.object;
+            CALayer *layer = (CALayer *)activeLayer;
+            if (layer && [window isKindOfClass:NSWindow.class] && window.backingScaleFactor > 0) {
+                layer.contentsScale = window.backingScaleFactor;
+                [layer setNeedsDisplay];
+            }
+        }];
     });
 }
 
@@ -177,11 +187,12 @@ static void observeFullscreenTransitions() {
 }
 @end
 
-static VimivoMpvLayer *activeLayer = nil;
 static id<JAWT_SurfaceLayers> activeSurface = nil;
 static JavaVM *nowPlayingJvm = NULL;
 static jobject nowPlayingCallback = NULL;
 static id toggleCommandTarget = nil;
+static id playCommandTarget = nil;
+static id pauseCommandTarget = nil;
 static id nextCommandTarget = nil;
 static id previousCommandTarget = nil;
 static id seekCommandTarget = nil;
@@ -224,6 +235,16 @@ Java_dev_vimivo_desktop_integration_macos_MacNowPlayingService_configureNative(J
             callNowPlayingCallback("remoteTogglePlayback", "()V");
             return MPRemoteCommandHandlerStatusSuccess;
         }];
+        center.playCommand.enabled = YES;
+        playCommandTarget = [center.playCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *) {
+            callNowPlayingCallback("remoteTogglePlayback", "()V");
+            return MPRemoteCommandHandlerStatusSuccess;
+        }];
+        center.pauseCommand.enabled = YES;
+        pauseCommandTarget = [center.pauseCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *) {
+            callNowPlayingCallback("remoteTogglePlayback", "()V");
+            return MPRemoteCommandHandlerStatusSuccess;
+        }];
         center.nextTrackCommand.enabled = YES;
         nextCommandTarget = [center.nextTrackCommand addTargetWithHandler:^MPRemoteCommandHandlerStatus(MPRemoteCommandEvent *) {
             callNowPlayingCallback("remoteNext", "()V");
@@ -248,11 +269,12 @@ Java_dev_vimivo_desktop_integration_macos_MacNowPlayingService_configureNative(J
 
 extern "C" JNIEXPORT void JNICALL
 Java_dev_vimivo_desktop_integration_macos_MacNowPlayingService_updateNative(
-    JNIEnv *env, jobject, jstring title, jstring artist, jstring album, jlong durationMillis,
+    JNIEnv *env, jobject, jstring title, jstring artist, jstring album, jstring artworkPath, jlong durationMillis,
     jlong positionMillis, jboolean playing, jfloat rate, jint queueIndex, jint queueCount) {
     NSString *nativeTitle = toNSString(env, title);
     NSString *nativeArtist = toNSString(env, artist);
     NSString *nativeAlbum = toNSString(env, album);
+    NSString *nativeArtworkPath = toNSString(env, artworkPath);
     dispatch_async(dispatch_get_main_queue(), ^{
         if (!nativeTitle) {
             MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo = nil;
@@ -263,6 +285,15 @@ Java_dev_vimivo_desktop_integration_macos_MacNowPlayingService_updateNative(
         info[MPMediaItemPropertyTitle] = nativeTitle;
         if (nativeArtist) info[MPMediaItemPropertyArtist] = nativeArtist;
         if (nativeAlbum) info[MPMediaItemPropertyAlbumTitle] = nativeAlbum;
+        if (nativeArtworkPath && nativeArtworkPath.length > 0) {
+            NSImage *image = [[NSImage alloc] initWithContentsOfFile:nativeArtworkPath];
+            if (image && image.size.width > 0 && image.size.height > 0) {
+                MPMediaItemArtwork *artwork = [[MPMediaItemArtwork alloc] initWithBoundsSize:image.size requestHandler:^NSImage *(CGSize) {
+                    return image;
+                }];
+                info[MPMediaItemPropertyArtwork] = artwork;
+            }
+        }
         info[MPMediaItemPropertyPlaybackDuration] = @(MAX(0, durationMillis) / 1000.0);
         info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = @(MAX(0, positionMillis) / 1000.0);
         info[MPNowPlayingInfoPropertyPlaybackRate] = playing ? @(rate) : @0.0;
@@ -280,10 +311,12 @@ Java_dev_vimivo_desktop_integration_macos_MacNowPlayingService_closeNative(JNIEn
     void (^removeCommands)(void) = ^{
         MPRemoteCommandCenter *center = MPRemoteCommandCenter.sharedCommandCenter;
         if (toggleCommandTarget) [center.togglePlayPauseCommand removeTarget:toggleCommandTarget];
+        if (playCommandTarget) [center.playCommand removeTarget:playCommandTarget];
+        if (pauseCommandTarget) [center.pauseCommand removeTarget:pauseCommandTarget];
         if (nextCommandTarget) [center.nextTrackCommand removeTarget:nextCommandTarget];
         if (previousCommandTarget) [center.previousTrackCommand removeTarget:previousCommandTarget];
         if (seekCommandTarget) [center.changePlaybackPositionCommand removeTarget:seekCommandTarget];
-        toggleCommandTarget = nextCommandTarget = previousCommandTarget = seekCommandTarget = nil;
+        toggleCommandTarget = playCommandTarget = pauseCommandTarget = nextCommandTarget = previousCommandTarget = seekCommandTarget = nil;
         MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo = nil;
         MPNowPlayingInfoCenter.defaultCenter.playbackState = MPNowPlayingPlaybackStateStopped;
     };

@@ -42,6 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -54,12 +56,15 @@ import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
+import dev.vimivo.ui.theme.LocalHighContrast
+import dev.vimivo.ui.theme.LocalIsAmoled
 import dev.vimivo.ui.theme.LocalReducedMotion
 import dev.vimivo.ui.theme.LocalReducedTransparency
 import dev.vimivo.ui.theme.VimivoElevation
 import dev.vimivo.ui.theme.VimivoIconSize
 import dev.vimivo.ui.theme.VimivoShell
 import dev.vimivo.ui.theme.VimivoSpacing
+import dev.vimivo.ui.theme.calculateRelativeLuminance
 
 /** One destination in [VimivoTabBar]; [selectedIcon] is the filled variant shown while selected. */
 @Immutable
@@ -75,38 +80,106 @@ data class VimivoTabItem(val label: String, val icon: ImageVector, val selectedI
 fun VimivoFloatingChrome(
     hazeState: HazeState?,
     modifier: Modifier = Modifier,
+    ambientTint: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val reducedTransparency = LocalReducedTransparency.current
+    val opaque = LocalReducedTransparency.current || LocalHighContrast.current
+    val highContrast = LocalHighContrast.current
+    val isAmoled = LocalIsAmoled.current
+    val isDarkSurface = remember(colors.surface) { calculateRelativeLuminance(colors.surface) < 0.2 }
     val shape = remember { RoundedCornerShape(VimivoShell.floatingChromeRadius) }
+    val chromeModifiers = rememberFloatingChromeModifiers(
+        colors = colors,
+        hazeState = hazeState,
+        ambientTint = ambientTint,
+        opaque = opaque,
+        highContrast = highContrast,
+        isAmoled = isAmoled,
+        isDarkSurface = isDarkSurface,
+        shape = shape,
+    )
+    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
+        Box(modifier.then(chromeModifiers)) {
+            content()
+        }
+    }
+}
+
+@Suppress("LongParameterList")
+@Composable
+private fun rememberFloatingChromeModifiers(
+    colors: androidx.compose.material3.ColorScheme,
+    hazeState: HazeState?,
+    ambientTint: Color?,
+    opaque: Boolean,
+    highContrast: Boolean,
+    isAmoled: Boolean,
+    isDarkSurface: Boolean,
+    shape: RoundedCornerShape,
+): Modifier {
     val fallback = colors.surfaceContainerHigh.copy(alpha = FALLBACK_ALPHA)
     val style = remember(colors) {
         HazeStyle(
             backgroundColor = colors.surface,
             tint = HazeTint(colors.surfaceContainer.copy(alpha = BLUR_TINT_ALPHA)),
             blurRadius = 24.dp,
-            noiseFactor = 0f,
+            noiseFactor = GLASS_NOISE_FACTOR,
             fallbackTint = HazeTint(fallback),
         )
     }
+    val allowGlass = !opaque && !isAmoled
     val surface = when {
-        reducedTransparency -> Modifier.background(colors.surfaceContainerHigh)
+        opaque -> Modifier.background(colors.surfaceContainerHigh)
+        isAmoled -> Modifier.background(Color(0xFF07070A))
         hazeState != null -> Modifier.hazeEffect(hazeState, style)
         else -> Modifier.background(fallback)
     }
-    val borderAlpha = if (reducedTransparency) OPAQUE_BORDER_ALPHA else GLASS_BORDER_ALPHA
-    CompositionLocalProvider(LocalContentColor provides colors.onSurface) {
-        Box(
-            modifier
-                .shadow(VimivoElevation.level3, shape)
-                .clip(shape)
-                .then(surface)
-                .border(1.dp, colors.outline.copy(alpha = borderAlpha), shape),
-        ) {
-            content()
-        }
+    val ambientOverlay = if (allowGlass && ambientTint != null) {
+        Modifier.background(ambientTint.copy(alpha = AMBIENT_TINT_ALPHA))
+    } else {
+        Modifier
     }
+    val sheenOverlay = if (allowGlass) {
+        val topSheen = if (isDarkSurface) Color.White.copy(alpha = 0.11f) else Color.White.copy(alpha = 0.55f)
+        Modifier.background(Brush.verticalGradient(listOf(topSheen, Color.Transparent)))
+    } else {
+        Modifier
+    }
+    val borderModifier = floatingChromeBorder(colors, opaque, highContrast, isDarkSurface, shape)
+    val shadowMod = if (allowGlass) Modifier.shadow(VimivoElevation.level3, shape) else Modifier
+    return shadowMod
+        .clip(shape)
+        .then(surface)
+        .then(ambientOverlay)
+        .then(sheenOverlay)
+        .then(borderModifier)
+}
+
+private fun floatingChromeBorder(
+    colors: androidx.compose.material3.ColorScheme,
+    opaque: Boolean,
+    highContrast: Boolean,
+    isDarkSurface: Boolean,
+    shape: RoundedCornerShape,
+): Modifier = if (opaque) {
+    Modifier.border(
+        width = if (highContrast) 1.5.dp else 1.dp,
+        color = colors.outline.copy(alpha = OPAQUE_BORDER_ALPHA),
+        shape = shape,
+    )
+} else {
+    val topRim = if (isDarkSurface) Color.White.copy(alpha = 0.34f) else Color.White.copy(alpha = 0.80f)
+    val bottomRim = if (isDarkSurface) {
+        Color.White.copy(alpha = 0.08f)
+    } else {
+        colors.outline.copy(alpha = GLASS_BORDER_ALPHA)
+    }
+    Modifier.border(
+        width = 1.dp,
+        brush = Brush.verticalGradient(listOf(topRim, bottomRim)),
+        shape = shape,
+    )
 }
 
 /**
@@ -204,6 +277,8 @@ fun VimivoTabBar(
 }
 
 private const val BLUR_TINT_ALPHA = 0.62f
-private const val FALLBACK_ALPHA = 0.94f
-private const val GLASS_BORDER_ALPHA = 0.24f
+private const val FALLBACK_ALPHA = 0.90f
+private const val GLASS_BORDER_ALPHA = 0.22f
 private const val OPAQUE_BORDER_ALPHA = 0.72f
+private const val GLASS_NOISE_FACTOR = 0.035f
+private const val AMBIENT_TINT_ALPHA = 0.08f

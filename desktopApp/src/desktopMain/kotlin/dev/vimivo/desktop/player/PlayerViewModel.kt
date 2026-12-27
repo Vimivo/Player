@@ -57,6 +57,7 @@ import java.net.URI
  * Owns the desktop player: playback, queue, launch handling, HUD feedback and OS media-control updates.
  * The UI renders [state] and sends [PlayerIntent]s; it never drives the engine or queue for these actions.
  */
+@Suppress("LargeClass")
 internal class PlayerViewModel(
     private val engine: MpvPlayerEngine,
     private val queue: PlaybackQueueController,
@@ -78,8 +79,46 @@ internal class PlayerViewModel(
         // The renderer starts at its defaults; bring it to the choices saved last time.
         engine.applyVideoQuality(local.value.videoQuality)
         dev.vimivo.desktop.playback.DesktopPlayerShortcuts.preset = local.value.hotkeyPreset
+        dev.vimivo.desktop.playback.DesktopPlayerShortcuts.setCustomOverrides(preferences.loadCustomHotkeys())
     }
     private var mediaControls: MprisService? = null
+    private val multiQueue = dev.vimivo.playback.MultiQueueManager()
+    internal val multiQueueState = multiQueue.state
+
+    fun switchQueueLane(targetLane: dev.vimivo.playback.QueueLane) {
+        scope.launch {
+            val currentSnap = queue.snapshot()
+            val restored = multiQueue.switchLane(targetLane, currentSnap) ?: return@launch
+            queue.restore(restored)
+            val idx = restored.playbackItems.indexOfFirst { it.queueId == restored.currentQueueId }.coerceAtLeast(0)
+            queue.playAt(idx)
+        }
+    }
+
+    fun saveQueueSnapshot(name: String) {
+        scope.launch {
+            val snap = queue.snapshot()
+            val lane = snap.playbackItems.firstOrNull()?.media?.kind?.let(dev.vimivo.playback.QueueLane::forKind)
+                ?: multiQueue.state.value.activeLane
+            multiQueue.saveNamedSnapshot(name, snap, lane, System.currentTimeMillis())
+        }
+    }
+
+    fun restoreQueueSnapshot(id: String) {
+        scope.launch {
+            val entry = multiQueue.findNamedSnapshot(id) ?: return@launch
+            val currentSnap = queue.snapshot()
+            val currentLane = currentSnap.playbackItems.firstOrNull()?.media?.kind?.let(dev.vimivo.playback.QueueLane::forKind)
+                ?: multiQueue.state.value.activeLane
+            multiQueue.recordActiveSnapshot(currentLane, currentSnap)
+            multiQueue.recordActiveSnapshot(entry.lane, entry.snapshot)
+            queue.restore(entry.snapshot)
+            val idx = entry.snapshot.playbackItems.indexOfFirst { it.queueId == entry.snapshot.currentQueueId }.coerceAtLeast(0)
+            queue.playAt(idx)
+        }
+    }
+
+    fun deleteQueueSnapshot(id: String) = multiQueue.deleteNamedSnapshot(id)
 
     /** The one seek path: the timeline, keyboard shortcuts, the wheel and chapter jumps all go through it. */
     internal val seek: SeekController = SeekController(
@@ -175,14 +214,31 @@ internal class PlayerViewModel(
             // Restore first so explicitly opened files replace, rather than race with, the saved paused queue.
             store.restoredQueue()?.let { snapshot -> runCatching { queue.restore(snapshot) } }
             StartupTrace.mark("restoredQueue")
-            launch { queue.state.drop(1).collect { store.saveQueue(queue.snapshot()) } }
+            launch {
+                queue.state.drop(1).collect { q ->
+                    val snap = queue.snapshot()
+                    store.saveQueue(snap)
+                    val lane = q.currentMedia?.kind?.let(dev.vimivo.playback.QueueLane::forKind)
+                        ?: q.items.firstOrNull()?.media?.kind?.let(dev.vimivo.playback.QueueLane::forKind)
+                    if (lane != null) multiQueue.recordActiveSnapshot(lane, snap)
+                }
+            }
             if (launch.files.isNotEmpty()) {
-                openFiles(PlayerIntent.OpenFiles(launch.files, launch.startPositionMillis, launch.fullscreen))
+                if (launch.audioOnly) local.update { it.copy(audioOnlyMode = true) }
+                openFiles(
+                    PlayerIntent.OpenFiles(
+                        files = launch.files,
+                        startPositionMillis = launch.startPositionMillis,
+                        fullscreen = launch.fullscreen,
+                        fromRunningInstance = launch.enqueue,
+                    ),
+                )
                 launch.volume?.let { commands.setVolumeLevel(it) }
                 launch.speed?.let { engine.setPlaybackSpeed(it) }
                 launch.subtitleFile?.let(dev.vimivo.desktop.playback.MpvSubtitleFiles::forFile)?.let(engine::addExternalSubtitle)
                 launch.audioTrack?.let { engine.selectAudioTrack(it) }
                 if (launch.loop) queue.setRepeatMode(dev.vimivo.playback.QueueRepeatMode.ONE)
+                if (launch.audioOnly) engine.setVideoEnabled(false)
             }
             externalFiles.collect { files -> openFiles(PlayerIntent.OpenFiles(files, fromRunningInstance = true)) }
         }
@@ -478,7 +534,7 @@ internal class PlayerViewModel(
     }
 
     private suspend fun openFiles(request: PlayerIntent.OpenFiles) {
-        val files = request.files.filter(File::isFile)
+        val files = expandInputFiles(request.files)
         attachSubtitles(files)
         val plan = LaunchPlanner.plan(files, local.value.folderSiblings)
             ?: return local.update { it.copy(loadingTitle = null, loadingUri = null) }
@@ -505,6 +561,20 @@ internal class PlayerViewModel(
         queue.play(plan.items, startIndex = plan.startIndex, startPositionMillis = resumeAt)
             .onFailure { local.update { it.copy(loadingTitle = null, loadingUri = null) } }
         if (request.startPositionMillis == null && resumeAt > 0) showResumePrompt(first.title, resumeAt)
+    }
+
+    private fun expandInputFiles(entries: List<File>): List<File> = entries.flatMap { entry ->
+        when {
+            entry.isFile -> listOf(entry)
+            entry.isDirectory -> {
+                val discFile = dev.vimivo.desktop.platform.DesktopDiscMedia.resolveDiscMedia(entry)
+                    ?.let { media -> runCatching { File(URI(media.uri)) }.getOrNull() }
+                    ?.takeIf(File::isFile)
+                if (discFile != null) listOf(discFile)
+                else dev.vimivo.desktop.platform.FolderMedia.collect(entry).files
+            }
+            else -> emptyList()
+        }
     }
 
     /** Subtitle files dropped or opened while something plays attach to it instead of replacing it. */

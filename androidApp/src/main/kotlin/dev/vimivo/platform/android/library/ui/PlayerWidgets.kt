@@ -124,9 +124,9 @@ internal fun VimivoTimeline(
     val trackWidthPx = (widthPx - 2 * thumbRadiusPx).coerceAtLeast(1f)
     fun millisAt(x: Float): Long? = duration?.let { dev.vimivo.playback.TimelineGeometry.millisAt(x, thumbRadiusPx, trackWidthPx, it, rtl) }
     val enabled = duration != null && seekState.canSeek
-
-    val remainingColor = Color.White.copy(alpha = 0.18f)
-    val bufferedColor = Color.White.copy(alpha = 0.35f)
+    val trackBaseColor = if (playedColor == Color.White) Color.White else MaterialTheme.colorScheme.onSurface
+    val remainingColor = trackBaseColor.copy(alpha = 0.20f)
+    val bufferedColor = trackBaseColor.copy(alpha = 0.38f)
 
     Box(
         modifier = modifier

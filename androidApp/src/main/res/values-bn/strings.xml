@@ -75,7 +75,7 @@
     <string name="remove">মুছুন</string>
     <string name="system_default">সিস্টেম ডিফল্ট</string>
     <string name="value_system">সিস্টেম</string><string name="value_light">হালকা</string><string name="value_dark">গাঢ়</string><string name="value_amoled">অ্যামোলেড কালো</string>
-    <string name="value_violet">বেগুনী</string><string name="value_blue">নীল</string><string name="value_green">সবুজ</string><string name="value_orange">কমলা</string><string name="value_pink">গোলাপী</string>
+    <string name="value_aurora">অরোরা</string><string name="value_violet">বেগুনী</string><string name="value_blue">নীল</string><string name="value_green">সবুজ</string><string name="value_orange">কমলা</string><string name="value_pink">গোলাপী</string>
     <string name="value_off">বন্ধ</string><string name="value_on">চালু</string><string name="value_remember">শেষ অবস্থা মনে রাখুন</string><string name="value_all">সব</string><string name="value_one">একটি</string>
     <string name="value_never">কখনই নয়</string><string name="value_always">সর্বদা</string><string name="value_automatic">স্বয়ংক্রিয়</string><string name="value_hardware">হার্ডওয়্যার</string><string name="value_software">সফটওয়্যার</string>
     <string name="value_follow_system">সিস্টেম অনুসরণ করুন</string><string name="value_sensor">সেন্সর ব্যবহার করুন</string><string name="value_lock_current">বর্তমান অভিযোজন লক করুন</string>
@@ -98,4 +98,12 @@
     <string name="close_notices">বন্ধ করুন</string>
     <string name="no_matching_songs">আপনার লাইব্রেরিতে মিলে যাওয়া গান নেই</string>
     <string name="media_search_unavailable">লাইব্রেরিতে খোঁজা যায়নি</string>
+    <string name="per_device_auto_eq">ডিভাইস-ভিত্তিক অটো-EQ</string>
+    <string name="cinema_poster_wall">পোস্টার ওয়াল</string>
+    <string name="save_queue_snapshot">স্ন্যাপশট সংরক্ষণ</string>
+    <string name="queue_lane_music">মিউজিক</string>
+    <string name="queue_lane_video">ভিডিও</string>
+    <string name="mono_downmix">মনো ডাউনমিক্স</string>
+    <string name="deinterlace">ডিইন্টারলেস</string>
+    <string name="app_language_title">অ্যাপের ভাষা</string>
 </resources>

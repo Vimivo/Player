@@ -44,6 +44,9 @@ import androidx.compose.ui.unit.dp
 import dev.vimivo.cast.CastMime
 import dev.vimivo.desktop.platform.DesktopDirectories
 import dev.vimivo.desktop.platform.FriendlyError
+import dev.vimivo.desktop.security.SecureCredentialStore
+import dev.vimivo.desktop.security.SecureCredentialStoreFactory
+import androidx.compose.material3.Checkbox
 import dev.vimivo.network.KnownHosts
 import dev.vimivo.network.RemoteEntry
 import dev.vimivo.network.RemotePaths
@@ -65,6 +68,17 @@ private class ConnectForm {
     var url by mutableStateOf("")
     var username by mutableStateOf("")
     var password by mutableStateOf("")
+    var rememberPassword by mutableStateOf(false)
+
+    fun credentialKey(): String? {
+        val user = username.trim()
+        val endpoint = when (protocol) {
+            ShareProtocol.SMB -> "${host.trim()}/${share.trim()}"
+            ShareProtocol.SFTP -> "${host.trim()}:$sftpPort"
+            ShareProtocol.WEBDAV -> url.trim()
+        }
+        return if (endpoint.isBlank() || user.isBlank()) null else "share:${protocol.name.lowercase()}:$user@$endpoint"
+    }
 
     fun isComplete(): Boolean = when (protocol) {
         ShareProtocol.SMB -> host.isNotBlank() && share.isNotBlank()
@@ -83,6 +97,7 @@ private class ShareDialogState(
     private val scope: CoroutineScope,
     private val holder: ShareSessionHolder,
     private val knownHosts: KnownHosts,
+    private val credentialStore: SecureCredentialStore,
     private val onOpenUrl: (url: String, title: String) -> Unit,
     private val onDismiss: () -> Unit,
 ) {
@@ -114,14 +129,34 @@ private class ShareDialogState(
     fun connect() {
         busy = true
         error = null
-        val secret = form.password.toCharArray()
+        val key = form.credentialKey()
+        val typedPassword = form.password
         scope.launch {
+            val secret = if (typedPassword.isEmpty() && key != null) {
+                withContext(Dispatchers.IO) { credentialStore.getSecret(key).getOrNull() } ?: CharArray(0)
+            } else {
+                typedPassword.toCharArray()
+            }
             val result = withContext(Dispatchers.IO) { open(secret) }
             busy = false
             result?.fold(
-                onSuccess = { holder.replace(it); error = null; browse("") },
-                onFailure = { error = FriendlyError.describe(it, "Could not connect") },
-            )
+                onSuccess = {
+                    if (key != null && secret.isNotEmpty()) {
+                        withContext(Dispatchers.IO) {
+                            if (form.rememberPassword) credentialStore.saveSecret(key, secret)
+                            else credentialStore.deleteSecret(key)
+                        }
+                    }
+                    secret.fill('\u0000')
+                    holder.replace(it)
+                    error = null
+                    browse("")
+                },
+                onFailure = {
+                    secret.fill('\u0000')
+                    error = FriendlyError.describe(it, "Could not connect")
+                },
+            ) ?: secret.fill('\u0000')
         }
     }
 
@@ -181,7 +216,8 @@ internal fun DesktopNetworkShareDialog(
 ) {
     val scope = rememberCoroutineScope()
     val knownHosts = remember { KnownHosts(DesktopDirectories.resolve().data.resolve("known_hosts").toFile()) }
-    val state = remember { ShareDialogState(scope, holder, knownHosts, onOpenUrl, onDismiss) }
+    val credentialStore = remember { SecureCredentialStoreFactory.create() }
+    val state = remember { ShareDialogState(scope, holder, knownHosts, credentialStore, onOpenUrl, onDismiss) }
     LaunchedEffect(Unit) { state.openRootIfConnected() }
 
     AlertDialog(
@@ -227,7 +263,7 @@ private fun PrimaryAction(state: ShareDialogState) {
 private fun ConnectPane(form: ConnectForm, busy: Boolean, error: String?) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.width(420.dp)) {
         Text(
-            "Browse and play media from a Windows or NAS share, an SSH server, or WebDAV. Nothing is installed and your password stays in memory only.",
+            "Browse and play media from a Windows or NAS share, an SSH server, or WebDAV. Passwords stay in memory unless you opt in to OS Keychain/Credential storage.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -240,6 +276,10 @@ private fun ConnectPane(form: ConnectForm, busy: Boolean, error: String?) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Field(if (form.protocol == ShareProtocol.SMB) "User (blank = guest)" else "User", form.username, Modifier.weight(1f)) { form.username = it }
             Field("Password", form.password, Modifier.weight(1f), password = true) { form.password = it }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(checked = form.rememberPassword, onCheckedChange = { form.rememberPassword = it })
+            Text("Remember password in OS secure storage", style = MaterialTheme.typography.bodySmall)
         }
         if (busy) Row(verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)

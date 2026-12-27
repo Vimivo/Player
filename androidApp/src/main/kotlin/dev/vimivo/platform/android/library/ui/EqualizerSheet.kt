@@ -38,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.vimivo.audio.DeviceAudioProfileCatalog
 import dev.vimivo.audio.EqualizerPresets
 import dev.vimivo.playback.AudioEnhancementSettings
 import dev.vimivo.playback.AudioEnhancementState
@@ -52,7 +53,7 @@ private val EQ_PRESETS = listOf(
 
 private fun presetLabel(preset: EqualizerPreset) = preset.name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)
 
-private fun bandLabel(hz: Int) = if (hz >= 1_000) "${hz / 1_000}k".replace(".0", "") else "$hz"
+private fun bandLabel(hz: Int) = if (hz >= 1_000) "${hz / 1_000}k" else "$hz"
 
 /**
  * The equalizer: on/off, presets, ten vertical band sliders, preamp and the bass/treble/ReplayGain extras the engine
@@ -63,13 +64,20 @@ internal fun EqualizerContent(
     settings: AudioEnhancementSettings,
     audio: AudioEnhancementState,
     onChange: (AudioEnhancementSettings) -> Unit,
+    perDeviceAutoEq: Boolean = true,
+    onTogglePerDeviceAutoEq: ((Boolean) -> Unit)? = null,
 ) {
     Column {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Equalizer", style = MaterialTheme.typography.headlineSmall)
+                val routeName = DeviceAudioProfileCatalog.routeDisplayName(audio.route)
                 Text(
-                    audio.route.name.lowercase().replace('_', ' ') + if (audio.active) " · active" else "",
+                    buildString {
+                        append(routeName)
+                        if (audio.active) append(" · active")
+                        if (perDeviceAutoEq) append(" · Auto-EQ")
+                    },
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -144,8 +152,55 @@ internal fun EqualizerContent(
         }
         if (audio.capabilities.bassEnhancement) ExtraSlider("Bass", settings.bassStrength, 0f..1f) { onChange(settings.copy(bassStrength = it)) }
         if (audio.capabilities.trebleAdjustment) ExtraSlider("Treble", settings.trebleGainDb, -6f..6f) { onChange(settings.copy(trebleGainDb = it)) }
+        if (audio.capabilities.replayGain) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("ReplayGain", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+                dev.vimivo.playback.ReplayGainMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = settings.replayGainMode == mode,
+                        onClick = { onChange(settings.copy(replayGainMode = mode)) },
+                        label = { Text(mode.name.lowercase().replaceFirstChar(Char::uppercase)) },
+                    )
+                }
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Mono downmix", style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
+            Switch(
+                checked = settings.monoDownmix,
+                onCheckedChange = { onChange(settings.copy(monoDownmix = it)) },
+                modifier = Modifier.semantics { contentDescription = "Mono downmix" },
+            )
+        }
+        if (onTogglePerDeviceAutoEq != null) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Per-device Auto-EQ", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "Remember EQ separately for Bluetooth, headphones & speaker",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = perDeviceAutoEq,
+                    onCheckedChange = onTogglePerDeviceAutoEq,
+                    modifier = Modifier.semantics { contentDescription = "Per-device Auto-EQ" },
+                )
+            }
+        }
         TextButton(
-            { onChange(settings.copy(preset = EqualizerPreset.FLAT, bands = emptyList(), bassStrength = 0f, trebleGainDb = 0f, preampDb = 0f)) },
+            { onChange(settings.copy(preset = EqualizerPreset.FLAT, bands = emptyList(), bassStrength = 0f, trebleGainDb = 0f, preampDb = 0f, monoDownmix = false)) },
             Modifier.padding(horizontal = 12.dp),
         ) { Text("Reset") }
         audio.message?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }

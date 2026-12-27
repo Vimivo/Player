@@ -63,8 +63,76 @@ enum class HotkeyPreset(val displayName: String) {
 internal object DesktopPlayerShortcuts {
     var preset: HotkeyPreset = HotkeyPreset.VIMIVO
 
+    @Volatile
+    private var customBindings: Map<Pair<Key, Boolean>, DesktopPlayerCommand> = emptyMap()
+
+    fun setCustomOverrides(overrides: Map<String, String>): List<String> {
+        val parsed = linkedMapOf<Pair<Key, Boolean>, DesktopPlayerCommand>()
+        val conflicts = mutableListOf<String>()
+        overrides.forEach { (commandName, keySpec) ->
+            val command = DesktopPlayerCommand.entries.firstOrNull { it.name == commandName } ?: return@forEach
+            val keyMod = parseKeySpec(keySpec) ?: return@forEach
+            val existing = parsed[keyMod]
+            if (existing != null && existing != command) {
+                conflicts += "Conflict: ${keySpec.uppercase()} bound to both ${existing.label} and ${command.label}"
+            } else {
+                parsed[keyMod] = command
+            }
+        }
+        customBindings = parsed
+        return conflicts
+    }
+
+    fun parseKeySpec(raw: String): Pair<Key, Boolean>? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val shift = trimmed.startsWith("Shift+", ignoreCase = true)
+        val token = if (shift) trimmed.substringAfter('+').trim() else trimmed
+        val key = when (token.uppercase()) {
+            "SPACE", "SPACEBAR" -> Key.Spacebar
+            "LEFT" -> Key.DirectionLeft
+            "RIGHT" -> Key.DirectionRight
+            "UP" -> Key.DirectionUp
+            "DOWN" -> Key.DirectionDown
+            "ESC", "ESCAPE" -> Key.Escape
+            "BACKSPACE" -> Key.Backspace
+            "[", "LEFTBRACKET" -> Key.LeftBracket
+            "]", "RIGHTBRACKET" -> Key.RightBracket
+            "=", "EQUALS" -> Key.Equals
+            "A" -> Key.A
+            "B" -> Key.B
+            "C" -> Key.C
+            "D" -> Key.D
+            "E" -> Key.E
+            "F" -> Key.F
+            "G" -> Key.G
+            "H" -> Key.H
+            "I" -> Key.I
+            "J" -> Key.J
+            "K" -> Key.K
+            "L" -> Key.L
+            "M" -> Key.M
+            "N" -> Key.N
+            "O" -> Key.O
+            "P" -> Key.P
+            "Q" -> Key.Q
+            "R" -> Key.R
+            "S" -> Key.S
+            "T" -> Key.T
+            "U" -> Key.U
+            "V" -> Key.V
+            "W" -> Key.W
+            "X" -> Key.X
+            "Y" -> Key.Y
+            "Z" -> Key.Z
+            else -> null
+        } ?: return null
+        return key to shift
+    }
+
     fun resolve(key: Key, shift: Boolean, ctrl: Boolean, alt: Boolean, meta: Boolean): DesktopPlayerCommand? {
         if (ctrl || alt || meta) return null
+        customBindings[key to shift]?.let { return it }
         return when (preset) {
             HotkeyPreset.VIMIVO -> if (shift) shiftedVimivo(key) else plainVimivo(key)
             HotkeyPreset.VLC -> if (shift) shiftedVlc(key) else plainVlc(key)

@@ -67,14 +67,12 @@ pub struct MediaItem {
     pub folder_path: Option<String>,
     pub source: MediaSource,
     pub volume_name: Option<String>,
-    pub is_favorite: Boolean,
-    pub is_available: Boolean,
+    pub is_favorite: bool,
+    pub is_available: bool,
     pub bookmark_data: Option<Vec<u8>>,
     pub last_playback_position_millis: i64,
     pub last_played_at_epoch_millis: Option<i64>,
 }
-
-type Boolean = bool;
 
 impl MediaItem {
     pub fn new(id: impl Into<MediaId>, uri: impl Into<String>, title: impl Into<String>, kind: MediaKind) -> Self {

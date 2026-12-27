@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
     private val folderSiblings by lazy { AndroidFolderSiblings(applicationContext) }
     private var videoPlayerActive = false
     private var videoPlaying = false
+    private var videoAspectRatio: Rational = Rational(16, 9)
     private var externalOpen by mutableStateOf<ExternalOpenRequest?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -60,6 +61,7 @@ class MainActivity : ComponentActivity() {
                 onVideoPlayerState = { active, playing ->
                     videoPlayerActive = active
                     videoPlaying = playing
+                    updatePictureInPictureParams()
                 },
                 enterPictureInPicture = ::enterVideoPictureInPicture,
                 externalOpen = externalOpen,
@@ -140,13 +142,35 @@ class MainActivity : ComponentActivity() {
         super.onUserLeaveHint()
     }
 
-    private fun enterVideoPictureInPicture() {
-        if (!packageManager.hasSystemFeature("android.software.picture_in_picture")) return
-        val builder = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9))
+    private fun buildPictureInPictureParams(): PictureInPictureParams {
+        val videoSize = playbackController.controller.value?.videoSize
+        if (videoSize != null && videoSize.width > 0 && videoSize.height > 0) {
+            val ratio = videoSize.width.toFloat() / videoSize.height.toFloat()
+            // Android PiP requires aspect ratio between 1:2.39 and 2.39:1.
+            videoAspectRatio = if (ratio in 0.42f..2.39f) {
+                Rational(videoSize.width, videoSize.height)
+            } else {
+                Rational(16, 9)
+            }
+        }
+        val builder = PictureInPictureParams.Builder().setAspectRatio(videoAspectRatio)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(videoPlayerActive && videoPlaying)
+            builder.setSeamlessResizeEnabled(true)
         }
-        enterPictureInPictureMode(builder.build())
+        return builder.build()
+    }
+
+    private fun updatePictureInPictureParams() {
+        if (!packageManager.hasSystemFeature("android.software.picture_in_picture")) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { setPictureInPictureParams(buildPictureInPictureParams()) }
+        }
+    }
+
+    private fun enterVideoPictureInPicture() {
+        if (!packageManager.hasSystemFeature("android.software.picture_in_picture")) return
+        enterPictureInPictureMode(buildPictureInPictureParams())
     }
 
     private companion object {

@@ -137,7 +137,10 @@ enum GestureFeedback: Equatable {
 /// Transient UI state for the full-screen video player. Playback itself stays in the engine.
 @MainActor
 final class VideoPlayerModel: ObservableObject {
-    static let skipSeconds = 10
+    static var skipSeconds: Int {
+        let configured = UserDefaults.standard.integer(forKey: "vimivo_double_tap_seek")
+        return (5...60).contains(configured) ? configured : 10
+    }
     static let holdSpeed: Float = 2.0
     static let controlsTimeoutNanos: UInt64 = 3_500_000_000
     private static let feedbackTimeoutNanos: UInt64 = 900_000_000
@@ -209,6 +212,20 @@ final class VideoPlayerModel: ObservableObject {
 
     init(engine: AVPlayerPlaybackEngine) {
         self.engine = engine
+        let defaults = UserDefaults.standard
+        let savedSubSize = defaults.double(forKey: "vimivo_subtitle_size")
+        if savedSubSize >= 10 && savedSubSize <= 48 {
+            self.subtitleFontSize = CGFloat(savedSubSize)
+        }
+        if let rawEnc = defaults.string(forKey: "vimivo_subtitle_encoding"),
+           let parsedEnc = SubtitleEncoding(rawValue: rawEnc) {
+            self.subtitleEncoding = parsedEnc
+        }
+        switch defaults.string(forKey: "vimivo_default_decoder")?.lowercased() {
+        case "hw+", "hwplus": self.decoderMode = .hwPlus
+        case "sw": self.decoderMode = .sw
+        default: self.decoderMode = .hw
+        }
         engine.$state
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in

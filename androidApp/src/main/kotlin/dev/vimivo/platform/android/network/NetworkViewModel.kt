@@ -191,12 +191,30 @@ class NetworkViewModel(
         persist(emptyList(), state.value.favorites)
     }
 
-    fun addWebDavLocation(name: String, endpoint: String, username: String?, password: CharArray?) = viewModelScope.launch {
+    fun addWebDavLocation(name: String, endpoint: String, username: String?, password: CharArray?) =
+        addLocation(NetworkProtocol.WEBDAV, "WebDAV", name, endpoint, username, password)
+
+    fun addSmbLocation(name: String, endpoint: String, username: String?, password: CharArray?) =
+        addLocation(NetworkProtocol.SMB, "SMB Share", name, endpoint, username, password)
+
+    fun addSftpLocation(name: String, endpoint: String, username: String?, password: CharArray?) =
+        addLocation(NetworkProtocol.SFTP, "SFTP Server", name, endpoint, username, password)
+
+    @Suppress("LongParameterList")
+    fun addLocation(
+        protocol: NetworkProtocol,
+        fallbackName: String,
+        name: String,
+        endpoint: String,
+        username: String?,
+        password: CharArray?,
+    ) = viewModelScope.launch {
+        val cleanedEndpoint = endpoint.trim()
         val location = NetworkLocation(
-            id = "webdav:${endpoint.trim().lowercase()}",
-            name = name.trim().ifBlank { "WebDAV" },
-            protocol = NetworkProtocol.WEBDAV,
-            endpoint = endpoint.trim(),
+            id = "${protocol.name.lowercase()}:${cleanedEndpoint.lowercase()}",
+            name = name.trim().ifBlank { fallbackName },
+            protocol = protocol,
+            endpoint = cleanedEndpoint,
             username = username?.trim()?.takeIf { it.isNotBlank() },
         )
         networkSources.save(location).onSuccess {

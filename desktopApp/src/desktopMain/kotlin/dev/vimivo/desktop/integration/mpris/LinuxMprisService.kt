@@ -26,6 +26,8 @@ internal class LinuxMprisService(
     private val engine: MpvPlayerEngine,
     private val queue: PlaybackQueueController,
     private val togglePlayback: suspend () -> Unit,
+    private val onRaise: (() -> Unit)? = null,
+    private val onQuit: (() -> Unit)? = null,
 ) : MprisService {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -110,7 +112,13 @@ internal class LinuxMprisService(
                 m.appendString(iter, MprisModel.INTROSPECTION_XML)
             }
             MprisModel.INTERFACE_PROPERTIES -> handleProperties(session, message, member, args)
-            MprisModel.INTERFACE_ROOT -> session.reply(message)
+            MprisModel.INTERFACE_ROOT -> {
+                when (member) {
+                    "Raise" -> onRaise?.invoke()
+                    "Quit" -> onQuit?.invoke()
+                }
+                session.reply(message)
+            }
             MprisModel.INTERFACE_PLAYER -> {
                 val command = MprisRequests.playerCommand(member, args)
                     ?: return session.replyError(message, UNKNOWN_METHOD)
@@ -124,7 +132,10 @@ internal class LinuxMprisService(
 
     private fun handleProperties(session: DBusSession, message: Pointer, member: String, args: List<Any>) {
         val properties = when (args.firstOrNull()) {
-            MprisModel.INTERFACE_ROOT -> MprisModel.rootProperties()
+            MprisModel.INTERFACE_ROOT -> MprisModel.rootProperties(
+                canRaise = onRaise != null,
+                canQuit = onQuit != null,
+            )
             MprisModel.INTERFACE_PLAYER -> currentPlayerProperties()
             else -> return session.replyError(message, UNKNOWN_INTERFACE)
         }

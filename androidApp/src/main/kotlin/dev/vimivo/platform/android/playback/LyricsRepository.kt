@@ -28,11 +28,34 @@ class LyricsRepository(private val context: Context) {
     }
 
     suspend fun autoDetect(mediaUri: Uri): LyricsDocument? = withContext(Dispatchers.IO) {
-        if (mediaUri.scheme != "file") return@withContext null
-        val media = java.io.File(mediaUri.path ?: return@withContext null)
-        val folder = media.parentFile ?: return@withContext null
-        val chosen = LyricsSidecar.best(media.name, folder.list()?.toList().orEmpty()) ?: return@withContext null
-        val candidate = java.io.File(folder, chosen)
-        load(Uri.fromFile(candidate)).getOrNull()
+        when (mediaUri.scheme) {
+            "file" -> detectSiblingFile(java.io.File(mediaUri.path ?: return@withContext null))
+            "content" -> detectContentMediaFile(mediaUri)?.let { detectSiblingFile(it) }
+            else -> null
+        }
     }
+
+    private suspend fun detectSiblingFile(media: java.io.File): LyricsDocument? {
+        val folder = media.parentFile ?: return null
+        val chosen = LyricsSidecar.best(media.name, folder.list()?.toList().orEmpty()) ?: return null
+        val candidate = java.io.File(folder, chosen)
+        return load(Uri.fromFile(candidate)).getOrNull()
+    }
+
+    private fun detectContentMediaFile(mediaUri: Uri): java.io.File? = runCatching {
+        context.contentResolver.query(
+            mediaUri,
+            arrayOf(android.provider.MediaStore.MediaColumns.DATA),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                val path = cursor.getString(0)
+                if (!path.isNullOrBlank()) java.io.File(path).takeIf(java.io.File::exists) else null
+            } else {
+                null
+            }
+        }
+    }.getOrNull()
 }

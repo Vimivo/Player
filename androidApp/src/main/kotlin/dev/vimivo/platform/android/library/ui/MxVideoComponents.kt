@@ -647,6 +647,10 @@ fun MxPrivateFolderDialog(
                     onValueChange = { if (it.length <= 4 && it.all { ch -> ch.isDigit() }) pinText = it },
                     label = { Text("4-digit PIN") },
                     singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword,
+                    ),
                     isError = errorText != null,
                     supportingText = errorText?.let { { Text(it) } },
                     modifier = Modifier.fillMaxWidth(),
@@ -764,8 +768,13 @@ fun MxWifiTransferDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val mainHandler = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
     var received by remember { mutableStateOf<List<String>>(emptyList()) }
-    val server = remember { AndroidWifiTransferServer(context) { name -> received = listOf(name) + received } }
+    val server = remember {
+        AndroidWifiTransferServer(context) { name ->
+            mainHandler.post { received = listOf(name) + received }
+        }
+    }
     var serverUrl by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 

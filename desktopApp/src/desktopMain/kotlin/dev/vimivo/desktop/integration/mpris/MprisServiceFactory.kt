@@ -10,11 +10,14 @@ import dev.vimivo.playback.PlaybackQueueController
  * Transport Controls on Windows. Each adapter is selected at runtime for its own platform only.
  */
 internal object MprisServiceFactory {
+    @Suppress("LongParameterList")
     fun create(
         engine: MpvPlayerEngine,
         queue: PlaybackQueueController,
         togglePlayback: suspend () -> Unit,
         platform: DesktopPlatform = DesktopPlatform.detect(),
+        onRaise: (() -> Unit)? = null,
+        onQuit: (() -> Unit)? = null,
     ): MprisService {
         return runCatching {
             when (platform) {
@@ -23,7 +26,13 @@ internal object MprisServiceFactory {
                     queue,
                     togglePlayback,
                 ).also { it.start() }
-                DesktopPlatform.LINUX -> LinuxMprisService(engine, queue, togglePlayback).also { it.start() }
+                DesktopPlatform.LINUX -> LinuxMprisService(
+                    engine = engine,
+                    queue = queue,
+                    togglePlayback = togglePlayback,
+                    onRaise = onRaise,
+                    onQuit = onQuit,
+                ).also { it.start() }
                 DesktopPlatform.WINDOWS -> dev.vimivo.desktop.integration.windows.WindowsMediaControlsService(
                     engine,
                     queue,

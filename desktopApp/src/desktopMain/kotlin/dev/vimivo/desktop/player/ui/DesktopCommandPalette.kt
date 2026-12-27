@@ -65,9 +65,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.vimivo.desktop.platform.DesktopPlatform
 import dev.vimivo.desktop.player.PlayerIntent
 import dev.vimivo.desktop.player.PlayerPanel
 import dev.vimivo.desktop.player.PlayerState
@@ -81,7 +87,7 @@ internal data class PaletteAction(
 )
 
 @Composable
-@Suppress("LongMethod")
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 internal fun DesktopCommandPalette(
     state: PlayerState,
     onIntent: (PlayerIntent) -> Unit,
@@ -90,14 +96,16 @@ internal fun DesktopCommandPalette(
     onOpenDisc: () -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
+    var selectedIndex by remember { mutableStateOf(0) }
+    val modKey = remember { if (DesktopPlatform.detect() == DesktopPlatform.MACOS) "⌘" else "Ctrl+" }
 
-    val allActions = remember(state) {
+    val allActions = remember(state, modKey) {
         listOf(
             // Playback
             PaletteAction("Play / Pause", "Playback", "Space", Icons.Outlined.PlayArrow) {
                 onIntent(PlayerIntent.TogglePlayback)
             },
-            PaletteAction("Jump to Time", "Playback", "⌘T", Icons.Outlined.Timer) {
+            PaletteAction("Jump to Time", "Playback", "${modKey}T", Icons.Outlined.Timer) {
                 onIntent(PlayerIntent.ToggleJumpToTime)
             },
             PaletteAction("Seek Forward 10s", "Playback", "→", Icons.Outlined.FastForward) {
@@ -106,13 +114,13 @@ internal fun DesktopCommandPalette(
             PaletteAction("Seek Backward 10s", "Playback", "←", Icons.Outlined.FastRewind) {
                 onIntent(PlayerIntent.Seek((state.playback.positionMillis - 10_000L).coerceAtLeast(0L)))
             },
-            PaletteAction("Speed 1.0x (Normal)", "Playback", "1", Icons.Outlined.PlayArrow) {
+            PaletteAction("Speed 1.0x (Normal)", "Playback", "Backspace", Icons.Outlined.PlayArrow) {
                 onIntent(PlayerIntent.SetSpeed(1.0f))
             },
             PaletteAction("Speed 1.5x", "Playback", null, Icons.Outlined.FastForward) {
                 onIntent(PlayerIntent.SetSpeed(1.5f))
             },
-            PaletteAction("Speed 2.0x", "Playback", "2", Icons.Outlined.FastForward) {
+            PaletteAction("Speed 2.0x", "Playback", null, Icons.Outlined.FastForward) {
                 onIntent(PlayerIntent.SetSpeed(2.0f))
             },
 
@@ -120,13 +128,13 @@ internal fun DesktopCommandPalette(
             PaletteAction("Toggle Fullscreen", "View", "F", Icons.Outlined.Fullscreen) {
                 onIntent(PlayerIntent.SetFullscreen(!state.fullscreen))
             },
-            PaletteAction("Toggle Always On Top", "View", "T", Icons.AutoMirrored.Outlined.OpenInNew) {
+            PaletteAction("Toggle Always On Top", "View", null, Icons.AutoMirrored.Outlined.OpenInNew) {
                 onIntent(PlayerIntent.ToggleAlwaysOnTop)
             },
-            PaletteAction("Mini Player", "View", "M", Icons.Outlined.Headphones) {
+            PaletteAction("Mini Player", "View", "${modKey}Shift+M", Icons.Outlined.Headphones) {
                 onIntent(PlayerIntent.ToggleMiniPlayer)
             },
-            PaletteAction("Picture-in-Picture", "View", "P", Icons.Outlined.PictureInPicture) {
+            PaletteAction("Picture-in-Picture", "View", "${modKey}Shift+P", Icons.Outlined.PictureInPicture) {
                 onIntent(PlayerIntent.TogglePipMode)
             },
             PaletteAction("Audio-Only Mode (Hide Video)", "View", null, Icons.Outlined.Audiotrack) {
@@ -150,15 +158,15 @@ internal fun DesktopCommandPalette(
             PaletteAction("Audio & Subtitle Sync", "Panels", null, Icons.Outlined.Settings) {
                 onIntent(PlayerIntent.ShowPanel(PlayerPanel.SYNC))
             },
-            PaletteAction("Bookmarks Panel", "Panels", "B", Icons.Outlined.Bookmark) {
+            PaletteAction("Bookmarks Panel", "Panels", null, Icons.Outlined.Bookmark) {
                 onIntent(PlayerIntent.ShowPanel(PlayerPanel.BOOKMARKS))
             },
 
             // Tools & Network
-            PaletteAction("Open Network Stream", "Tools", "Cmd+N", Icons.Outlined.Link) {
+            PaletteAction("Open Network Stream", "Tools", "${modKey}U", Icons.Outlined.Link) {
                 onOpenStream()
             },
-            PaletteAction("Open Optical Disc / ISO", "Tools", "Cmd+D", Icons.Outlined.Dns) {
+            PaletteAction("Open Optical Disc / ISO", "Tools", "${modKey}D", Icons.Outlined.Dns) {
                 onOpenDisc()
             },
             PaletteAction("Wi-Fi File Sharing", "Tools", null, Icons.Outlined.Share) {
@@ -224,19 +232,52 @@ internal fun DesktopCommandPalette(
             allActions.filter { it.title.lowercase().contains(q) || it.category.lowercase().contains(q) }
         }
     }
+    val safeIndex = selectedIndex.coerceIn(0, (filtered.size - 1).coerceAtLeast(0))
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.width(560.dp),
+        modifier = Modifier
+            .width(560.dp)
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.DirectionDown -> {
+                        if (filtered.isNotEmpty()) selectedIndex = (safeIndex + 1) % filtered.size
+                        true
+                    }
+                    Key.DirectionUp -> {
+                        if (filtered.isNotEmpty()) selectedIndex = (safeIndex - 1 + filtered.size) % filtered.size
+                        true
+                    }
+                    Key.Enter -> {
+                        filtered.getOrNull(safeIndex)?.let { chosen ->
+                            onDismiss()
+                            chosen.action()
+                        }
+                        true
+                    }
+                    Key.Escape -> {
+                        onDismiss()
+                        true
+                    }
+                    else -> false
+                }
+            },
         title = {
             OutlinedTextField(
                 value = query,
-                onValueChange = { query = it },
-                placeholder = { Text("Search actions or commands… (Cmd+K)") },
+                onValueChange = {
+                    query = it
+                    selectedIndex = 0
+                },
+                placeholder = { Text("Search actions or commands… (${modKey}K)") },
                 leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
-                        IconButton(onClick = { query = "" }) {
+                        IconButton(onClick = {
+                            query = ""
+                            selectedIndex = 0
+                        }) {
                             Icon(Icons.Outlined.Clear, contentDescription = "Clear search")
                         }
                     }
@@ -251,8 +292,9 @@ internal fun DesktopCommandPalette(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(filtered, key = { "${it.category}-${it.title}" }) { item ->
+                    val highlighted = filtered.getOrNull(safeIndex) == item
                     Surface(
-                        color = Color.Transparent,
+                        color = if (highlighted) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f) else Color.Transparent,
                         shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()

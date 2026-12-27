@@ -219,6 +219,7 @@ class AndroidNetworkSourceRepository(
             NetworkProtocol.WEBDAV -> require(scheme == "https") { "WebDAV must use HTTPS" }
             NetworkProtocol.RTSP -> require(scheme in setOf("rtsp", "rtsps")) { "Use an RTSP or RTSPS URL" }
             NetworkProtocol.SMB -> require(scheme == "smb") { "Use an SMB URL" }
+            NetworkProtocol.SFTP -> require(scheme == "sftp") { "Use an SFTP URL" }
             else -> Unit
         }
         require(URI(location.endpoint).rawUserInfo.isNullOrBlank()) { "Do not place credentials in the location URL" }
@@ -229,7 +230,7 @@ class AndroidNetworkSourceRepository(
         const val CONNECT_TIMEOUT_MILLIS = 10_000
         const val READ_TIMEOUT_MILLIS = 20_000
         const val HTTP_MULTI_STATUS = 207
-        val PROPFIND_BODY = """<?xml version=\"1.0\"?><propfind xmlns=\"DAV:\"><prop><resourcetype/></prop></propfind>""".toByteArray()
+        val PROPFIND_BODY = """<?xml version="1.0"?><propfind xmlns="DAV:"><prop><resourcetype/></prop></propfind>""".toByteArray()
     }
 }
 

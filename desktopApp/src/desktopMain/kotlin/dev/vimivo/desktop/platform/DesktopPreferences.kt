@@ -80,6 +80,25 @@ internal class DesktopPreferences(private val file: File) {
 
     fun saveHotkeyPreset(preset: HotkeyPreset) = update { put("hotkeys.preset", preset.name) }
 
+    fun loadCustomHotkeys(): Map<String, String> = values.stringPropertyNames()
+        .filter { it.startsWith("hotkeys.custom.") }
+        .associate { key -> key.removePrefix("hotkeys.custom.") to values.getProperty(key).orEmpty() }
+        .filterValues { it.isNotBlank() }
+
+    fun saveCustomHotkeys(overrides: Map<String, String>) = update {
+        stringPropertyNames().filter { it.startsWith("hotkeys.custom.") }.forEach(::remove)
+        overrides.forEach { (commandName, shortcutLabel) ->
+            if (shortcutLabel.isNotBlank()) put("hotkeys.custom.$commandName", shortcutLabel)
+        }
+    }
+
+    fun loadDeviceAudioProfiles(): dev.vimivo.audio.DeviceAudioProfileCatalog =
+        dev.vimivo.audio.DeviceAudioProfileCatalog.decode(values.getProperty("audio.deviceProfiles"))
+
+    fun saveDeviceAudioProfiles(catalog: dev.vimivo.audio.DeviceAudioProfileCatalog) = update {
+        put("audio.deviceProfiles", dev.vimivo.audio.DeviceAudioProfileCatalog.encode(catalog))
+    }
+
     /** Where the main window was last left, in pixels, or null when never saved or no longer on any screen. */
     fun loadWindow(): SavedWindow? {
         val width = values.getProperty("window.width")?.toIntOrNull() ?: return null

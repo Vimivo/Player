@@ -23,7 +23,7 @@ internal class MacOpenFileHandler : AutoCloseable {
         private set
 
     fun submit(files: List<File>) {
-        val playable = files.filter(File::isFile)
+        val playable = files.filter(File::exists)
         if (playable.isNotEmpty()) {
             received = true
             pendingFiles.trySend(playable)

@@ -243,7 +243,9 @@ impl From<CoreMediaItem> for FfiMediaItem {
             width: item.width,
             height: item.height,
             size_bytes: item.size_bytes,
-            date_added_millis: item.date_added_epoch_seconds,
+            date_added_millis: item.date_added_epoch_seconds.map(|v| {
+                if v < 10_000_000_000 { v.saturating_mul(1000) } else { v }
+            }),
         }
     }
 }
@@ -289,21 +291,23 @@ impl FfiDatabase {
         core_item.width = item.width;
         core_item.height = item.height;
         core_item.size_bytes = item.size_bytes;
-        core_item.date_added_epoch_seconds = item.date_added_millis;
+        core_item.date_added_epoch_seconds = item.date_added_millis.map(|v| {
+            if v >= 10_000_000_000 { v / 1000 } else { v }
+        });
 
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.upsert_media_item(&core_item)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
 
     pub fn delete_item(&self, id: String) -> Result<(), VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.delete_media_item(&id)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
 
     pub fn update_media_uri(&self, id: String, uri: String) -> Result<(), VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.update_media_uri(&id, &uri)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
@@ -315,27 +319,27 @@ impl FfiDatabase {
         height: Option<i32>,
         size_bytes: Option<i64>,
     ) -> Result<(), VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.update_video_metadata(&id, width, height, size_bytes)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
 
     pub fn get_all_items(&self) -> Result<Vec<FfiMediaItem>, VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let items = db.get_all_media_items()
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })?;
         Ok(items.into_iter().map(FfiMediaItem::from).collect())
     }
 
     pub fn get_item(&self, id: String) -> Result<Option<FfiMediaItem>, VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let item = db.get_media_item(&id)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })?;
         Ok(item.map(FfiMediaItem::from))
     }
 
     pub fn query_items(&self, search_text: String) -> Result<Vec<FfiMediaItem>, VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let mut q = CoreQuery::default();
         q.text = search_text;
         let page = db.query_media_items(&q)
@@ -344,25 +348,25 @@ impl FfiDatabase {
     }
 
     pub fn set_favorite(&self, media_id: String, is_fav: bool) -> Result<(), VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.set_favorite(&media_id, is_fav)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
 
     pub fn is_favorite(&self, media_id: String) -> Result<bool, VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.is_favorite(&media_id)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
 
     pub fn get_favorites(&self) -> Result<Vec<String>, VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.get_all_favorites()
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
 
     pub fn save_playlist(&self, playlist: FfiPlaylist) -> Result<(), VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.save_playlist(
             &playlist.id,
             &playlist.name,
@@ -373,13 +377,13 @@ impl FfiDatabase {
     }
 
     pub fn delete_playlist(&self, id: String) -> Result<(), VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.delete_playlist(&id)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
 
     pub fn get_playlists(&self) -> Result<Vec<FfiPlaylist>, VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let list = db.get_all_playlists()
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })?;
         Ok(list
@@ -394,13 +398,13 @@ impl FfiDatabase {
     }
 
     pub fn save_lyrics(&self, media_id: String, source: String, text: String) -> Result<(), VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.save_lyrics(&media_id, &source, &text)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
 
     pub fn get_lyrics(&self, media_id: String) -> Result<Option<String>, VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.get_lyrics(&media_id)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
@@ -411,19 +415,19 @@ impl FfiDatabase {
         position_ms: i64,
         duration_ms: Option<i64>,
     ) -> Result<(), VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.update_playback_position(&media_id, position_ms, duration_ms)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
 
     pub fn get_playback_position(&self, media_id: String) -> Result<Option<i64>, VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.get_playback_position(&media_id)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
 
     pub fn add_bookmark(&self, bookmark: FfiBookmark) -> Result<(), VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.add_bookmark(&StoredBookmark {
             id: bookmark.id,
             media_id: bookmark.media_id,
@@ -435,7 +439,7 @@ impl FfiDatabase {
     }
 
     pub fn get_bookmarks(&self, media_id: String) -> Result<Vec<FfiBookmark>, VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let list = db.get_bookmarks(&media_id)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })?;
         Ok(list
@@ -451,13 +455,13 @@ impl FfiDatabase {
     }
 
     pub fn delete_bookmark(&self, id: String) -> Result<(), VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.delete_bookmark(&id)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
 
     pub fn record_play_start(&self, media_id: String, played_at_millis: i64) -> Result<(), VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.record_play_start(&media_id, played_at_millis)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
@@ -469,13 +473,13 @@ impl FfiDatabase {
         completed: bool,
         updated_at_millis: i64,
     ) -> Result<(), VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.save_position(&media_id, position_millis, completed, updated_at_millis)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
 
     pub fn get_history(&self) -> Result<Vec<FfiHistory>, VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let list = db.get_history()
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })?;
         Ok(list
@@ -492,13 +496,13 @@ impl FfiDatabase {
     }
 
     pub fn save_queue(&self, media_ids: Vec<String>, current_index: i32) -> Result<(), VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.save_queue(&media_ids, current_index)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
 
     pub fn load_queue(&self) -> Result<FfiQueueState, VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let (media_ids, current_index) = db.load_queue()
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })?;
         Ok(FfiQueueState {
@@ -508,7 +512,7 @@ impl FfiDatabase {
     }
 
     pub fn get_resume_state(&self, media_id: String) -> Result<Option<FfiResumeState>, VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.get_resume_state(&media_id)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
             .map(|opt| opt.map(|r| FfiResumeState {
@@ -518,7 +522,7 @@ impl FfiDatabase {
     }
 
     pub fn get_lyrics_record(&self, media_id: String) -> Result<Option<FfiStoredLyrics>, VimivoFfiError> {
-        let db = self.inner.lock().unwrap();
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.get_lyrics_record(&media_id)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
             .map(|opt| opt.map(|(source, text)| FfiStoredLyrics { source, text }))
@@ -542,37 +546,37 @@ impl FfiPlayQueue {
     }
 
     pub fn replace(&self, ids: Vec<String>, start_index: u32) {
-        let mut q = self.inner.lock().unwrap();
+        let mut q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.replace(ids, start_index as usize);
     }
 
     pub fn get_ids(&self) -> Vec<String> {
-        let q = self.inner.lock().unwrap();
+        let q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.ids().to_vec()
     }
 
     pub fn get_current_id(&self) -> Option<String> {
-        let q = self.inner.lock().unwrap();
+        let q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.current_id().map(|s| s.to_string())
     }
 
     pub fn get_current_index(&self) -> u32 {
-        let q = self.inner.lock().unwrap();
+        let q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.current_index() as u32
     }
 
     pub fn next(&self) -> Option<String> {
-        let mut q = self.inner.lock().unwrap();
+        let mut q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.next().map(|s| s.to_string())
     }
 
     pub fn previous(&self) -> Option<String> {
-        let mut q = self.inner.lock().unwrap();
+        let mut q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.previous().map(|s| s.to_string())
     }
 
     pub fn set_repeat_mode(&self, mode: FfiQueueRepeatMode) {
-        let mut q = self.inner.lock().unwrap();
+        let mut q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let core_mode = match mode {
             FfiQueueRepeatMode::Off => CoreRepeatMode::Off,
             FfiQueueRepeatMode::All => CoreRepeatMode::All,
@@ -582,59 +586,59 @@ impl FfiPlayQueue {
     }
 
     pub fn set_shuffled(&self, shuffled: bool) {
-        let mut q = self.inner.lock().unwrap();
+        let mut q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.set_shuffled(shuffled);
     }
 
     pub fn jump_to(&self, index: u32) -> bool {
-        let mut q = self.inner.lock().unwrap();
+        let mut q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.jump_to(index as usize)
     }
 
     pub fn jump_to_id(&self, id: String) -> bool {
-        let mut q = self.inner.lock().unwrap();
+        let mut q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.jump_to_id(&id)
     }
 
     pub fn append(&self, id: String) {
-        let mut q = self.inner.lock().unwrap();
+        let mut q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.append(id);
     }
 
     pub fn insert_next(&self, id: String) {
-        let mut q = self.inner.lock().unwrap();
+        let mut q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.insert_next(id);
     }
 
     pub fn remove(&self, index: u32) -> bool {
-        let mut q = self.inner.lock().unwrap();
+        let mut q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.remove(index as usize)
     }
 
     pub fn move_item(&self, from: u32, to: u32) {
-        let mut q = self.inner.lock().unwrap();
+        let mut q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.move_item(from as usize, to as usize);
     }
 
     pub fn size(&self) -> u32 {
-        let q = self.inner.lock().unwrap();
+        let q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.size() as u32
     }
 
     pub fn is_shuffled(&self) -> bool {
-        let q = self.inner.lock().unwrap();
+        let q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         q.is_shuffled()
     }
 
     pub fn toggle_shuffle(&self) -> bool {
-        let mut q = self.inner.lock().unwrap();
+        let mut q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let next = !q.is_shuffled();
         q.set_shuffled(next);
         next
     }
 
     pub fn get_repeat_mode(&self) -> FfiQueueRepeatMode {
-        let q = self.inner.lock().unwrap();
+        let q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         match q.repeat_mode() {
             CoreRepeatMode::Off => FfiQueueRepeatMode::Off,
             CoreRepeatMode::All => FfiQueueRepeatMode::All,
@@ -643,7 +647,7 @@ impl FfiPlayQueue {
     }
 
     pub fn cycle_repeat(&self) -> FfiQueueRepeatMode {
-        let mut q = self.inner.lock().unwrap();
+        let mut q = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let next = match q.repeat_mode() {
             CoreRepeatMode::Off => CoreRepeatMode::All,
             CoreRepeatMode::All => CoreRepeatMode::One,
@@ -790,12 +794,12 @@ impl FfiSpectrumVisualizer {
     }
 
     pub fn process_samples(&self, samples: Vec<f32>) -> Vec<f32> {
-        let mut visualizer = self.inner.lock().unwrap();
+        let mut visualizer = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         visualizer.process_samples(&samples).to_vec()
     }
 
     pub fn bands(&self) -> Vec<f32> {
-        let visualizer = self.inner.lock().unwrap();
+        let visualizer = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         visualizer.bands().to_vec()
     }
 }
@@ -815,27 +819,27 @@ impl FfiBassBoost {
     }
 
     pub fn set_gain_db(&self, gain_db: f32) {
-        let mut bb = self.inner.lock().unwrap();
+        let mut bb = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         bb.set_gain_db(gain_db);
     }
 
     pub fn set_cutoff_hz(&self, cutoff_hz: f32) {
-        let mut bb = self.inner.lock().unwrap();
+        let mut bb = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         bb.set_cutoff_hz(cutoff_hz);
     }
 
     pub fn gain_db(&self) -> f32 {
-        let bb = self.inner.lock().unwrap();
+        let bb = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         bb.gain_db()
     }
 
     pub fn is_enabled(&self) -> bool {
-        let bb = self.inner.lock().unwrap();
+        let bb = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         bb.is_enabled()
     }
 
     pub fn process(&self, mut samples: Vec<f32>, frames: u32) -> Vec<f32> {
-        let mut bb = self.inner.lock().unwrap();
+        let mut bb = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         bb.process(&mut samples, frames as usize);
         samples
     }
@@ -856,17 +860,17 @@ impl FfiStereoVirtualizer {
     }
 
     pub fn set_width(&self, width: f32) {
-        let mut sv = self.inner.lock().unwrap();
+        let mut sv = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         sv.set_width(width);
     }
 
     pub fn width(&self) -> f32 {
-        let sv = self.inner.lock().unwrap();
+        let sv = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         sv.width()
     }
 
     pub fn process_stereo(&self, mut samples: Vec<f32>) -> Vec<f32> {
-        let sv = self.inner.lock().unwrap();
+        let sv = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         sv.process_stereo(&mut samples);
         samples
     }
@@ -887,17 +891,17 @@ impl FfiVoiceClarity {
     }
 
     pub fn set_enabled(&self, enabled: bool) {
-        let mut vc = self.inner.lock().unwrap();
+        let mut vc = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         vc.set_enabled(enabled);
     }
 
     pub fn is_enabled(&self) -> bool {
-        let vc = self.inner.lock().unwrap();
+        let vc = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         vc.is_enabled()
     }
 
     pub fn process(&self, mut samples: Vec<f32>, frames: u32) -> Vec<f32> {
-        let mut vc = self.inner.lock().unwrap();
+        let mut vc = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         vc.process(&mut samples, frames as usize);
         samples
     }
@@ -1002,7 +1006,7 @@ impl FfiDualSubtitleCoordinator {
     }
 
     pub fn set_primary_cues(&self, name: String, language: String, cues: Vec<FfiSubtitleCue>, delay_ms: i64, speed: f64) {
-        let mut coord = self.inner.lock().unwrap();
+        let mut coord = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let core_cues = cues
             .into_iter()
             .map(|c| SubtitleCue {
@@ -1019,7 +1023,7 @@ impl FfiDualSubtitleCoordinator {
     }
 
     pub fn set_secondary_cues(&self, name: String, language: String, cues: Vec<FfiSubtitleCue>, delay_ms: i64, speed: f64) {
-        let mut coord = self.inner.lock().unwrap();
+        let mut coord = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let core_cues = cues
             .into_iter()
             .map(|c| SubtitleCue {
@@ -1036,7 +1040,7 @@ impl FfiDualSubtitleCoordinator {
     }
 
     pub fn active_subtitles_at(&self, playback_ms: i64) -> FfiActiveSubtitles {
-        let coord = self.inner.lock().unwrap();
+        let coord = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         let active = coord.active_subtitles_at(playback_ms);
         FfiActiveSubtitles {
             primary_text: active.primary_text,
@@ -1064,19 +1068,19 @@ impl FfiVaultManager {
     }
 
     pub fn is_initialized(&self) -> bool {
-        let vm = self.inner.lock().unwrap();
+        let vm = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         vm.is_initialized()
     }
 
     pub fn setup_pin(&self, pin: String) -> Result<(), VimivoFfiError> {
-        let mut vm = self.inner.lock().unwrap();
+        let mut vm = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         vm.setup_pin(&pin).map_err(|e| VimivoFfiError::InternalError {
             reason: e.to_string(),
         })
     }
 
     pub fn unlock(&self, pin: String, current_time_sec: u64) -> Result<String, VimivoFfiError> {
-        let mut vm = self.inner.lock().unwrap();
+        let mut vm = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         vm.unlock(&pin, current_time_sec)
             .map_err(|e| VimivoFfiError::InternalError {
                 reason: e.to_string(),
@@ -1084,17 +1088,17 @@ impl FfiVaultManager {
     }
 
     pub fn is_unlocked(&self, token: String, current_time_sec: u64) -> bool {
-        let vm = self.inner.lock().unwrap();
+        let vm = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         vm.is_unlocked(&token, current_time_sec)
     }
 
     pub fn touch_session(&self, current_time_sec: u64) {
-        let mut vm = self.inner.lock().unwrap();
+        let mut vm = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         vm.touch_session(current_time_sec);
     }
 
     pub fn lock(&self) {
-        let mut vm = self.inner.lock().unwrap();
+        let mut vm = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         vm.lock();
     }
 }
@@ -1446,7 +1450,7 @@ impl FfiAbLoop {
     }
 
     pub fn step(&self, current_pos_ms: i64) -> FfiAbLoopState {
-        let mut loop_ctrl = self.inner.lock().unwrap();
+        let mut loop_ctrl = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         match loop_ctrl.step(current_pos_ms) {
             AbLoopState::None => FfiAbLoopState::None,
             AbLoopState::PointASet(a) => FfiAbLoopState::PointASet { a_ms: a },
@@ -1455,27 +1459,27 @@ impl FfiAbLoop {
     }
 
     pub fn check_loop(&self, current_pos_ms: i64) -> Option<i64> {
-        let loop_ctrl = self.inner.lock().unwrap();
+        let loop_ctrl = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         loop_ctrl.check_loop(current_pos_ms)
     }
 
     pub fn clear(&self) {
-        let mut loop_ctrl = self.inner.lock().unwrap();
+        let mut loop_ctrl = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         loop_ctrl.clear();
     }
 
     pub fn is_active(&self) -> bool {
-        let loop_ctrl = self.inner.lock().unwrap();
+        let loop_ctrl = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         loop_ctrl.is_active()
     }
 
     pub fn button_label(&self) -> String {
-        let loop_ctrl = self.inner.lock().unwrap();
+        let loop_ctrl = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         loop_ctrl.button_label()
     }
 
     pub fn set_range(&self, a_ms: i64, b_ms: i64) -> bool {
-        let mut loop_ctrl = self.inner.lock().unwrap();
+        let mut loop_ctrl = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         loop_ctrl.set_range(a_ms, b_ms)
     }
 }

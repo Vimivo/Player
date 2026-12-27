@@ -108,6 +108,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.InputChip
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -211,7 +213,7 @@ private val appTabs = AppDestination.entries.map { VimivoTabItem(it.label, it.ic
 private val LocalBottomChromePadding = staticCompositionLocalOf { 0.dp }
 
 @Composable
-private fun aboveBottomChrome(padding: PaddingValues = PaddingValues()): PaddingValues {
+internal fun aboveBottomChrome(padding: PaddingValues = PaddingValues()): PaddingValues {
     val layoutDirection = LocalLayoutDirection.current
     return PaddingValues(
         start = padding.calculateStartPadding(layoutDirection),
@@ -274,7 +276,6 @@ private fun AppShell(
     var queueVisible by rememberSaveable { mutableStateOf(false) }
     var videoPlayerVisible by rememberSaveable { mutableStateOf(false) }
     var openUrlVisible by rememberSaveable { mutableStateOf(false) }
-    var overflowVisible by remember { mutableStateOf(false) }
     val hazeState = rememberHazeState()
 
     LaunchedEffect(externalOpen?.id) {
@@ -321,7 +322,7 @@ private fun AppShell(
                         actions = {
                             if (destination == AppDestination.VIDEOS) {
                                 IconButton(onClick = { openUrlVisible = true }) {
-                                    Icon(Icons.Outlined.Link, "Open URL")
+                                    Icon(Icons.Outlined.Link, "Open URL or NAS")
                                 }
                             }
                             IconButton(onClick = { searchVisible = !searchVisible }) {
@@ -329,37 +330,6 @@ private fun AppShell(
                             }
                             IconButton(onClick = { queueVisible = !queueVisible }) {
                                 Icon(Icons.AutoMirrored.Outlined.QueueMusic, if (queueVisible) "Close queue" else "Open queue")
-                            }
-                            Box {
-                                IconButton(onClick = { overflowVisible = true }) {
-                                    Icon(Icons.Outlined.MoreVert, "More application actions")
-                                }
-                                DropdownMenu(overflowVisible, onDismissRequest = { overflowVisible = false }) {
-                                    DropdownMenuItem(
-                                        text = { Text("Search library") },
-                                        onClick = {
-                                            overflowVisible = false
-                                            searchVisible = true
-                                        },
-                                        leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Open queue") },
-                                        onClick = {
-                                            overflowVisible = false
-                                            queueVisible = true
-                                        },
-                                        leadingIcon = { Icon(Icons.AutoMirrored.Outlined.QueueMusic, null) },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("Settings") },
-                                        onClick = {
-                                            overflowVisible = false
-                                            destination = AppDestination.SETTINGS
-                                        },
-                                        leadingIcon = { Icon(Icons.Outlined.Settings, null) },
-                                    )
-                                }
                             }
                         },
                     )
@@ -400,7 +370,13 @@ private fun AppShell(
                         .fillMaxSize(),
                 ) {
                     AnimatedVisibility(searchVisible, enter = fadeIn(), exit = fadeOut()) {
-                        GlobalSearch(thumbnails, playback, onClose = { searchVisible = false })
+                        GlobalSearch(
+                            thumbnails = thumbnails,
+                            playback = playback,
+                            onOpenVideo = { videoPlayerVisible = true },
+                            onOpenPlaylists = { destination = AppDestination.PLAYLISTS },
+                            onClose = { searchVisible = false },
+                        )
                     }
                     val destinationContent: @Composable (AppDestination) -> Unit = { selected ->
                         when (selected) {
@@ -409,6 +385,8 @@ private fun AppShell(
                                 thumbnails = thumbnails,
                                 playback = playback,
                                 openNetwork = { openUrlVisible = true },
+                                openVideoPlayer = { videoPlayerVisible = true },
+                                openPlaylists = { destination = AppDestination.PLAYLISTS },
                             )
                             AppDestination.MUSIC -> MusicScreen(thumbnails, playback, permissions)
                             AppDestination.VIDEOS -> VideoScreen(
@@ -445,7 +423,12 @@ private fun AppShell(
             onDismissRequest = { openUrlVisible = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         ) {
-            NetworkScreen()
+            NetworkScreen(
+                onOpenVideo = {
+                    openUrlVisible = false
+                    videoPlayerVisible = true
+                },
+            )
         }
     }
     if (nowPlayingVisible) NowPlayingScreen(
@@ -517,6 +500,8 @@ private fun HomeScreen(
     thumbnails: AndroidThumbnailRepository,
     playback: PlaybackController,
     openNetwork: () -> Unit,
+    openVideoPlayer: () -> Unit,
+    openPlaylists: () -> Unit,
     viewModel: HomeViewModel = koinViewModel(),
     playlistsViewModel: PlaylistViewModel = koinViewModel(),
 ) {
@@ -531,21 +516,29 @@ private fun HomeScreen(
         }
         visibleSections.forEach { section ->
             when (section) {
-                HomeSection.CONTINUE_WATCHING -> mediaSection("Continue watching", state.continueWatching, thumbnails, playback)
-                HomeSection.RECENTLY_PLAYED -> mediaSection("Recently played", state.recentlyPlayed, thumbnails, playback)
-                HomeSection.RECENT_MUSIC -> mediaSection("Recently added music", state.recentlyAddedMusic, thumbnails, playback)
-                HomeSection.RECENT_VIDEOS -> mediaSection("Recently added videos", state.recentlyAddedVideos, thumbnails, playback)
-                HomeSection.FAVORITES -> mediaSection("Favorites", state.favorites, thumbnails, playback)
+                HomeSection.CONTINUE_WATCHING -> mediaSection("Continue watching", state.continueWatching, thumbnails, playback, openVideoPlayer)
+                HomeSection.RECENTLY_PLAYED -> mediaSection("Recently played", state.recentlyPlayed, thumbnails, playback, openVideoPlayer)
+                HomeSection.RECENT_MUSIC -> mediaSection("Recently added music", state.recentlyAddedMusic, thumbnails, playback, openVideoPlayer)
+                HomeSection.RECENT_VIDEOS -> mediaSection("Recently added videos", state.recentlyAddedVideos, thumbnails, playback, openVideoPlayer)
+                HomeSection.FAVORITES -> mediaSection("Favorites", state.favorites, thumbnails, playback, openVideoPlayer)
                 HomeSection.PLAYLISTS -> if (playlists.isNotEmpty()) item {
                     SectionTitle("Quick playlists")
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(playlists, key = { it.id }) { playlist ->
-                            Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.width(180.dp)) {
+                            Surface(
+                                onClick = {
+                                    playlistsViewModel.load(playlist)
+                                    openPlaylists()
+                                },
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                modifier = Modifier.width(180.dp),
+                            ) {
                                 Column(Modifier.padding(18.dp)) {
-                                    Icon(Icons.AutoMirrored.Outlined.QueueMusic, null)
+                                    Icon(Icons.AutoMirrored.Outlined.QueueMusic, null, tint = MaterialTheme.colorScheme.primary)
                                     Spacer(Modifier.height(20.dp))
-                                    Text(playlist.name, style = MaterialTheme.typography.titleMedium)
-                                    Text("${playlist.items.size} items", style = MaterialTheme.typography.bodySmall)
+                                    Text(playlist.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text("${playlist.items.size} items", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
@@ -564,8 +557,8 @@ private fun HomeScreen(
                             }
                             Spacer(Modifier.width(16.dp))
                             Column(Modifier.weight(1f)) {
-                                Text("Open a network stream", style = MaterialTheme.typography.titleMedium)
-                                Text("Play an HTTP, HTTPS, or HLS link", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Open network stream or NAS", style = MaterialTheme.typography.titleMedium)
+                                Text("HTTP, HLS, RTSP, WebDAV, SMB & SFTP", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                             Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
@@ -584,13 +577,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.mediaSection(
     media: List<MediaItem>,
     thumbnails: AndroidThumbnailRepository,
     playback: PlaybackController,
+    openVideoPlayer: () -> Unit,
 ) {
     if (media.isEmpty()) return
     item { SectionTitle(title) }
     item {
         LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             items(media, key = { it.id.value }) { item ->
-                MediaCard(item, thumbnails) { playback.playQueue(media, media.indexOf(item)) }
+                MediaCard(item, thumbnails) {
+                    playback.playQueue(media, media.indexOf(item))
+                    if (item.kind == MediaKind.VIDEO) openVideoPlayer()
+                }
             }
         }
     }
@@ -644,6 +641,7 @@ private fun MusicScreen(
             OutlinedButton({ sortVisible = true }) { Icon(Icons.AutoMirrored.Outlined.List, null); Text(" Sort") }
         }
         val detailTitle = state.query.album ?: state.query.artist ?: state.query.albumArtist ?: state.query.genre ?: state.query.folderPath
+        BackHandler(enabled = detailTitle != null) { viewModel.selectKind(MediaKind.AUDIO) }
         if (detailTitle != null) MusicCollectionHeader(
             title = detailTitle,
             subtitle = collectionSubtitle(state),
@@ -653,6 +651,7 @@ private fun MusicScreen(
             onShuffle = { viewModel.resolveCurrentItems { playback.playQueue(it, shuffle = true) } },
             onQueue = { viewModel.resolveCurrentItems(playback::addToQueue) },
             onFavorite = if (state.query.album != null) ({ viewModel.setFavorite(state.items, state.items.any { !it.isFavorite }) }) else null,
+            onBack = { viewModel.selectKind(MediaKind.AUDIO) },
         )
         CategoryOrMediaList(state, viewModel, thumbnails, playback) { selectedAction = it }
     }
@@ -676,11 +675,15 @@ private fun VideoScreen(
     var selectedIds by remember { mutableStateOf(setOf<dev.vimivo.core.model.MediaId>()) }
     var showSortSheet by remember { mutableStateOf(false) }
     var showWifiDialog by remember { mutableStateOf(false) }
+    var showAddToPlaylistSheet by remember { mutableStateOf(false) }
     var propertiesMedia by remember { mutableStateOf<MediaItem?>(null) }
     var showPrivateFolderDialog by remember { mutableStateOf(false) }
+    var cinemaWallMode by remember { mutableStateOf(false) }
     var currentSort by remember { mutableStateOf(LibrarySort.TITLE) }
     var isAscending by remember { mutableStateOf(true) }
-    val coroutineScope = rememberCoroutineScope()
+    val playlistsViewModel: PlaylistViewModel = koinViewModel()
+    val playlists by playlistsViewModel.playlists.collectAsState()
+    val bottomChrome = LocalBottomChromePadding.current
 
     val lastPlayedItem = remember(state.items) {
         state.items.filter { (it.lastPlayedAtEpochMillis ?: 0L) > 0L }
@@ -715,7 +718,17 @@ private fun VideoScreen(
                         Icon(Icons.Outlined.Share, "Wi-Fi Sharing")
                     }
                 }
-                LibraryViewToggle(state.viewMode, viewModel::setViewMode)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = cinemaWallMode,
+                        onClick = { cinemaWallMode = !cinemaWallMode },
+                        label = { Text("Poster Wall") },
+                    )
+                    LibraryViewToggle(state.viewMode) { mode ->
+                        cinemaWallMode = false
+                        viewModel.setViewMode(mode)
+                    }
+                }
             }
             if (state.categories != null) {
                 LazyColumn(contentPadding = aboveBottomChrome()) {
@@ -733,6 +746,14 @@ private fun VideoScreen(
                         )
                     }
                 }
+            } else if (cinemaWallMode) {
+                CinemaPosterWall(
+                    state = state,
+                    thumbnails = thumbnails,
+                    playback = playback,
+                    viewModel = viewModel,
+                    openPlayer = openPlayer,
+                )
             } else if (state.viewMode == LibraryViewMode.GRID) {
                 VideoGrid(
                     state = state,
@@ -774,7 +795,7 @@ private fun VideoScreen(
             }
         }
 
-        // Play Last Floating Button
+        // Play Last Floating Button (respects floating tab bar + mini-player clearance)
         if (lastPlayedItem != null && !selectionMode && state.categories == null) {
             MxPlayLastFab(
                 lastPlayedItem = lastPlayedItem,
@@ -782,7 +803,7 @@ private fun VideoScreen(
                     playback.play(lastPlayedItem)
                     openPlayer()
                 },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = 72.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottomChrome + 16.dp),
             )
         }
 
@@ -800,18 +821,25 @@ private fun VideoScreen(
                         type = "video/*"
                         val uris = ArrayList(selectedMedia.map { Uri.parse(it.uri) })
                         putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     context.startActivity(Intent.createChooser(sendIntent, "Share videos"))
                 },
                 onDelete = {
+                    val selectedMedia = state.items.filter { selectedIds.contains(it.id) }
+                    viewModel.deleteMedia(context, selectedMedia) { msg ->
+                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    }
                     selectionMode = false
                     selectedIds = emptySet()
                 },
                 onRename = {
+                    val item = state.items.firstOrNull { selectedIds.contains(it.id) }
+                    propertiesMedia = item
                     selectionMode = false
                 },
                 onAddToPlaylist = {
-                    selectionMode = false
+                    showAddToPlaylistSheet = true
                 },
                 onProperties = {
                     val item = state.items.firstOrNull { selectedIds.contains(it.id) }
@@ -819,23 +847,41 @@ private fun VideoScreen(
                 },
                 onExtractAudio = {
                     val selectedMedia = state.items.filter { selectedIds.contains(it.id) }
-                    coroutineScope.launch {
-                        for (item in selectedMedia) {
-                            val uri = Uri.parse(item.uri)
-                            val res = AndroidMediaConverter.extractAudio(context, uri, "${item.title}.m4a")
-                            res.onSuccess { file ->
-                                android.widget.Toast.makeText(context, "Extracted ${file.name}", android.widget.Toast.LENGTH_SHORT).show()
-                                viewModel.importFile(Uri.fromFile(file).toString())
-                            }.onFailure { err ->
-                                android.widget.Toast.makeText(context, "Extract error: ${err.message}", android.widget.Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                        selectionMode = false
-                        selectedIds = emptySet()
+                    viewModel.extractAudio(context, selectedMedia) { msg ->
+                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
                     }
+                    selectionMode = false
+                    selectedIds = emptySet()
                 },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 64.dp),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomChrome + 8.dp),
             )
+        }
+    }
+
+    if (showAddToPlaylistSheet) {
+        val selectedMedia = state.items.filter { selectedIds.contains(it.id) }
+        BottomSheet({ showAddToPlaylistSheet = false }) {
+            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Add ${selectedMedia.size} videos to playlist", style = MaterialTheme.typography.titleLarge)
+                if (playlists.isEmpty()) {
+                    Text("No playlists yet. Create one in the Playlists tab first.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    playlists.forEach { playlist ->
+                        SettingsRow(
+                            Icons.AutoMirrored.Outlined.QueueMusic,
+                            playlist.name,
+                            detail = "${playlist.items.size} items",
+                            onClick = {
+                                playlistsViewModel.add(playlist, selectedMedia)
+                                android.widget.Toast.makeText(context, "Added to ${playlist.name}", android.widget.Toast.LENGTH_SHORT).show()
+                                showAddToPlaylistSheet = false
+                                selectionMode = false
+                                selectedIds = emptySet()
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -1150,6 +1196,14 @@ private fun VideoGrid(
                     },
                 )
             }
+            if (state.hasMore) {
+                item {
+                    OutlinedButton(
+                        onClick = viewModel::loadMore,
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    ) { Text("Load more") }
+                }
+            }
         }
     }
 }
@@ -1164,9 +1218,15 @@ private fun MusicCollectionHeader(
     onShuffle: () -> Unit,
     onQueue: () -> Unit,
     onFavorite: (() -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
 ) {
     val representative = items.firstOrNull()
     Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (onBack != null) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(onBack) { Text("← Back") }
+            }
+        }
         representative?.let { MediaArtwork(it, thumbnails, Modifier.size(180.dp)) }
         Spacer(Modifier.height(16.dp))
         Text(title, style = MaterialTheme.typography.headlineLarge)
@@ -1234,10 +1294,20 @@ private fun PlaylistDetail(
 ) {
     var renaming by remember { mutableStateOf(false) }
     var duplicating by remember { mutableStateOf(false) }
+    val error by viewModel.error.collectAsState()
+    LaunchedEffect(playlist.id, playlist.items) { viewModel.load(playlist) }
     val exporter = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("audio/x-mpegurl")) { uri ->
         uri?.let { viewModel.export(it, playlist) }
     }
     Column(Modifier.fillMaxSize()) {
+        error?.let { msg ->
+            Text(
+                msg,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp),
+            )
+        }
         MusicCollectionHeader(
             playlist.name,
             "${media.size} available tracks · ${formatDuration(media.sumOf { it.durationMillis ?: 0 })}",
@@ -1246,12 +1316,17 @@ private fun PlaylistDetail(
             { playback.playQueue(media) },
             { playback.playQueue(media, shuffle = true) },
             { playback.addToQueue(media) },
+            onBack = onDeleted,
         )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ renaming = true }) { Text("Rename") }
-            OutlinedButton({ duplicating = true }) { Text("Duplicate") }
-            OutlinedButton({ exporter.launch("${playlist.name}.m3u8") }) { Text("Export") }
-            OutlinedButton({ viewModel.delete(playlist); onDeleted() }) { Text("Delete") }
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 20.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            item { OutlinedButton({ renaming = true }) { Text("Rename") } }
+            item { OutlinedButton({ duplicating = true }) { Text("Duplicate") } }
+            item { OutlinedButton({ exporter.launch("${playlist.name}.m3u8") }) { Text("Export") } }
+            item { OutlinedButton({ viewModel.delete(playlist); onDeleted() }) { Text("Delete") } }
         }
         LazyColumn(contentPadding = aboveBottomChrome()) {
             items(media, key = { it.id.value }) { item ->
@@ -1345,17 +1420,9 @@ private fun MediaActionsSheet(
             })
         }
         if (item.kind == MediaKind.VIDEO) {
-            val sheetScope = rememberCoroutineScope()
             SettingsRow(Icons.Filled.MusicNote, "Extract audio (M4A)", onClick = {
-                sheetScope.launch {
-                    val uri = android.net.Uri.parse(item.uri)
-                    val res = AndroidMediaConverter.extractAudio(context, uri, "${item.title}.m4a")
-                    res.onSuccess { file ->
-                        android.widget.Toast.makeText(context, "Extracted to: ${file.name}", android.widget.Toast.LENGTH_SHORT).show()
-                        library.importFile(android.net.Uri.fromFile(file).toString())
-                    }.onFailure { err ->
-                        android.widget.Toast.makeText(context, "Extract failed: ${err.message}", android.widget.Toast.LENGTH_SHORT).show()
-                    }
+                library.extractAudio(context, listOf(item)) { msg ->
+                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
                 }
                 onDismiss()
             })
@@ -1419,16 +1486,23 @@ private fun formatBytes(bytes: Long): String = when {
 }
 
 @Composable
-private fun NetworkScreen(viewModel: NetworkViewModel = koinViewModel()) {
+private fun NetworkScreen(
+    onOpenVideo: () -> Unit = {},
+    viewModel: NetworkViewModel = koinViewModel(),
+) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
-    var addingWebDav by remember { mutableStateOf(false) }
-    if (addingWebDav) {
-        WebDavLocationDialog(
-            onDismiss = { addingWebDav = false },
-            onSave = { name, endpoint, username, password ->
-                viewModel.addWebDavLocation(name, endpoint, username, password)
-                addingWebDav = false
+    var addingLocation by remember { mutableStateOf(false) }
+    if (addingLocation) {
+        NetworkLocationDialog(
+            onDismiss = { addingLocation = false },
+            onSave = { protocol, name, endpoint, username, password ->
+                when (protocol) {
+                    dev.vimivo.network.NetworkProtocol.SMB -> viewModel.addSmbLocation(name, endpoint, username, password)
+                    dev.vimivo.network.NetworkProtocol.SFTP -> viewModel.addSftpLocation(name, endpoint, username, password)
+                    else -> viewModel.addWebDavLocation(name, endpoint, username, password)
+                }
+                addingLocation = false
             },
         )
     }
@@ -1436,9 +1510,9 @@ private fun NetworkScreen(viewModel: NetworkViewModel = koinViewModel()) {
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Network locations", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
-                OutlinedButton({ addingWebDav = true }) { Text("Add WebDAV") }
+                OutlinedButton({ addingLocation = true }) { Text("Add NAS / Share") }
             }
-            Text("WebDAV uses HTTPS. Passwords are encrypted with Android Keystore and are never exported.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Supports SMB, SFTP, and HTTPS WebDAV. Passwords are encrypted with Android Keystore and never exported.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (state.locations.isNotEmpty()) {
             items(state.locations, key = { "location:${it.id}" }) { location ->
@@ -1473,7 +1547,10 @@ private fun NetworkScreen(viewModel: NetworkViewModel = koinViewModel()) {
             }
             items(state.directoryEntries, key = { it.uri }) { entry ->
                 ListItem(
-                    modifier = Modifier.clickable { viewModel.openRemote(entry) },
+                    modifier = Modifier.clickable {
+                        viewModel.openRemote(entry)
+                        if (!entry.isDirectory && entry.media != null) onOpenVideo()
+                    },
                     headlineContent = { Text(entry.name) },
                     supportingContent = { Text(if (entry.isDirectory) "Folder" else "Media file") },
                     leadingContent = { Icon(if (entry.isDirectory) Icons.Outlined.Folder else Icons.Outlined.PlayArrow, null) },
@@ -1558,21 +1635,40 @@ private fun NetworkScreen(viewModel: NetworkViewModel = koinViewModel()) {
 }
 
 @Composable
-private fun WebDavLocationDialog(
+private fun NetworkLocationDialog(
     onDismiss: () -> Unit,
-    onSave: (String, String, String?, CharArray?) -> Unit,
+    onSave: (dev.vimivo.network.NetworkProtocol, String, String, String?, CharArray?) -> Unit,
 ) {
+    var protocol by remember { mutableStateOf(dev.vimivo.network.NetworkProtocol.SMB) }
     var name by remember { mutableStateOf("") }
     var endpoint by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    val placeholder = when (protocol) {
+        dev.vimivo.network.NetworkProtocol.SMB -> "smb://192.168.1.10/Media"
+        dev.vimivo.network.NetworkProtocol.SFTP -> "sftp://192.168.1.10/media"
+        else -> "https://nas.local/webdav"
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add WebDAV location") },
+        title = { Text("Add network share") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        dev.vimivo.network.NetworkProtocol.SMB to "SMB",
+                        dev.vimivo.network.NetworkProtocol.SFTP to "SFTP",
+                        dev.vimivo.network.NetworkProtocol.WEBDAV to "WebDAV",
+                    ).forEach { (proto, label) ->
+                        FilterChip(
+                            selected = protocol == proto,
+                            onClick = { protocol = proto },
+                            label = { Text(label) },
+                        )
+                    }
+                }
                 OutlinedTextField(name, { name = it }, label = { Text("Name") }, singleLine = true)
-                OutlinedTextField(endpoint, { endpoint = it }, label = { Text("HTTPS URL") }, singleLine = true)
+                OutlinedTextField(endpoint, { endpoint = it }, label = { Text("Address") }, placeholder = { Text(placeholder) }, singleLine = true)
                 OutlinedTextField(username, { username = it }, label = { Text("Username (optional)") }, singleLine = true)
                 OutlinedTextField(
                     password,
@@ -1583,7 +1679,20 @@ private fun WebDavLocationDialog(
                 )
             }
         },
-        confirmButton = { Button({ onSave(name, endpoint, username.takeIf { it.isNotBlank() }, password.takeIf { it.isNotEmpty() }?.toCharArray()) }, enabled = endpoint.isNotBlank()) { Text("Save") } },
+        confirmButton = {
+            Button(
+                onClick = {
+                    onSave(
+                        protocol,
+                        name,
+                        endpoint,
+                        username.takeIf { it.isNotBlank() },
+                        password.takeIf { it.isNotEmpty() }?.toCharArray(),
+                    )
+                },
+                enabled = endpoint.isNotBlank(),
+            ) { Text("Save") }
+        },
         dismissButton = { OutlinedButton(onDismiss) { Text("Cancel") } },
     )
 }
@@ -1635,7 +1744,49 @@ private fun SettingsScreen(
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = aboveBottomChrome(PaddingValues(bottom = 32.dp))) {
+        operations.message?.let { message ->
+            item {
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                ) {
+                    Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(message, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
+                        IconButton(viewModel::clearMessage) { Icon(Icons.Outlined.Close, "Dismiss") }
+                    }
+                }
+            }
+        }
         item { SectionTitle(stringResource(R.string.settings_appearance)) }
+        item {
+            val langLabel = when (settings.appLanguage) {
+                "en" -> "English"
+                "bn" -> "বাংলা"
+                else -> stringResource(R.string.system_default)
+            }
+            SettingsRow(
+                Icons.Outlined.Info,
+                "Language / ভাষা",
+                langLabel,
+                onClick = {
+                    val next = when (settings.appLanguage) {
+                        "system" -> "en"
+                        "en" -> "bn"
+                        else -> "system"
+                    }
+                    viewModel.setAppLanguage(next)
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                        val localeManager = context.getSystemService(android.app.LocaleManager::class.java)
+                        localeManager?.applicationLocales = if (next == "system") {
+                            android.os.LocaleList.getEmptyLocaleList()
+                        } else {
+                            android.os.LocaleList.forLanguageTags(next)
+                        }
+                    }
+                },
+            )
+        }
         item { SettingsRow(Icons.Outlined.Palette, stringResource(R.string.theme), settingLabel(settings.themeMode), onClick = { appearance = true }) }
         item { SettingsRow(Icons.Outlined.Palette, stringResource(R.string.accent_color), settingLabel(settings.accentColor), onClick = { viewModel.setAccentColor(settings.accentColor.next()) }) }
         item { SettingsRow(Icons.Outlined.DarkMode, stringResource(R.string.dynamic_color), checked = settings.dynamicColor) { viewModel.setDynamicColor(!settings.dynamicColor) } }
@@ -1757,7 +1908,6 @@ private fun SettingsScreen(
         item { Text(stringResource(R.string.privacy_summary), Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         item { SettingsRow(Icons.Outlined.Delete, stringResource(R.string.clear_history), onClick = { confirmAction = "history" }) }
         item { SettingsRow(Icons.Outlined.Delete, stringResource(R.string.clear_streams), onClick = { confirmAction = "streams" }) }
-        item { SettingsRow(Icons.Outlined.Delete, stringResource(R.string.clear_artwork), onClick = viewModel::clearArtworkCache) }
         item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.reset_settings), onClick = { confirmAction = "reset" }) }
         item { SettingsRow(Icons.Outlined.Delete, stringResource(R.string.clear_app_data), onClick = { confirmAction = "data" }) }
 
@@ -1770,7 +1920,6 @@ private fun SettingsScreen(
         item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.app_version), version) }
         item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.developer), stringResource(R.string.developer_value)) }
         item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.licenses), onClick = { noticesVisible = true }) }
-        item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.third_party_notices), onClick = { noticesVisible = true }) }
         item { SettingsRow(Icons.Outlined.Link, stringResource(R.string.privacy_policy), onClick = { context.openUrl("https://github.com/Vimivo/Player/blob/main/docs/PRIVACY.md") }) }
         item { SettingsRow(Icons.Outlined.Link, stringResource(R.string.project_website), "github.com/Vimivo/Player", onClick = { context.openUrl("https://github.com/Vimivo/Player") }) }
         item {
@@ -1856,6 +2005,7 @@ private fun settingLabel(value: Enum<*>): String = stringResource(
         "LIGHT" -> R.string.value_light
         "DARK" -> R.string.value_dark
         "AMOLED" -> R.string.value_amoled
+        "AURORA" -> R.string.value_aurora
         "VIOLET" -> R.string.value_violet
         "BLUE" -> R.string.value_blue
         "GREEN" -> R.string.value_green
@@ -1922,41 +2072,23 @@ private fun android.content.Context.openUrl(url: String) {
 private fun GlobalSearch(
     thumbnails: AndroidThumbnailRepository,
     playback: PlaybackController,
+    onOpenVideo: () -> Unit,
+    onOpenPlaylists: () -> Unit,
     onClose: () -> Unit,
     viewModel: LibraryViewModel = koinViewModel(),
     playlistViewModel: PlaylistViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
     val playlistResults by playlistViewModel.searchResults.collectAsState()
-    var folderFilter by remember { mutableStateOf(state.query.folderPath.orEmpty()) }
     LaunchedEffect(state.query.text) { playlistViewModel.search(state.query.text) }
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
         SearchBar(state.query.text, viewModel::search, onClose)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { AssistChip({ viewModel.filterSearch(kind = null) }, { Text("All") }) }
-            item { AssistChip({ viewModel.filterSearch(kind = MediaKind.AUDIO) }, { Text("Audio") }) }
-            item { AssistChip({ viewModel.filterSearch(kind = MediaKind.VIDEO) }, { Text("Video") }) }
-            item { AssistChip({ viewModel.filterSearch(favoritesOnly = !state.query.favoritesOnly) }, { Text("Favorites") }) }
-            item { AssistChip({ viewModel.filterSearch(recentlyAdded = true) }, { Text("Recently added") }) }
-            item { AssistChip({ viewModel.filterSearch(minimumDurationMillis = 30 * 60_000L) }, { Text("30+ min") }) }
-            item { AssistChip({ viewModel.filterSearch(mimeType = "audio/mpeg") }, { Text("MP3") }) }
-            item { AssistChip({ viewModel.filterSearch(mimeType = "video/mp4") }, { Text("MP4") }) }
-            item {
-                AssistChip(
-                    { folderFilter = ""; viewModel.filterSearch(minimumDurationMillis = null, maximumDurationMillis = null, mimeType = null, folderPath = null) },
-                    { Text("Clear filters") },
-                )
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(
-                value = folderFilter,
-                onValueChange = { folderFilter = it },
-                label = { Text("Folder path") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-            )
-            OutlinedButton({ viewModel.filterSearch(folderPath = folderFilter.trim().ifEmpty { null }) }) { Text("Apply") }
+            item { FilterChip(selected = state.query.kind == null, onClick = { viewModel.filterSearch(kind = null) }, label = { Text("All") }) }
+            item { FilterChip(selected = state.query.kind == MediaKind.AUDIO, onClick = { viewModel.filterSearch(kind = MediaKind.AUDIO) }, label = { Text("Audio") }) }
+            item { FilterChip(selected = state.query.kind == MediaKind.VIDEO, onClick = { viewModel.filterSearch(kind = MediaKind.VIDEO) }, label = { Text("Video") }) }
+            item { FilterChip(selected = state.query.favoritesOnly, onClick = { viewModel.filterSearch(favoritesOnly = !state.query.favoritesOnly) }, label = { Text("Favorites") }) }
+            item { FilterChip(selected = state.query.sort == LibrarySort.DATE_ADDED, onClick = { viewModel.filterSearch(recentlyAdded = true) }, label = { Text("Recently added") }) }
         }
         if (state.query.text.isNotBlank()) {
             LazyColumn(Modifier.fillMaxWidth().height(320.dp)) {
@@ -1967,14 +2099,16 @@ private fun GlobalSearch(
                         supportingContent = { Text("Playlist · ${playlist.items.size} items") },
                         modifier = Modifier.clickable {
                             playlistViewModel.load(playlist)
+                            onOpenPlaylists()
                             onClose()
                         },
                     )
                 }
-                val visibleResults = state.items.take(20)
+                val visibleResults = state.items.take(30)
                 items(visibleResults, key = { it.id.value }) { result ->
                     SongRow(result, thumbnails, {
                         playback.playQueue(visibleResults, visibleResults.indexOf(result))
+                        if (result.kind == MediaKind.VIDEO) onOpenVideo()
                         onClose()
                     })
                 }
@@ -2006,11 +2140,54 @@ private fun QueueContent(
         viewModel.state.map { QueueDisplay(it.current, it.queue, it.currentIndex, it.isPlaying) }.distinctUntilChanged()
     }
     val player by queueState.collectAsState(QueueDisplay(initial.current, initial.queue, initial.currentIndex, initial.isPlaying))
+    val multiQueue by viewModel.multiQueueState.collectAsState()
     val keys = remember(player.queue) { queueOccurrenceKeys(player.queue) }
+    var snapshotNameDialog by remember { mutableStateOf(false) }
+    var snapshotDraft by remember { mutableStateOf("") }
     LazyColumn(modifier.fillMaxWidth().heightIn(max = 720.dp)) {
         item {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Queue", style = MaterialTheme.typography.headlineMedium)
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text("Queue", style = MaterialTheme.typography.headlineMedium)
+                    if (player.queue.isNotEmpty()) {
+                        OutlinedButton(onClick = { snapshotDraft = ""; snapshotNameDialog = true }) {
+                            Text("Save snapshot")
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val musicCount = multiQueue.musicQueue?.playbackItems?.size ?: 0
+                    val videoCount = multiQueue.videoQueue?.playbackItems?.size ?: 0
+                    FilterChip(
+                        selected = multiQueue.activeLane == dev.vimivo.playback.QueueLane.MUSIC,
+                        onClick = { viewModel.switchQueueLane(dev.vimivo.playback.QueueLane.MUSIC) },
+                        label = { Text(if (musicCount > 0) "Music ($musicCount)" else "Music") },
+                    )
+                    FilterChip(
+                        selected = multiQueue.activeLane == dev.vimivo.playback.QueueLane.VIDEO,
+                        onClick = { viewModel.switchQueueLane(dev.vimivo.playback.QueueLane.VIDEO) },
+                        label = { Text(if (videoCount > 0) "Video ($videoCount)" else "Video") },
+                    )
+                }
+                if (multiQueue.savedSnapshots.isNotEmpty()) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(multiQueue.savedSnapshots.size) { idx ->
+                            val snap = multiQueue.savedSnapshots[idx]
+                            InputChip(
+                                selected = false,
+                                onClick = { viewModel.restoreQueueSnapshot(snap.id) },
+                                label = { Text("${snap.name} (${snap.itemCount})") },
+                                trailingIcon = {
+                                    Icon(
+                                        Icons.Outlined.Close,
+                                        contentDescription = "Delete snapshot",
+                                        modifier = Modifier.size(16.dp).clickable { viewModel.deleteQueueSnapshot(snap.id) },
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
                 player.current?.let { current ->
                     VimivoGlassSurface(VimivoGlassVariant.FLOATING_PLAYER, Modifier.fillMaxWidth()) {
                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2056,6 +2233,29 @@ private fun QueueContent(
                 }
             }
         }
+    }
+    if (snapshotNameDialog) {
+        AlertDialog(
+            onDismissRequest = { snapshotNameDialog = false },
+            title = { Text("Save queue snapshot") },
+            text = {
+                OutlinedTextField(
+                    value = snapshotDraft,
+                    onValueChange = { snapshotDraft = it },
+                    label = { Text("Snapshot name") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.saveQueueSnapshot(snapshotDraft.ifBlank { "Saved Queue" })
+                        snapshotNameDialog = false
+                    },
+                ) { Text("Save") }
+            },
+            dismissButton = { TextButton(onClick = { snapshotNameDialog = false }) { Text("Cancel") } },
+        )
     }
 }
 

@@ -1,7 +1,9 @@
 //! Playback Policies: Resume Policy, Playback Speeds, Video Rotation, and Snapshot Naming.
 
 use crate::model::MediaKind;
+use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 
 // ---------------------------------------------------------------------------
 // Resume Policy
@@ -121,14 +123,17 @@ pub struct SnapshotNaming;
 
 impl SnapshotNaming {
     pub fn file_name(title: Option<&str>, position_millis: i64, timestamp_millis: i64, format: SnapshotFormat) -> String {
-        let unsafe_chars = regex::Regex::new(r#"[\\/:*?"<>|\x00-\x1F]"#).unwrap();
-        let whitespace = regex::Regex::new(r"\s+").unwrap();
+        static UNSAFE_CHARS: OnceLock<Regex> = OnceLock::new();
+        static WHITESPACE: OnceLock<Regex> = OnceLock::new();
+
+        let unsafe_chars = UNSAFE_CHARS.get_or_init(|| Regex::new(r#"[\\/:*?"<>|\x00-\x1F]"#).unwrap());
+        let whitespace = WHITESPACE.get_or_init(|| Regex::new(r"\s+").unwrap());
 
         let raw = title.unwrap_or("");
         let clean = unsafe_chars.replace_all(raw, " ");
         let collapsed = whitespace.replace_all(&clean, " ");
         let trimmed = collapsed.trim_matches(|c| c == ' ' || c == '.');
-        let short = if trimmed.len() > 60 { &trimmed[..60] } else { trimmed };
+        let short: String = trimmed.chars().take(60).collect();
         let base_title = short.trim_matches(|c| c == ' ' || c == '.');
         let final_title = if base_title.is_empty() { "vimivo" } else { base_title };
 
@@ -184,5 +189,13 @@ mod tests {
     fn test_snapshot_naming() {
         let name = SnapshotNaming::file_name(Some("Solaris Flare / 4K"), 75_000, 1700000000, SnapshotFormat::Png);
         assert_eq!(name, "Solaris Flare 4K-0h01m15s-1700000000.png");
+    }
+
+    #[test]
+    fn test_snapshot_naming_long_bengali_unicode_does_not_panic() {
+        let long_bengali = "আমার সোনার বাংলা আমি তোমায় ভালোবাসি চিরদিন তোমার আকাশ তোমার বাতাস আমার প্রাণে বাজায় বাঁশি";
+        let name = SnapshotNaming::file_name(Some(long_bengali), 12_000, 1700000000, SnapshotFormat::Png);
+        assert!(name.ends_with("-0h00m12s-1700000000.png"));
+        assert!(name.starts_with("আমার সোনার বাংলা"));
     }
 }

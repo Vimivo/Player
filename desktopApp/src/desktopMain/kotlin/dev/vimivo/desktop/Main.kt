@@ -9,6 +9,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -32,7 +34,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -305,6 +310,18 @@ private fun desktopApplication(
                     response.cancelQuit()
                     exitApp()
                 }
+                if (java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.APP_PREFERENCES)) {
+                    java.awt.Desktop.getDesktop().setPreferencesHandler {
+                        requestedDestination = DesktopDestination.Settings
+                        libraryOpen = true
+                    }
+                }
+                if (java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.APP_ABOUT)) {
+                    java.awt.Desktop.getDesktop().setAboutHandler {
+                        requestedDestination = DesktopDestination.Settings
+                        libraryOpen = true
+                    }
+                }
             }.onFailure { DesktopDiagnosticExporter.defaultBuffer.recordError("MAC_APP_EVENTS", it) }
         }
     }
@@ -451,6 +468,15 @@ private fun desktopApplication(
             onKeyEvent = { event -> handleWindowKey(event, viewModel) },
         ) {
             LaunchedEffect(window) { StartupTrace.mark("window") }
+            LaunchedEffect(window, libraryState.themeMode) {
+                if (libraryState.themeMode != ThemeMode.LIGHT) DesktopWindowChrome.applyDark(window)
+            }
+            LaunchedEffect(window) {
+                window.minimumSize = java.awt.Dimension(
+                    dev.vimivo.desktop.platform.MIN_WINDOW_WIDTH,
+                    dev.vimivo.desktop.platform.MIN_WINDOW_HEIGHT,
+                )
+            }
             LaunchedEffect(playerState.libraryRequest) {
                 if (playerState.libraryRequest > 0) window.bringToFront()
             }
@@ -469,6 +495,28 @@ private fun desktopApplication(
                 onDestinationHandled = { requestedDestination = null },
                 commands = viewModel.commands,
             )
+            if (!playerVisible) {
+                val libraryCastSession = remember { dev.vimivo.cast.CastSession() }
+                DisposableEffect(Unit) { onDispose(libraryCastSession::close) }
+                val libraryShareHolder = remember { dev.vimivo.network.ShareSessionHolder() }
+                DisposableEffect(Unit) { onDispose(libraryShareHolder::close) }
+                VimivoTheme(
+                    mode = libraryState.themeMode,
+                    highContrast = libraryState.highContrast,
+                    reduceMotion = libraryState.reduceAnimations,
+                    reduceTransparency = libraryState.reduceTransparency,
+                ) {
+                    DesktopSharedToolDialogs(
+                        playerState = playerState,
+                        viewModel = viewModel,
+                        sleepTimer = remember { koin.get<PlaybackSleepTimer>() },
+                        castSession = libraryCastSession,
+                        shareHolder = libraryShareHolder,
+                        onOpenStream = { openStreamRequested = true },
+                        onOpenFiles = openFileHandler::submit,
+                    )
+                }
+            }
         }
     }
     LaunchedEffect(openStreamRequested, playerVisible) {
@@ -688,100 +736,15 @@ private fun PlayerWindow(
                         },
                     )
                 }
-                if (playerState.commandPaletteVisible) {
-                    DesktopCommandPalette(
-                        state = playerState,
-                        onIntent = viewModel::dispatch,
-                        onDismiss = { viewModel.dispatch(PlayerIntent.ToggleCommandPalette) },
-                        onOpenStream = {
-                            viewModel.dispatch(PlayerIntent.ToggleCommandPalette)
-                            streamDialogOpen = true
-                        },
-                        onOpenDisc = {
-                            viewModel.dispatch(PlayerIntent.ToggleCommandPalette)
-                            chooseDiscOrIsoFile()?.let { onOpenFiles(listOf(it)) }
-                        },
-                    )
-                }
-                if (playerState.jumpToTimeVisible) {
-                    dev.vimivo.desktop.player.ui.DesktopJumpToTimeDialog(
-                        currentPositionMillis = playerState.playback.positionMillis,
-                        durationMillis = playerState.playback.durationMillis,
-                        onJump = { target -> viewModel.dispatch(PlayerIntent.Seek(target)) },
-                        onDismiss = { viewModel.dispatch(PlayerIntent.ToggleJumpToTime) },
-                    )
-                }
-                if (playerState.wifiSharingVisible) {
-                    DesktopWifiTransferDialog(
-                        onDismiss = { viewModel.dispatch(PlayerIntent.ToggleWifiSharing) },
-                    )
-                }
-                if (playerState.transcodeVisible) {
-                    DesktopTranscodeDialog(
-                        currentMedia = playerState.playback.media,
-                        onDismiss = { viewModel.dispatch(PlayerIntent.ToggleTranscodeDialog) },
-                    )
-                }
-                if (playerState.radioPodcastVisible) {
-                    dev.vimivo.desktop.radio.DesktopRadioPodcastDialog(
-                        onPlayMedia = { media ->
-                            viewModel.dispatch(PlayerIntent.PlayLibraryItem(media))
-                        },
-                        onDismiss = { viewModel.dispatch(PlayerIntent.ToggleRadioPodcast) },
-                    )
-                }
-                if (playerState.webRemoteVisible) {
-                    dev.vimivo.desktop.remote.DesktopWebRemoteDialog(
-                        stateProvider = { playerState },
-                        onIntent = viewModel::dispatch,
-                        onDismiss = { viewModel.dispatch(PlayerIntent.ToggleWebRemote) },
-                    )
-                }
-                if (playerState.scriptsVisible) {
-                    dev.vimivo.desktop.scripts.DesktopScriptsDialog(
-                        onDismiss = { viewModel.dispatch(PlayerIntent.ToggleScripts) },
-                    )
-                }
-                if (playerState.captureDeviceVisible) {
-                    dev.vimivo.desktop.capture.DesktopCaptureDeviceDialog(
-                        onOpenCapture = { uri, _ ->
-                            viewModel.dispatch(PlayerIntent.OpenLink(uri))
-                        },
-                        onDismiss = { viewModel.dispatch(PlayerIntent.ToggleCaptureDevice) },
-                    )
-                }
-                if (playerState.networkShareVisible) {
-                    dev.vimivo.desktop.network.DesktopNetworkShareDialog(
-                        holder = shareHolder,
-                        onOpenUrl = { uri, _ ->
-                            viewModel.dispatch(PlayerIntent.OpenLink(uri))
-                        },
-                        onDismiss = { viewModel.dispatch(PlayerIntent.ToggleNetworkShare) },
-                    )
-                }
-                if (playerState.castingVisible) {
-                    dev.vimivo.desktop.casting.DesktopCastingDialog(
-                        session = castSession,
-                        currentMedia = playerState.playback.media,
-                        onPausePlayback = { if (playerState.playback.status == dev.vimivo.playback.PlaybackStatus.Playing) viewModel.dispatch(PlayerIntent.TogglePlayback) },
-                        onDismiss = { viewModel.dispatch(PlayerIntent.ToggleCasting) },
-                    )
-                }
-                if (playerState.toolbarCustomizeVisible) {
-                    dev.vimivo.desktop.player.ui.DesktopToolbarCustomizationDialog(
-                        currentConfig = playerState.toolbarConfig,
-                        onSave = { config ->
-                            viewModel.dispatch(PlayerIntent.SetToolbarConfig(config))
-                        },
-                        onDismiss = { viewModel.dispatch(PlayerIntent.ToggleToolbarCustomize) },
-                    )
-                }
-                if (playerState.sleepTimerVisible) {
-                    dev.vimivo.desktop.playback.DesktopSleepTimerDialog(
-                        sleepTimer = sleepTimer,
-                        onDismiss = { viewModel.dispatch(PlayerIntent.ToggleSleepTimer) },
-                    )
-                }
+                DesktopSharedToolDialogs(
+                    playerState = playerState,
+                    viewModel = viewModel,
+                    sleepTimer = sleepTimer,
+                    castSession = castSession,
+                    shareHolder = shareHolder,
+                    onOpenStream = { streamDialogOpen = true },
+                    onOpenFiles = onOpenFiles,
+                )
                 if (visible && playerState.fullscreen && playerState.presentation == PlayerPresentation.VIDEO) {
                     FullscreenController(playerState, appearance, window, videoCanvas, viewModel::dispatch, viewModel::adjustVolume, preview)
                     playerState.panel?.let { panel ->
@@ -790,6 +753,116 @@ private fun PlayerWindow(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun DesktopSharedToolDialogs(
+    playerState: dev.vimivo.desktop.player.PlayerState,
+    viewModel: PlayerViewModel,
+    sleepTimer: PlaybackSleepTimer,
+    castSession: dev.vimivo.cast.CastSession,
+    shareHolder: dev.vimivo.network.ShareSessionHolder,
+    onOpenStream: () -> Unit,
+    onOpenFiles: (List<File>) -> Unit,
+) {
+    if (playerState.commandPaletteVisible) {
+        DesktopCommandPalette(
+            state = playerState,
+            onIntent = viewModel::dispatch,
+            onDismiss = { viewModel.dispatch(PlayerIntent.ToggleCommandPalette) },
+            onOpenStream = {
+                viewModel.dispatch(PlayerIntent.ToggleCommandPalette)
+                onOpenStream()
+            },
+            onOpenDisc = {
+                viewModel.dispatch(PlayerIntent.ToggleCommandPalette)
+                chooseDiscOrIsoFile()?.let { onOpenFiles(listOf(it)) }
+            },
+        )
+    }
+    if (playerState.jumpToTimeVisible) {
+        dev.vimivo.desktop.player.ui.DesktopJumpToTimeDialog(
+            currentPositionMillis = playerState.playback.positionMillis,
+            durationMillis = playerState.playback.durationMillis,
+            onJump = { target -> viewModel.dispatch(PlayerIntent.Seek(target)) },
+            onDismiss = { viewModel.dispatch(PlayerIntent.ToggleJumpToTime) },
+        )
+    }
+    if (playerState.wifiSharingVisible) {
+        DesktopWifiTransferDialog(
+            onDismiss = { viewModel.dispatch(PlayerIntent.ToggleWifiSharing) },
+        )
+    }
+    if (playerState.transcodeVisible) {
+        DesktopTranscodeDialog(
+            currentMedia = playerState.playback.media,
+            onDismiss = { viewModel.dispatch(PlayerIntent.ToggleTranscodeDialog) },
+        )
+    }
+    if (playerState.radioPodcastVisible) {
+        dev.vimivo.desktop.radio.DesktopRadioPodcastDialog(
+            onPlayMedia = { media ->
+                viewModel.dispatch(PlayerIntent.PlayLibraryItem(media))
+            },
+            onDismiss = { viewModel.dispatch(PlayerIntent.ToggleRadioPodcast) },
+        )
+    }
+    if (playerState.webRemoteVisible) {
+        dev.vimivo.desktop.remote.DesktopWebRemoteDialog(
+            stateProvider = { playerState },
+            onIntent = viewModel::dispatch,
+            onDismiss = { viewModel.dispatch(PlayerIntent.ToggleWebRemote) },
+        )
+    }
+    if (playerState.scriptsVisible) {
+        dev.vimivo.desktop.scripts.DesktopScriptsDialog(
+            onDismiss = { viewModel.dispatch(PlayerIntent.ToggleScripts) },
+        )
+    }
+    if (playerState.captureDeviceVisible) {
+        dev.vimivo.desktop.capture.DesktopCaptureDeviceDialog(
+            onOpenCapture = { uri, _ ->
+                viewModel.dispatch(PlayerIntent.OpenLink(uri))
+            },
+            onDismiss = { viewModel.dispatch(PlayerIntent.ToggleCaptureDevice) },
+        )
+    }
+    if (playerState.networkShareVisible) {
+        dev.vimivo.desktop.network.DesktopNetworkShareDialog(
+            holder = shareHolder,
+            onOpenUrl = { uri, _ ->
+                viewModel.dispatch(PlayerIntent.OpenLink(uri))
+            },
+            onDismiss = { viewModel.dispatch(PlayerIntent.ToggleNetworkShare) },
+        )
+    }
+    if (playerState.castingVisible) {
+        dev.vimivo.desktop.casting.DesktopCastingDialog(
+            session = castSession,
+            currentMedia = playerState.playback.media,
+            onPausePlayback = {
+                if (playerState.playback.status == dev.vimivo.playback.PlaybackStatus.Playing) {
+                    viewModel.dispatch(PlayerIntent.TogglePlayback)
+                }
+            },
+            onDismiss = { viewModel.dispatch(PlayerIntent.ToggleCasting) },
+        )
+    }
+    if (playerState.toolbarCustomizeVisible) {
+        dev.vimivo.desktop.player.ui.DesktopToolbarCustomizationDialog(
+            currentConfig = playerState.toolbarConfig,
+            onSave = { config ->
+                viewModel.dispatch(PlayerIntent.SetToolbarConfig(config))
+            },
+            onDismiss = { viewModel.dispatch(PlayerIntent.ToggleToolbarCustomize) },
+        )
+    }
+    if (playerState.sleepTimerVisible) {
+        dev.vimivo.desktop.playback.DesktopSleepTimerDialog(
+            sleepTimer = sleepTimer,
+            onDismiss = { viewModel.dispatch(PlayerIntent.ToggleSleepTimer) },
+        )
     }
 }
 
@@ -843,15 +916,33 @@ private fun java.awt.Window.bringToFront() {
 
 /** Files dropped anywhere on a window open in the player. */
 private fun java.awt.Window.installFileDrop(onFiles: (List<File>) -> Unit) {
+    val uriListFlavor = runCatching {
+        java.awt.datatransfer.DataFlavor("text/uri-list;class=java.lang.String")
+    }.getOrNull()
     dropTarget = java.awt.dnd.DropTarget(this, object : java.awt.dnd.DropTargetAdapter() {
         override fun drop(dtde: java.awt.dnd.DropTargetDropEvent) {
             runCatching {
                 dtde.acceptDrop(java.awt.dnd.DnDConstants.ACTION_COPY)
                 val transferable = dtde.transferable
-                if (transferable.isDataFlavorSupported(java.awt.datatransfer.DataFlavor.javaFileListFlavor)) {
-                    val dropped = transferable.getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor) as? List<*>
-                    dropped?.filterIsInstance<File>()?.takeIf { it.isNotEmpty() }?.let(onFiles)
+                val files = when {
+                    transferable.isDataFlavorSupported(java.awt.datatransfer.DataFlavor.javaFileListFlavor) -> {
+                        (transferable.getTransferData(java.awt.datatransfer.DataFlavor.javaFileListFlavor) as? List<*>)
+                            ?.filterIsInstance<File>()
+                            .orEmpty()
+                    }
+                    uriListFlavor != null && transferable.isDataFlavorSupported(uriListFlavor) -> {
+                        (transferable.getTransferData(uriListFlavor) as? String)
+                            .orEmpty()
+                            .lineSequence()
+                            .map(String::trim)
+                            .filter { it.isNotEmpty() && !it.startsWith("#") }
+                            .mapNotNull { line -> runCatching { File(java.net.URI(line)) }.getOrNull() }
+                            .filter(File::exists)
+                            .toList()
+                    }
+                    else -> emptyList()
                 }
+                if (files.isNotEmpty()) onFiles(files)
             }.onFailure { DesktopDiagnosticExporter.defaultBuffer.recordError("FILE_DROP", it) }
         }
     })
@@ -930,7 +1021,10 @@ private fun DesktopPlayer(
         reduceMotion = libraryState.reduceAnimations,
         reduceTransparency = libraryState.reduceTransparency,
     ) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            dev.vimivo.desktop.ui.LocalDesktopStrings provides dev.vimivo.desktop.ui.DesktopStrings.forLanguage(playerState.language),
+        ) {
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val isVeryCompact = maxWidth < 640.dp
                 val isCompact = maxWidth < 840.dp
@@ -1264,6 +1358,7 @@ private fun DesktopPlayer(
                     },
                     onReplayGainModeSelected = { mode ->
                         activeReplayGain = mode
+                        engine.setReplayGainMode(mode)
                         engine.applyAudioEnhancements(
                             AudioEnhancementSettings(
                                 enabled = activePreset != EqualizerPreset.FLAT || mode != ReplayGainMode.OFF,
@@ -1277,7 +1372,7 @@ private fun DesktopPlayer(
                         val exporter = dev.vimivo.desktop.diagnostics.DesktopDiagnosticExporter()
                         val userHome = System.getProperty("user.home")
                         val desktop = File(userHome, "Desktop").takeIf { it.isDirectory } ?: File(userHome)
-                        val target = File(desktop, "vimivo_diagnostics_${System.currentTimeMillis()}.json")
+                        val target = File(desktop, "vimivo_diagnostics_${System.currentTimeMillis()}.md")
                         exporter.exportToPath(target.toPath()).onSuccess {
                             diagnosticsStatus = "Diagnostics exported to Desktop: ${target.name}"
                         }.onFailure {
@@ -1288,7 +1383,10 @@ private fun DesktopPlayer(
                         val updateService = dev.vimivo.desktop.update.DesktopUpdateService()
                         scope.launch {
                             updateStatus = "Checking for updates..."
-                            updateService.checkFromUrl().onSuccess { result ->
+                            val checkResult = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                updateService.checkFromUrl()
+                            }
+                            checkResult.onSuccess { result ->
                                 updateStatus = when (result) {
                                     is dev.vimivo.core.update.UpdateCheckResult.UpdateAvailable -> "Update available: v${result.newVersion}"
                                     is dev.vimivo.core.update.UpdateCheckResult.UpToDate -> "Vimivo is up to date (v${result.currentVersion})"
@@ -1403,6 +1501,53 @@ private fun DesktopPlayer(
                                             )
                                         }
                                     }
+                                    val mqState by viewModel.multiQueueState.collectAsState()
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        val musicCount = mqState.musicQueue?.playbackItems?.size ?: 0
+                                        val videoCount = mqState.videoQueue?.playbackItems?.size ?: 0
+                                        FilterChip(
+                                            selected = mqState.activeLane == dev.vimivo.playback.QueueLane.MUSIC,
+                                            onClick = { viewModel.switchQueueLane(dev.vimivo.playback.QueueLane.MUSIC) },
+                                            label = { Text(if (musicCount > 0) "Music ($musicCount)" else "Music") },
+                                        )
+                                        FilterChip(
+                                            selected = mqState.activeLane == dev.vimivo.playback.QueueLane.VIDEO,
+                                            onClick = { viewModel.switchQueueLane(dev.vimivo.playback.QueueLane.VIDEO) },
+                                            label = { Text(if (videoCount > 0) "Video ($videoCount)" else "Video") },
+                                        )
+                                        if (queueState.items.isNotEmpty()) {
+                                            TextButton(
+                                                onClick = {
+                                                    val label = queueState.sourceLabel ?: "Queue ${mqState.savedSnapshots.size + 1}"
+                                                    viewModel.saveQueueSnapshot(label)
+                                                },
+                                            ) { Text("Save") }
+                                        }
+                                    }
+                                    if (mqState.savedSnapshots.isNotEmpty()) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            mqState.savedSnapshots.forEach { snap ->
+                                                AssistChip(
+                                                    onClick = { viewModel.restoreQueueSnapshot(snap.id) },
+                                                    label = { Text("${snap.name} (${snap.itemCount})") },
+                                                    trailingIcon = {
+                                                        Icon(
+                                                            Icons.Outlined.Close,
+                                                            contentDescription = "Delete snapshot",
+                                                            modifier = Modifier.size(14.dp).clickable { viewModel.deleteQueueSnapshot(snap.id) },
+                                                        )
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
                                     if (queueState.items.isEmpty()) {
                                         Box(
                                             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -1481,6 +1626,7 @@ private fun DesktopPlayer(
                     )
                 }
             }
+        }
         }
     }
 
@@ -1635,12 +1781,36 @@ private fun DesktopLibraryPanel(
         }
 
         if (!state.loading && media.isEmpty()) Text(if (state.search.isBlank()) "No media found. Add and scan a folder." else "No matching media.")
-        if (gridView) {
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(260.dp),
-                modifier = Modifier.fillMaxWidth().height(360.dp),
+        var cinemaPosterWall by remember(destination) { mutableStateOf(false) }
+        if (destination == DesktopDestination.Videos && media.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FilterChip(
+                    selected = !cinemaPosterWall,
+                    onClick = { cinemaPosterWall = false },
+                    label = { Text(if (gridView) "Grid" else "List") },
+                )
+                FilterChip(
+                    selected = cinemaPosterWall,
+                    onClick = { cinemaPosterWall = true },
+                    label = { Text("Cinema Poster Wall") },
+                )
+            }
+        }
+        if (destination == DesktopDestination.Videos && cinemaPosterWall) {
+            dev.vimivo.desktop.ui.DesktopCinemaPosterWall(
+                videos = media,
+                onPlayQueue = { items, idx -> onPlay(items, idx) },
+            )
+        } else if (gridView) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(240.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 360.dp, max = 900.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 gridItems(media, key = { it.id.value }) { item ->
                     val isSelected = item.id in state.selectedMediaIds
@@ -1658,7 +1828,7 @@ private fun DesktopLibraryPanel(
                 }
             }
         } else {
-            LazyColumn(Modifier.fillMaxWidth().height(360.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(min = 360.dp, max = 900.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(media, key = { it.id.value }) { item ->
                     val isSelected = item.id in state.selectedMediaIds
                     DesktopMediaListRow(

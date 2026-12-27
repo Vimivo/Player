@@ -533,9 +533,20 @@ struct PlayerSheetView: View {
                     model.lockHintVisible = true
                     dismiss()
                 }
-                ToolButton(icon: "airplayvideo", title: "AirPlay", subtitle: "Cast") {
-                    dismiss()
+                VStack(spacing: 6) {
+                    AirPlayButton()
+                        .frame(width: 28, height: 28)
+                    Text("AirPlay")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(.primary)
+                    Text("Cast")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
                 }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(Color(.secondarySystemGroupedBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 ToolButton(icon: "music.note", title: "Extract Audio", subtitle: "To Music") {
                     if let current = engine.state.currentItem, let url = SecurityScopedMediaManager.shared.resolvedUrl(for: current) ?? URL(string: current.uri) {
                         Task {

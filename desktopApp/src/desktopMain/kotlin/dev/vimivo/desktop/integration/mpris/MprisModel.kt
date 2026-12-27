@@ -90,7 +90,10 @@ internal object MprisModel {
         )
         media.artist?.let { map["xesam:artist"] = MprisValue.StrList(listOf(it)) }
         media.album?.let { map["xesam:album"] = MprisValue.Str(it) }
-        media.artworkUri?.let { map["mpris:artUrl"] = MprisValue.Str(it) }
+        media.artworkUri?.let { art ->
+            val normalizedArt = if (art.contains("://")) art else java.io.File(art).toURI().toString()
+            map["mpris:artUrl"] = MprisValue.Str(normalizedArt)
+        }
         if (durationMillis != null && durationMillis > 0) {
             map["mpris:length"] = MprisValue.Int64(millisToMicroseconds(durationMillis))
         }
@@ -101,14 +104,27 @@ internal object MprisModel {
     fun toMetadataMap(media: MediaItem?, durationMillis: Long?): Map<String, Any> =
         metadata(media, durationMillis).mapValues { (_, value) -> value.raw }
 
-    fun rootProperties(): Map<String, MprisValue> = linkedMapOf(
-        "CanQuit" to MprisValue.Bool(false),
-        "CanRaise" to MprisValue.Bool(false),
+    fun rootProperties(canRaise: Boolean = false, canQuit: Boolean = false): Map<String, MprisValue> = linkedMapOf(
+        "CanQuit" to MprisValue.Bool(canQuit),
+        "CanRaise" to MprisValue.Bool(canRaise),
         "HasTrackList" to MprisValue.Bool(false),
         "Identity" to MprisValue.Str("Vimivo"),
         "DesktopEntry" to MprisValue.Str("dev.vimivo.desktop"),
-        "SupportedUriSchemes" to MprisValue.StrList(listOf("file")),
-        "SupportedMimeTypes" to MprisValue.StrList(emptyList()),
+        "SupportedUriSchemes" to MprisValue.StrList(listOf("file", "http", "https", "rtsp")),
+        "SupportedMimeTypes" to MprisValue.StrList(
+            listOf(
+                "audio/mpeg",
+                "audio/flac",
+                "audio/mp4",
+                "audio/ogg",
+                "audio/opus",
+                "audio/wav",
+                "video/mp4",
+                "video/x-matroska",
+                "video/webm",
+                "video/quicktime",
+            ),
+        ),
     )
 
     fun playerProperties(state: PlaybackState, queue: PlaybackQueueState, maxVolume: Float): Map<String, MprisValue> {

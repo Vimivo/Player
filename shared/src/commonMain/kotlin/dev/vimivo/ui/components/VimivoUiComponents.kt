@@ -16,12 +16,14 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,17 +40,21 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -65,52 +71,149 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeStyle
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.vimivo.ui.theme.LocalHighContrast
+import dev.vimivo.ui.theme.LocalIsAmoled
 import dev.vimivo.ui.theme.LocalReducedMotion
 import dev.vimivo.ui.theme.LocalReducedTransparency
+import dev.vimivo.ui.theme.LocalTouchTargetScale
 import dev.vimivo.ui.theme.VimivoColors
 import dev.vimivo.ui.theme.VimivoGlassVariant
+import dev.vimivo.ui.theme.VimivoLayout
 import dev.vimivo.ui.theme.VimivoRadius
 import dev.vimivo.ui.theme.VimivoSpacing
+import dev.vimivo.ui.theme.calculateRelativeLuminance
 import dev.vimivo.ui.theme.resolveGlassTokens
+import dev.vimivo.ui.theme.tabularNumerals
 
 /**
- * Lightweight Aurora Glass material. It deliberately avoids live backdrop blur so scrolling and
- * native video rendering keep a predictable GPU budget. Reduced-transparency and high-contrast
- * modes resolve to an opaque surface.
+ * Unified Aurora Liquid Glass material.
+ *
+ * Supports optional live frosted blur when a [hazeState] is supplied (e.g. over scrollable
+ * library content), zero-readback smoked optical glass for [VimivoGlassVariant.ON_VIDEO],
+ * directional top-lit specular rims, subtle convex sheen, optional [ambientTint] from artwork,
+ * pitch-black AMOLED hairline mode, and crisp opaque fallbacks for reduced-transparency and
+ * high-contrast accessibility modes.
  */
 @Composable
 fun VimivoGlassSurface(
     variant: VimivoGlassVariant,
     modifier: Modifier = Modifier,
+    hazeState: HazeState? = null,
+    ambientTint: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val reducedTransparency = LocalReducedTransparency.current
+    val highContrast = LocalHighContrast.current
+    val isAmoled = LocalIsAmoled.current
     val colors = MaterialTheme.colorScheme
-    val tokens = remember(variant, reducedTransparency) { resolveGlassTokens(variant, reducedTransparency) }
+    val isDarkSurface = remember(colors.surface) { calculateRelativeLuminance(colors.surface) < 0.2 }
+    val tokens = remember(variant, reducedTransparency, highContrast) {
+        resolveGlassTokens(variant, reducedTransparency || highContrast)
+    }
+    val shape = remember(tokens.radius) { RoundedCornerShape(tokens.radius) }
+    val isVideoHud = variant == VimivoGlassVariant.ON_VIDEO
+
     val baseColor = remember(variant, colors) {
         when (variant) {
             VimivoGlassVariant.FLOATING_PLAYER -> colors.surfaceContainerHigh
             VimivoGlassVariant.CONTROL -> colors.surfaceContainerHighest
+            VimivoGlassVariant.ON_VIDEO -> Color(0xFF1A202B)
             else -> colors.surfaceContainer
         }
     }
-    val shape = remember(tokens.radius) { RoundedCornerShape(tokens.radius) }
-    val border = remember(colors.outline, tokens.borderAlpha) {
-        BorderStroke(1.dp, colors.outline.copy(alpha = tokens.borderAlpha))
+
+    val contentColor = if (isVideoHud) Color(0xFFF5F5F7) else colors.onSurface
+
+    val backgroundMod = when {
+        tokens.opaque -> Modifier.background(if (isVideoHud) Color(0xFF141820) else colors.surfaceContainerHigh)
+        isVideoHud -> Modifier.background(
+            Brush.verticalGradient(
+                listOf(
+                    Color(0xE02C3442),
+                    Color(0xEB131720),
+                ),
+            ),
+        )
+        isAmoled -> Modifier.background(Color(0xFF07070A))
+        hazeState != null && tokens.blurRadius > 0.dp -> {
+            val hazeStyle = remember(colors, baseColor, tokens) {
+                HazeStyle(
+                    backgroundColor = colors.surface,
+                    tint = HazeTint(baseColor.copy(alpha = (tokens.containerAlpha - 0.16f).coerceIn(0.54f, 0.82f))),
+                    blurRadius = tokens.blurRadius,
+                    noiseFactor = tokens.noiseFactor,
+                    fallbackTint = HazeTint(baseColor.copy(alpha = tokens.containerAlpha)),
+                )
+            }
+            Modifier.hazeEffect(hazeState, hazeStyle)
+        }
+        else -> Modifier.background(baseColor.copy(alpha = tokens.containerAlpha))
     }
-    val surfaceColor = remember(tokens.opaque, tokens.containerAlpha, baseColor, colors.surfaceContainerHigh) {
-        if (tokens.opaque) colors.surfaceContainerHigh else baseColor.copy(alpha = tokens.containerAlpha)
+
+    val ambientMod = if (!tokens.opaque && !isAmoled && ambientTint != null) {
+        Modifier.background(ambientTint.copy(alpha = 0.08f))
+    } else {
+        Modifier
     }
-    Surface(
-        modifier = modifier,
-        shape = shape,
-        color = surfaceColor,
-        contentColor = colors.onSurface,
-        border = border,
-        tonalElevation = tokens.elevation,
-        shadowElevation = tokens.elevation,
-        content = content,
-    )
+
+    val sheenMod = if (!tokens.opaque && !isAmoled && tokens.sheenAlpha > 0f) {
+        val topSheen = if (isDarkSurface || isVideoHud) {
+            Color.White.copy(alpha = tokens.sheenAlpha)
+        } else {
+            Color.White.copy(alpha = (tokens.sheenAlpha * 4.5f).coerceAtMost(0.55f))
+        }
+        Modifier.background(Brush.verticalGradient(listOf(topSheen, Color.Transparent)))
+    } else {
+        Modifier
+    }
+
+    val borderMod = if (tokens.opaque) {
+        Modifier.border(
+            width = if (highContrast) 1.5.dp else 1.dp,
+            color = if (isVideoHud) Color.White.copy(alpha = 0.6f) else colors.outline.copy(alpha = tokens.borderAlpha),
+            shape = shape,
+        )
+    } else {
+        val topRim = if (isDarkSurface || isVideoHud) {
+            Color.White.copy(alpha = tokens.topSpecularAlpha)
+        } else {
+            Color.White.copy(alpha = 0.78f)
+        }
+        val bottomRim = if (isDarkSurface || isVideoHud) {
+            Color.White.copy(alpha = 0.08f)
+        } else {
+            colors.outline.copy(alpha = tokens.borderAlpha)
+        }
+        Modifier.border(
+            width = 1.dp,
+            brush = Brush.verticalGradient(listOf(topRim, bottomRim)),
+            shape = shape,
+        )
+    }
+
+    val shadowMod = if (tokens.opaque || isAmoled || tokens.elevation <= 0.dp) {
+        Modifier
+    } else {
+        Modifier.shadow(tokens.elevation, shape)
+    }
+
+    CompositionLocalProvider(LocalContentColor provides contentColor) {
+        Box(
+            modifier = modifier
+                .then(shadowMod)
+                .clip(shape)
+                .then(backgroundMod)
+                .then(ambientMod)
+                .then(sheenMod)
+                .then(borderMod),
+        ) {
+            content()
+        }
+    }
 }
 
 @Composable
@@ -429,6 +532,7 @@ fun VimivoButton(
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = RoundedCornerShape(VimivoRadius.pill)
+    val minHeight = VimivoLayout.minimumTouchTarget * LocalTouchTargetScale.current
 
     when (variant) {
         VimivoButtonVariant.PRIMARY -> {
@@ -442,7 +546,7 @@ fun VimivoButton(
                     disabledContainerColor = colors.surfaceContainerHighest,
                     disabledContentColor = colors.onSurfaceVariant.copy(alpha = 0.4f),
                 ),
-                modifier = modifier.height(40.dp).semantics {
+                modifier = modifier.defaultMinSize(minHeight = minHeight).semantics {
                     role = Role.Button
                     contentDescription = text
                 },
@@ -472,7 +576,7 @@ fun VimivoButton(
                     contentColor = colors.onSurface,
                     disabledContentColor = colors.onSurfaceVariant.copy(alpha = 0.4f),
                 ),
-                modifier = modifier.height(40.dp).semantics {
+                modifier = modifier.defaultMinSize(minHeight = minHeight).semantics {
                     role = Role.Button
                     contentDescription = text
                 },
@@ -502,7 +606,7 @@ fun VimivoButton(
                     disabledContainerColor = Color.Transparent,
                     disabledContentColor = colors.onSurfaceVariant.copy(alpha = 0.4f),
                 ),
-                modifier = modifier.height(40.dp).semantics {
+                modifier = modifier.defaultMinSize(minHeight = minHeight).semantics {
                     role = Role.Button
                     contentDescription = text
                 },
@@ -530,7 +634,7 @@ fun VimivoButton(
                     containerColor = colors.error,
                     contentColor = colors.onError,
                 ),
-                modifier = modifier.height(40.dp).semantics {
+                modifier = modifier.defaultMinSize(minHeight = minHeight).semantics {
                     role = Role.Button
                     contentDescription = text
                 },
@@ -607,31 +711,32 @@ fun VimivoBadge(
     variant: VimivoBadgeVariant = VimivoBadgeVariant.DEFAULT,
 ) {
     val colors = MaterialTheme.colorScheme
+    val isDark = remember(colors.surface) { calculateRelativeLuminance(colors.surface) < 0.2 }
     val (bgColor, textColor, borderColor) = when (variant) {
         VimivoBadgeVariant.DEFAULT -> Triple(
-            colors.surfaceContainerHigh.copy(alpha = 0.8f),
+            colors.surfaceContainerHigh.copy(alpha = 0.85f),
             colors.onSurfaceVariant,
             colors.outline.copy(alpha = 0.4f),
         )
         VimivoBadgeVariant.CYAN -> Triple(
-            VimivoColors.NeonCyan.copy(alpha = 0.12f),
-            VimivoColors.NeonCyan,
-            VimivoColors.NeonCyan.copy(alpha = 0.35f),
+            colors.primary.copy(alpha = if (isDark) 0.14f else 0.12f),
+            colors.primary,
+            colors.primary.copy(alpha = 0.35f),
         )
         VimivoBadgeVariant.VIOLET -> Triple(
-            VimivoColors.ElectricVioletLight.copy(alpha = 0.12f),
-            VimivoColors.ElectricVioletLight,
-            VimivoColors.ElectricVioletLight.copy(alpha = 0.35f),
+            colors.secondary.copy(alpha = if (isDark) 0.14f else 0.12f),
+            colors.secondary,
+            colors.secondary.copy(alpha = 0.35f),
         )
         VimivoBadgeVariant.SUCCESS -> Triple(
-            VimivoColors.Success.copy(alpha = 0.12f),
-            VimivoColors.Success,
-            VimivoColors.Success.copy(alpha = 0.35f),
+            VimivoColors.Success.copy(alpha = 0.14f),
+            if (isDark) VimivoColors.Success else Color(0xFF047857),
+            VimivoColors.Success.copy(alpha = 0.38f),
         )
         VimivoBadgeVariant.WARNING -> Triple(
-            VimivoColors.Warning.copy(alpha = 0.12f),
-            VimivoColors.Warning,
-            VimivoColors.Warning.copy(alpha = 0.35f),
+            VimivoColors.Warning.copy(alpha = 0.14f),
+            if (isDark) VimivoColors.Warning else Color(0xFFB45309),
+            VimivoColors.Warning.copy(alpha = 0.38f),
         )
     }
 
@@ -869,7 +974,7 @@ fun VimivoMediaRow(
             // Duration
             Text(
                 text = durationText,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelSmall.tabularNumerals(),
                 color = colors.onSurfaceVariant,
             )
 

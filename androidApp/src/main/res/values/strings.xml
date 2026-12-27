@@ -75,7 +75,7 @@
     <string name="remove">Remove</string>
     <string name="system_default">System default</string>
     <string name="value_system">System</string><string name="value_light">Light</string><string name="value_dark">Dark</string><string name="value_amoled">AMOLED black</string>
-    <string name="value_violet">Violet</string><string name="value_blue">Blue</string><string name="value_green">Green</string><string name="value_orange">Orange</string><string name="value_pink">Pink</string>
+    <string name="value_aurora">Aurora</string><string name="value_violet">Violet</string><string name="value_blue">Blue</string><string name="value_green">Green</string><string name="value_orange">Orange</string><string name="value_pink">Pink</string>
     <string name="value_off">Off</string><string name="value_on">On</string><string name="value_remember">Remember last state</string><string name="value_all">All</string><string name="value_one">One</string>
     <string name="value_never">Never</string><string name="value_always">Always</string><string name="value_automatic">Automatic</string><string name="value_hardware">Hardware</string><string name="value_software">Software</string>
     <string name="value_follow_system">Follow system</string><string name="value_sensor">Use sensor</string><string name="value_lock_current">Lock current orientation</string>
@@ -98,4 +98,12 @@
     <string name="close_notices">Close</string>
     <string name="no_matching_songs">No matching songs in your library</string>
     <string name="media_search_unavailable">Could not search the library</string>
+    <string name="per_device_auto_eq">Per-device Auto-EQ</string>
+    <string name="cinema_poster_wall">Poster Wall</string>
+    <string name="save_queue_snapshot">Save snapshot</string>
+    <string name="queue_lane_music">Music</string>
+    <string name="queue_lane_video">Video</string>
+    <string name="mono_downmix">Mono downmix</string>
+    <string name="deinterlace">Deinterlace</string>
+    <string name="app_language_title">App language</string>
 </resources>

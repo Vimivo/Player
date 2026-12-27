@@ -21,7 +21,19 @@ internal class LinuxCredentialStore(
 ) : SecureCredentialStore {
 
     internal interface LibSecret : Library {
-        @Structure.FieldOrder("name", "flags", "attributes", "reserved")
+        @Structure.FieldOrder(
+            "name",
+            "flags",
+            "attributes",
+            "reserved",
+            "reserved1",
+            "reserved2",
+            "reserved3",
+            "reserved4",
+            "reserved5",
+            "reserved6",
+            "reserved7",
+        )
         class SecretSchema : Structure {
             @JvmField var name: String? = null
 
@@ -29,7 +41,21 @@ internal class LinuxCredentialStore(
 
             @JvmField var attributes: Array<SecretSchemaAttribute> = Array(32) { SecretSchemaAttribute() }
 
-            @JvmField var reserved: Pointer? = null
+            @JvmField var reserved: Int = 0
+
+            @JvmField var reserved1: Pointer? = null
+
+            @JvmField var reserved2: Pointer? = null
+
+            @JvmField var reserved3: Pointer? = null
+
+            @JvmField var reserved4: Pointer? = null
+
+            @JvmField var reserved5: Pointer? = null
+
+            @JvmField var reserved6: Pointer? = null
+
+            @JvmField var reserved7: Pointer? = null
 
             constructor() : super()
         }

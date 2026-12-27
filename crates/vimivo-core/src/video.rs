@@ -3,6 +3,7 @@
 use crate::model::ChapterInfo;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use std::sync::OnceLock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CropRect {
@@ -188,7 +189,10 @@ impl IntroSkip {
     const END_MARGIN_MILLIS: i64 = 1_000;
 
     pub fn target(position_millis: i64, chapters: &[ChapterInfo], duration_millis: Option<i64>) -> i64 {
-        let intro_title_re = Regex::new(r"(?i)\b(intro|opening|op|recap|previously|prologue|cold open)\b").unwrap();
+        static INTRO_TITLE_RE: OnceLock<Regex> = OnceLock::new();
+        let intro_title_re = INTRO_TITLE_RE.get_or_init(|| {
+            Regex::new(r"(?i)\b(intro|opening|op|recap|previously|prologue|cold open)\b").unwrap()
+        });
 
         let mut sorted = chapters.to_vec();
         sorted.sort_by_key(|c| c.start_position_millis);

@@ -6,6 +6,7 @@
 
 package dev.vimivo.desktop.playback
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,6 +39,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.vimivo.audio.DeviceAudioProfileCatalog
+import dev.vimivo.desktop.platform.DesktopDirectories
+import dev.vimivo.desktop.platform.DesktopPreferences
 import dev.vimivo.playback.AudioEnhancementSettings
 import dev.vimivo.playback.AudioOutputDevice
 import dev.vimivo.playback.CustomEqualizerPreset
@@ -61,17 +65,28 @@ internal fun DesktopEqualizerPanel(
     var settings by remember(currentSettings) { mutableStateOf(currentSettings) }
     var newPresetName by remember { mutableStateOf("") }
     var availableDevices by remember { mutableStateOf<List<AudioOutputDevice>>(emptyList()) }
+    val preferences = remember { DesktopPreferences(DesktopDirectories.resolve().data.resolve("preferences.properties").toFile()) }
+    var profileCatalog by remember { mutableStateOf(preferences.loadDeviceAudioProfiles()) }
 
     LaunchedEffect(Unit) {
         availableDevices = engine.getAudioOutputDevices()
     }
 
     val frequencies = remember { DesktopAudioEffects.frequencies }
+    val activeDevice = availableDevices.firstOrNull { it.isSelected }
 
     fun updateAndApply(newSettings: AudioEnhancementSettings) {
         settings = newSettings
         onSettingsChanged(newSettings)
         engine.applyAudioEnhancements(newSettings)
+        if (profileCatalog.autoSwitchEnabled && activeDevice != null) {
+            profileCatalog = profileCatalog.remember(
+                deviceKey = DeviceAudioProfileCatalog.deviceKey(activeDevice.id),
+                displayName = activeDevice.name,
+                settings = newSettings,
+            )
+            preferences.saveDeviceAudioProfiles(profileCatalog)
+        }
     }
 
     VimivoGlassSurface(
@@ -237,7 +252,17 @@ internal fun DesktopEqualizerPanel(
                                 trailingIcon = {
                                     Text(
                                         "✕",
-                                        modifier = Modifier.padding(start = 4.dp),
+                                        modifier = Modifier
+                                            .clickable(enabled = settings.enabled) {
+                                                val remaining = settings.customPresets.filterNot { it.name == customPreset.name }
+                                                updateAndApply(
+                                                    settings.copy(
+                                                        customPresets = remaining,
+                                                        customPresetName = if (isSelected) null else settings.customPresetName,
+                                                    ),
+                                                )
+                                            }
+                                            .padding(start = 4.dp),
                                         style = MaterialTheme.typography.bodySmall,
                                     )
                                 },
@@ -496,7 +521,7 @@ internal fun DesktopEqualizerPanel(
                 }
             }
 
-            // Audio Output Device Selection
+            // Audio Output Device Selection + Per-Device Auto-EQ
             if (availableDevices.isNotEmpty()) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
@@ -506,10 +531,34 @@ internal fun DesktopEqualizerPanel(
                         modifier = Modifier.padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(
-                            text = "Audio Output Device",
-                            style = MaterialTheme.typography.titleSmall,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column {
+                                Text(
+                                    text = "Audio Output Device & Per-Device Auto-EQ",
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                                Text(
+                                    text = if (profileCatalog.autoSwitchEnabled) {
+                                        "Automatically switches saved EQ profile per output device (${profileCatalog.profiles.size} saved)"
+                                    } else {
+                                        "Per-device EQ switching paused"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(
+                                checked = profileCatalog.autoSwitchEnabled,
+                                onCheckedChange = { enabled ->
+                                    profileCatalog = profileCatalog.copy(autoSwitchEnabled = enabled)
+                                    preferences.saveDeviceAudioProfiles(profileCatalog)
+                                },
+                            )
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -517,14 +566,26 @@ internal fun DesktopEqualizerPanel(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             availableDevices.forEach { device ->
+                                val hasProfile = profileCatalog.profiles.containsKey(
+                                    DeviceAudioProfileCatalog.deviceKey(device.id),
+                                )
                                 FilterChip(
                                     selected = device.isSelected,
                                     onClick = {
                                         engine.selectAudioOutputDevice(device.id).onSuccess {
                                             availableDevices = engine.getAudioOutputDevices()
+                                            profileCatalog.resolve(DeviceAudioProfileCatalog.deviceKey(device.id))?.let { saved ->
+                                                val restored = saved.settings.copy(customPresets = settings.customPresets)
+                                                settings = restored
+                                                onSettingsChanged(restored)
+                                                engine.applyAudioEnhancements(restored)
+                                                engine.setReplayGainMode(restored.replayGainMode)
+                                            }
                                         }
                                     },
-                                    label = { Text(device.name) },
+                                    label = {
+                                        Text(if (hasProfile) "${device.name} · EQ" else device.name)
+                                    },
                                 )
                             }
                         }

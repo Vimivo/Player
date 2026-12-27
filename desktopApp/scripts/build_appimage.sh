@@ -6,6 +6,8 @@ set -euo pipefail
 
 APP_DIR="${1:-desktopApp/build/compose/binaries/main/app/Vimivo}"
 OUTPUT_DIR="${2:-desktopApp/build/compose/binaries/main/appimage}"
+APP_VERSION="${3:-${VIMIVO_VERSION:-1.0.0}}"
+APP_ARCH="${4:-$(uname -m)}"
 APPDIR_STAGING="${OUTPUT_DIR}/Vimivo.AppDir"
 
 if [ ! -d "$APP_DIR" ]; then
@@ -40,8 +42,9 @@ echo "AppDir assembled successfully."
 # If appimagetool is available, package the AppImage
 if command -v appimagetool >/dev/null 2>&1; then
     echo "Building AppImage using system appimagetool..."
-    appimagetool "$APPDIR_STAGING" "$OUTPUT_DIR/Vimivo-1.0.0-x86_64.AppImage"
-    echo "AppImage created at $OUTPUT_DIR/Vimivo-1.0.0-x86_64.AppImage"
+    OUT_FILE="$OUTPUT_DIR/Vimivo-${APP_VERSION}-${APP_ARCH}.AppImage"
+    appimagetool "$APPDIR_STAGING" "$OUT_FILE"
+    echo "AppImage created at $OUT_FILE"
 else
     echo "Notice: appimagetool not found in PATH. AppDir staging preserved at $APPDIR_STAGING."
 fi

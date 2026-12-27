@@ -52,6 +52,7 @@ import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FastForward
 import kotlin.math.roundToInt
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -138,7 +139,11 @@ internal fun PlayerWindowContent(
     adjustVolume: (Float) -> Unit,
 ) {
     if (state.miniPlayer) {
-        DesktopMiniPlayerView(state, onIntent)
+        Box(Modifier.fillMaxSize()) {
+            // Keep the native video canvas attached so leaving Mini Player never detaches libmpv's renderer.
+            videoSurface(Modifier.size(1.dp).align(Alignment.TopStart))
+            DesktopMiniPlayerView(state, onIntent)
+        }
         return
     }
 
@@ -174,7 +179,15 @@ internal fun PlayerWindowContent(
                     when {
                         state.loadingTitle != null -> PlayerLoadingCard(state.loadingTitle, Modifier.fillMaxSize())
                         (state.presentation == PlayerPresentation.AUDIO || state.audioOnlyMode) && media != null -> {
-                            AudioStage(media, !paused, appearance.highContrast, adjustVolume)
+                            AudioStage(
+                                media = media,
+                                isPlaying = !paused,
+                                highContrast = appearance.highContrast,
+                                lyrics = state.lyrics,
+                                positionMillis = state.playback.positionMillis,
+                                onSeek = { pos -> onIntent(PlayerIntent.Seek(pos)) },
+                                adjustVolume = adjustVolume,
+                            )
                         }
                     }
                     videoSurface(
@@ -217,8 +230,19 @@ internal fun PlayerWindowContent(
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun AudioStage(media: MediaItem, isPlaying: Boolean, highContrast: Boolean, adjustVolume: (Float) -> Unit) {
-    var showVisualizer by remember { mutableStateOf(false) }
+private fun AudioStage(
+    media: MediaItem,
+    isPlaying: Boolean,
+    highContrast: Boolean,
+    lyrics: dev.vimivo.core.lyrics.LyricsDocument?,
+    positionMillis: Long,
+    onSeek: (Long) -> Unit,
+    adjustVolume: (Float) -> Unit,
+) {
+    var mode by remember { mutableStateOf(0) } // 0 = Artwork, 1 = Visualizer, 2 = Lyrics
+    val activeLyricIndex = remember(lyrics, positionMillis) {
+        lyrics?.findActiveLineIndex(positionMillis) ?: -1
+    }
     BoxWithConstraints(
         Modifier.fillMaxSize()
             .onPointerEvent(PointerEventType.Scroll) { event ->
@@ -232,15 +256,48 @@ private fun AudioStage(media: MediaItem, isPlaying: Boolean, highContrast: Boole
             .padding(horizontal = 28.dp, vertical = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val artworkSize = minOf(maxWidth, maxHeight - 128.dp).coerceIn(80.dp, 256.dp)
+        val artworkSize = minOf(maxWidth, maxHeight - 136.dp).coerceIn(80.dp, 256.dp)
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            if (showVisualizer) {
-                DesktopAudioVisualizer(
+            when (mode) {
+                1 -> DesktopAudioVisualizer(
                     isPlaying = isPlaying,
                     modifier = Modifier.fillMaxWidth().height(artworkSize),
                 )
-            } else {
-                DesktopArtwork(
+                2 -> {
+                    if (lyrics == null || lyrics.lines.isEmpty()) {
+                        Box(Modifier.fillMaxWidth().height(artworkSize), contentAlignment = Alignment.Center) {
+                            Text("No local .lrc lyrics found for this track", color = PlayerPalette.content)
+                        }
+                    } else {
+                        val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+                        LaunchedEffect(activeLyricIndex) {
+                            if (activeLyricIndex >= 0) {
+                                listState.animateScrollToItem((activeLyricIndex - 1).coerceAtLeast(0))
+                            }
+                        }
+                        androidx.compose.foundation.lazy.LazyColumn(
+                            state = listState,
+                            modifier = Modifier.fillMaxWidth().height(artworkSize),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(lyrics.lines.size) { index ->
+                                val line = lyrics.lines[index]
+                                val active = index == activeLyricIndex
+                                Text(
+                                    text = line.text.ifBlank { "♪" },
+                                    color = if (active) Color.White else PlayerPalette.contentMuted,
+                                    style = if (active) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier.clickable(enabled = line.timeMillis != null) {
+                                        line.timeMillis?.let(onSeek)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                else -> DesktopArtwork(
                     uri = media.artworkUri,
                     title = media.title,
                     size = artworkSize,
@@ -272,15 +329,23 @@ private fun AudioStage(media: MediaItem, isPlaying: Boolean, highContrast: Boole
                 )
             }
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = { showVisualizer = !showVisualizer }) {
-                Icon(
-                    if (showVisualizer) Icons.Outlined.GraphicEq else Icons.AutoMirrored.Outlined.ShowChart,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(if (showVisualizer) "Show Artwork" else "Visualizer", color = Color.White)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { mode = if (mode == 1) 0 else 1 }) {
+                    Icon(
+                        if (mode == 1) Icons.Outlined.GraphicEq else Icons.AutoMirrored.Outlined.ShowChart,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (mode == 1) "Artwork" else "Visualizer", color = Color.White)
+                }
+                OutlinedButton(onClick = { mode = if (mode == 2) 0 else 2 }) {
+                    Text(
+                        if (mode == 2) "Hide Lyrics" else "Lyrics",
+                        color = if (mode == 2) MaterialTheme.colorScheme.primary else Color.White,
+                    )
+                }
             }
         }
     }
