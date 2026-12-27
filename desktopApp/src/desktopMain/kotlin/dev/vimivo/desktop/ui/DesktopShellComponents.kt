@@ -1329,22 +1329,47 @@ internal fun DesktopPlaybackBarView(
                         }
                     }
 
-                    // Seekbar with timestamps
+                    // Seekbar with timestamps (holds local scrub & pending target so engine polls never snap it back)
+                    val durationMs = (state.durationMillis ?: 1L).coerceAtLeast(1L)
+                    var scrubPos by remember(media.id) { mutableStateOf<Float?>(null) }
+                    var pendingSeekMs by remember(media.id) { mutableStateOf<Long?>(null) }
+                    androidx.compose.runtime.LaunchedEffect(state.positionMillis, state.isSeeking, pendingSeekMs) {
+                        val pending = pendingSeekMs ?: return@LaunchedEffect
+                        if (!state.isSeeking && kotlin.math.abs(state.positionMillis - pending) <= 1_000L) {
+                            pendingSeekMs = null
+                        }
+                    }
+                    androidx.compose.runtime.LaunchedEffect(pendingSeekMs) {
+                        if (pendingSeekMs != null) {
+                            kotlinx.coroutines.delay(1_200L)
+                            pendingSeekMs = null
+                        }
+                    }
+                    val shownPositionMs = (scrubPos?.toLong() ?: pendingSeekMs ?: state.positionMillis)
+                        .coerceIn(0L, durationMs)
                     Row(
                         modifier = Modifier.fillMaxWidth().height(24.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = formatDuration(state.positionMillis),
+                            text = formatDuration(shownPositionMs),
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp, fontFeatureSettings = "tnum"),
                             color = colors.onSurfaceVariant,
                         )
 
                         Slider(
-                            value = state.positionMillis.toFloat().coerceAtMost((state.durationMillis ?: 1).toFloat()),
-                            onValueChange = { onSeek(it.toLong()) },
-                            valueRange = 0f..(state.durationMillis ?: 1).coerceAtLeast(1).toFloat(),
+                            value = shownPositionMs.toFloat(),
+                            onValueChange = { scrubPos = it },
+                            onValueChangeFinished = {
+                                val target = scrubPos?.toLong()
+                                scrubPos = null
+                                if (target != null) {
+                                    pendingSeekMs = target
+                                    onSeek(target)
+                                }
+                            },
+                            valueRange = 0f..durationMs.toFloat(),
                             enabled = state.isSeekable && state.durationMillis != null,
                             modifier = Modifier.weight(1f).height(20.dp),
                         )

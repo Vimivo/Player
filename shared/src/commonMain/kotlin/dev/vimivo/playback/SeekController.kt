@@ -1,5 +1,6 @@
 package dev.vimivo.playback
 
+import dev.vimivo.core.concurrency.PlatformLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -47,6 +48,7 @@ class SeekController(
     private val confirmToleranceMillis: Long = CONFIRM_TOLERANCE_MILLIS,
     private val confirmTimeoutMillis: Long = CONFIRM_TIMEOUT_MILLIS,
 ) {
+    private val lock = PlatformLock()
     private val mutableState = MutableStateFlow(SeekState())
     val state: StateFlow<SeekState> = mutableState.asStateFlow()
 
@@ -55,6 +57,7 @@ class SeekController(
 
     private var durationMillis: Long? = null
     private var pendingSinceMillis = 0L
+    private var sawSeekingAfterPending = false
     private var lastDragSeekMillis = Long.MIN_VALUE
     private var lastDragSeekTarget: Long? = null
 
@@ -71,94 +74,125 @@ class SeekController(
         isSeekable: Boolean,
         isSeeking: Boolean,
         nowMillis: Long,
-    ): Boolean {
+    ): Boolean = lock.withLock {
         this.durationMillis = durationMillis?.takeIf { it > 0 }
         val enabled = isSeekable && this.durationMillis != null
-        val old = current
+        val old = mutableState.value
         if (!enabled) {
             lastDragSeekTarget = null
+            sawSeekingAfterPending = false
             if (old.canSeek || old.overrideMillis != null) {
                 mutableState.value = old.copy(canSeek = false, scrubMillis = null, pendingMillis = null)
             }
-            return old.pendingMillis != null
+            return@withLock old.pendingMillis != null
         }
         val pending = old.pendingMillis
         if (pending == null) {
             if (!old.canSeek) mutableState.value = old.copy(canSeek = true)
-            return false
+            return@withLock false
         }
-        val landed = !isSeeking && abs(positionMillis - pending) <= confirmToleranceMillis
-        // An engine that clamps the target (past the end, a damaged index) never reports it; stop holding then.
-        val gaveUp = !isSeeking && nowMillis - pendingSinceMillis >= confirmTimeoutMillis
-        if (!landed && !gaveUp) return false
+        if (isSeeking) {
+            sawSeekingAfterPending = true
+            return@withLock false
+        }
+        val landed = abs(positionMillis - pending) <= confirmToleranceMillis
+        // Once an engine explicitly transitioned seeking true -> false, it settled on its real frame (even if clamped).
+        val settledAfterSeeking = sawSeekingAfterPending && nowMillis - pendingSinceMillis >= SETTLED_MIN_MILLIS
+        // An engine that never reports isSeeking=true and clamps the target stops holding after confirmTimeoutMillis.
+        val gaveUp = nowMillis - pendingSinceMillis >= confirmTimeoutMillis
+        if (!landed && !settledAfterSeeking && !gaveUp) return@withLock false
+        sawSeekingAfterPending = false
         mutableState.value = old.copy(pendingMillis = null)
-        return true
+        true
     }
 
     /** Forget any hold, e.g. when a new file opens. */
-    fun reset() {
+    fun reset() = lock.withLock {
         durationMillis = null
         lastDragSeekTarget = null
+        sawSeekingAfterPending = false
         mutableState.value = SeekState(seeksIssued = mutableState.value.seeksIssued)
     }
 
     /** A click, tap, accessibility "set progress" or absolute key: one exact seek. */
     fun seekTo(targetMillis: Long, nowMillis: Long) {
-        val target = clamp(targetMillis) ?: return
-        issueExact(target, nowMillis)
+        val target = lock.withLock { prepareExactLocked(targetMillis, nowMillis) } ?: return
+        sink.seek(target, exact = true)
     }
 
     /** Arrow keys, J/L, double-tap, wheel: relative to what the timeline shows ([shownMillis] when nothing pending). */
     fun seekBy(deltaMillis: Long, shownMillis: Long, nowMillis: Long) {
-        val from = mutableState.value.overrideMillis ?: shownMillis
-        seekTo(from + deltaMillis, nowMillis)
+        val target = lock.withLock {
+            val from = mutableState.value.overrideMillis ?: shownMillis
+            prepareExactLocked(from + deltaMillis, nowMillis)
+        } ?: return
+        sink.seek(target, exact = true)
     }
 
     fun dragStart(targetMillis: Long, nowMillis: Long) {
-        val target = clamp(targetMillis) ?: return
-        lastDragSeekMillis = Long.MIN_VALUE
-        lastDragSeekTarget = null
-        mutableState.value = mutableState.value.copy(scrubMillis = target)
-        dragSeek(target, nowMillis)
+        val toSeek = lock.withLock {
+            val target = clampLocked(targetMillis) ?: return@withLock null
+            lastDragSeekMillis = Long.MIN_VALUE
+            lastDragSeekTarget = null
+            mutableState.value = mutableState.value.copy(scrubMillis = target)
+            prepareDragSeekLocked(target, nowMillis)
+        }
+        if (toSeek != null) sink.seek(toSeek, exact = false)
     }
 
     fun dragTo(targetMillis: Long, nowMillis: Long) {
-        if (mutableState.value.scrubMillis == null) return
-        val target = clamp(targetMillis) ?: return
-        mutableState.value = mutableState.value.copy(scrubMillis = target)
-        if (nowMillis - lastDragSeekMillis >= dragThrottleMillis) dragSeek(target, nowMillis)
+        val toSeek = lock.withLock {
+            if (mutableState.value.scrubMillis == null) return@withLock null
+            val target = clampLocked(targetMillis) ?: return@withLock null
+            mutableState.value = mutableState.value.copy(scrubMillis = target)
+            if (nowMillis - lastDragSeekMillis >= dragThrottleMillis) {
+                prepareDragSeekLocked(target, nowMillis)
+            } else {
+                null
+            }
+        }
+        if (toSeek != null) sink.seek(toSeek, exact = false)
     }
 
     /** Release: one exact seek to where the drag ended. */
     fun dragEnd(nowMillis: Long) {
-        val target = mutableState.value.scrubMillis ?: return
-        issueExact(target, nowMillis)
+        val target = lock.withLock {
+            val scrub = mutableState.value.scrubMillis ?: return@withLock null
+            prepareExactLocked(scrub, nowMillis)
+        } ?: return
+        sink.seek(target, exact = true)
     }
 
     /** The drag was cancelled (pointer lost): the preview seeks already moved the engine, so hold their target. */
     fun dragCancel(nowMillis: Long) {
-        val previewed = lastDragSeekTarget
-        mutableState.value = mutableState.value.copy(scrubMillis = null)
-        if (previewed != null) issueExact(previewed, nowMillis)
-    }
-
-    private fun dragSeek(target: Long, nowMillis: Long) {
-        if (target == lastDragSeekTarget) return
-        lastDragSeekMillis = nowMillis
-        lastDragSeekTarget = target
-        sink.seek(target, exact = false)
-        mutableState.value = mutableState.value.let { it.copy(seeksIssued = it.seeksIssued + 1) }
-    }
-
-    private fun issueExact(target: Long, nowMillis: Long) {
-        pendingSinceMillis = nowMillis
-        lastDragSeekTarget = null
-        mutableState.value = current.copy(scrubMillis = null, pendingMillis = target, seeksIssued = current.seeksIssued + 1)
+        val target = lock.withLock {
+            val previewed = lastDragSeekTarget
+            mutableState.value = mutableState.value.copy(scrubMillis = null)
+            previewed?.let { prepareExactLocked(it, nowMillis) }
+        } ?: return
         sink.seek(target, exact = true)
     }
 
-    private fun clamp(target: Long): Long? {
-        if (!canSeek) return null
+    private fun prepareDragSeekLocked(target: Long, nowMillis: Long): Long? {
+        if (target == lastDragSeekTarget) return null
+        lastDragSeekMillis = nowMillis
+        lastDragSeekTarget = target
+        mutableState.value = mutableState.value.let { it.copy(seeksIssued = it.seeksIssued + 1) }
+        return target
+    }
+
+    private fun prepareExactLocked(targetMillis: Long, nowMillis: Long): Long? {
+        val target = clampLocked(targetMillis) ?: return null
+        pendingSinceMillis = nowMillis
+        sawSeekingAfterPending = false
+        lastDragSeekTarget = null
+        val cur = mutableState.value
+        mutableState.value = cur.copy(scrubMillis = null, pendingMillis = target, seeksIssued = cur.seeksIssued + 1)
+        return target
+    }
+
+    private fun clampLocked(target: Long): Long? {
+        if (!mutableState.value.canSeek) return null
         return target.coerceIn(0L, durationMillis ?: return null)
     }
 
@@ -166,6 +200,7 @@ class SeekController(
         const val DRAG_THROTTLE_MILLIS: Long = 120L
         const val CONFIRM_TOLERANCE_MILLIS: Long = 750L
         const val CONFIRM_TIMEOUT_MILLIS: Long = 3_000L
+        private const val SETTLED_MIN_MILLIS: Long = 250L
     }
 }
 

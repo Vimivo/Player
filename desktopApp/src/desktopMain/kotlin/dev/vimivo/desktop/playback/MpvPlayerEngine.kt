@@ -85,6 +85,7 @@ class MpvPlayerEngine : PlayerEngine {
     private var videoSurface: Canvas? = null
     private var hwdecMode: HardwareAccelerationMode = HardwareAccelerationMode.AUTO
     @Volatile private var pendingVideoQuality: VideoQualitySettings? = null
+    private val seekGeneration = java.util.concurrent.atomic.AtomicLong(0L)
     private val audioChain = MpvAudioChain { filter -> setProperty("af", filter) }
 
     private val preparedNext = MpvPreparedNext(
@@ -258,12 +259,13 @@ class MpvPlayerEngine : PlayerEngine {
 
     override fun seekTo(positionMillis: Long, exact: Boolean): Result<Unit> = action {
         require(positionMillis >= 0)
+        seekGeneration.incrementAndGet()
         val seekable = flagProperty("seekable") ?: false
         if (seekable) {
             val mode = if (exact) "absolute+exact" else "absolute+keyframes"
-            command("seek", (positionMillis / 1_000.0).toString(), mode)
-            // Until the next poll reads mpv's own `seeking` flag, the seek is in flight.
+            // Mark seeking before sending command so an in-flight poll sample cannot claim the seek already settled.
             mutableState.update { it.copy(isSeeking = true) }
+            command("seek", (positionMillis / 1_000.0).toString(), mode)
         } else {
             setProperty("start", (positionMillis / 1_000.0).toString())
         }
@@ -764,6 +766,7 @@ class MpvPlayerEngine : PlayerEngine {
 
                 while (isActive && !closed && sessionGeneration == expectedSession) {
                     iteration++
+                    val seekGenBeforePoll = seekGeneration.get()
                     handleLogMessages()
                     renderer?.afterVideoOutputChange()
                     val duration = doubleProperty("duration")?.times(1_000)?.toLong()
@@ -825,17 +828,18 @@ class MpvPlayerEngine : PlayerEngine {
                     val seeking = flagProperty("seeking") ?: false
 
                     if (sessionGeneration != expectedSession) break
+                    val seekIssuedMidPoll = seekGeneration.get() != seekGenBeforePoll
 
                     mutableState.update { current ->
                         if (sessionGeneration != expectedSession) return@update current
                         current.copy(
                             status = status,
-                            positionMillis = position,
+                            positionMillis = if (seekIssuedMidPoll) current.positionMillis else position,
                             bufferedPositionMillis = bufferedPosition,
                             durationMillis = duration,
                             speed = speed ?: current.speed,
                             isSeekable = seekable,
-                            isSeeking = seeking,
+                            isSeeking = seeking || seekIssuedMidPoll,
                             audioTracks = cachedAudio,
                             videoTracks = cachedVideo,
                             subtitleTracks = cachedSubtitle,
@@ -845,10 +849,10 @@ class MpvPlayerEngine : PlayerEngine {
                         )
                     }
                     val pollDelay = when {
-                        seeking -> 50L
+                        seeking || seekIssuedMidPoll -> 40L
                         status == PlaybackStatus.Completed || status is PlaybackStatus.Error -> 1000L
-                        status == PlaybackStatus.Paused || status == PlaybackStatus.Ready -> 500L
-                        else -> 250L
+                        status == PlaybackStatus.Paused || status == PlaybackStatus.Ready -> 200L
+                        else -> 120L
                     }
                     withTimeoutOrNull(pollDelay) { pollWakeup.receive() }
                 }

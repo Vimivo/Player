@@ -138,6 +138,15 @@ class SeekControllerTest {
         assertEquals(10_800.0, clock.positionAt(0))
     }
 
+    @Test
+    fun seekSettlesQuicklyWhenEngineCompletesSeekingAtKeyframeOffset() {
+        controller.seekTo(80_000, nowMillis = 0)
+        // Engine transitions seeking = true, then finishes at a nearby GOP frame 1.2s away.
+        assertFalse(controller.onEngineReport(10_000, DURATION, true, isSeeking = true, nowMillis = 80))
+        assertTrue(controller.onEngineReport(78_800, DURATION, true, isSeeking = false, nowMillis = 300))
+        assertNull(controller.current.overrideMillis)
+    }
+
     private companion object {
         const val DURATION = 100_000L
     }

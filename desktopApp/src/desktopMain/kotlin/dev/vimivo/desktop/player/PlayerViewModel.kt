@@ -75,11 +75,21 @@ internal class PlayerViewModel(
         ),
     )
 
+    /** Coalesced async seek queue so mouse drags never block the Compose/AWT UI thread. */
+    private val seekRequests = kotlinx.coroutines.channels.Channel<Pair<Long, Boolean>>(
+        kotlinx.coroutines.channels.Channel.CONFLATED,
+    )
+
     init {
         // The renderer starts at its defaults; bring it to the choices saved last time.
         engine.applyVideoQuality(local.value.videoQuality)
         dev.vimivo.desktop.playback.DesktopPlayerShortcuts.preset = local.value.hotkeyPreset
         dev.vimivo.desktop.playback.DesktopPlayerShortcuts.setCustomOverrides(preferences.loadCustomHotkeys())
+        scope.launch(Dispatchers.IO) {
+            for ((positionMillis, exact) in seekRequests) {
+                engine.seekTo(positionMillis, exact)
+            }
+        }
     }
     private var mediaControls: MprisService? = null
     private val multiQueue = dev.vimivo.playback.MultiQueueManager()
@@ -122,7 +132,7 @@ internal class PlayerViewModel(
 
     /** The one seek path: the timeline, keyboard shortcuts, the wheel and chapter jumps all go through it. */
     internal val seek: SeekController = SeekController(
-        sink = { positionMillis, exact -> engine.seekTo(positionMillis, exact) }
+        sink = { positionMillis, exact -> seekRequests.trySend(positionMillis to exact) }
     )
 
     internal val commands = DesktopPlayerCommandExecutor(

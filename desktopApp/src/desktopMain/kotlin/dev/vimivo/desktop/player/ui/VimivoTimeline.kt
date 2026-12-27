@@ -44,9 +44,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerInputScope
-import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.isPrimaryPressed
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -104,7 +106,7 @@ internal val LocalSeekController = staticCompositionLocalOf<SeekController> {
  * track, which is inset by the thumb radius inside the 24 dp hit area, and mirrored in right-to-left layouts.
  */
 // Click, scrub, wheel, hover, semantics and drawing form one control; detekt counts every branch.
-@Suppress("CyclomaticComplexMethod")
+@Suppress("CyclomaticComplexMethod", "LongMethod")
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal fun VimivoTimeline(
@@ -139,14 +141,16 @@ internal fun VimivoTimeline(
 
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val latestHovered by rememberUpdatedState(hovered)
     var hoverX by remember { mutableStateOf<Float?>(null) }
     var hoverAnchor by remember { mutableStateOf<TooltipAnchor?>(null) }
+    var pressedMillis by remember { mutableStateOf<Long?>(null) }
     var widthPx by remember { mutableStateOf(1f) }
     var abDrag by remember { mutableStateOf<AbDrag?>(null) }
     val abChange by rememberUpdatedState(onAbChange)
     val repeatRange by rememberUpdatedState(playback.abRepeat)
     val region = abDrag?.range ?: playback.abRepeat
-    val scrubbing = seekState.scrubMillis != null
+    val scrubbing = seekState.scrubMillis != null || pressedMillis != null
     val reduceMotion = LocalReducedMotion.current
     val track = animateDpAsState(
         if (hovered || scrubbing) 5.dp else 3.dp,
@@ -155,6 +159,10 @@ internal fun VimivoTimeline(
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val inset = with(LocalDensity.current) { THUMB_RADIUS.toPx() }
     val trackWidth = (widthPx - 2 * inset).coerceAtLeast(1f)
+    val latestDuration by rememberUpdatedState(duration)
+    val latestInset by rememberUpdatedState(inset)
+    val latestTrackWidth by rememberUpdatedState(trackWidth)
+    val latestRtl by rememberUpdatedState(rtl)
     val passiveMinimum = when {
         hovered || scrubbing -> MIN_TIMELINE_REDRAW_MILLIS
         playback.media?.kind == MediaKind.AUDIO -> PASSIVE_AUDIO_REDRAW_MILLIS
@@ -173,8 +181,11 @@ internal fun VimivoTimeline(
             frameNanos = System.nanoTime()
         }
     }
-    fun millisAt(x: Float): Long? = duration?.let { TimelineGeometry.millisAt(x, inset, trackWidth, it, rtl) }
+    fun millisAt(x: Float): Long? = latestDuration?.let {
+        TimelineGeometry.millisAt(x, latestInset, latestTrackWidth, it, latestRtl)
+    }
     val enabled = duration != null && playback.isSeekable && seekState.canSeek
+    val latestEnabled by rememberUpdatedState(enabled)
 
     Box(modifier.height(HIT_HEIGHT)) {
         Canvas(
@@ -182,55 +193,95 @@ internal fun VimivoTimeline(
                 .matchParentSize()
                 .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
                 .hoverable(interaction)
+                .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
                 .onPointerEvent(PointerEventType.Move) { event ->
                     val position = event.changes.firstOrNull()?.position
                     hoverX = position?.x
                     hoverAnchor = position?.let { TooltipAnchor.fromPointer(it.y) }
                 }
                 .onPointerEvent(PointerEventType.Exit) {
-                    hoverX = null
-                    hoverAnchor = null
+                    if (!scrubbing) {
+                        hoverX = null
+                        hoverAnchor = null
+                    }
                 }
                 .onPointerEvent(PointerEventType.Scroll) { event ->
                     val change = event.changes.firstOrNull() ?: return@onPointerEvent
                     val delta = wheelAdjustment(event.verticalWheelRotation(), WHEEL_STEP_MILLIS).toLong()
-                    if (delta != 0L && enabled && !change.isConsumed) {
+                    if (delta != 0L && latestEnabled && !change.isConsumed) {
                         val shown = clock.positionAt(System.nanoTime()).toLong()
                         seek.seekBy(delta, shown, monotonicMillis())
                         change.consume()
                     }
                 }
-                .pointerInput(playback.sessionId, duration, enabled, inset, trackWidth, rtl, seek) {
-                    if (!enabled) return@pointerInput
+                // Key ONLY on sessionId and seek so width/duration fluctuations never cancel an active drag!
+                .pointerInput(playback.sessionId, seek) {
                     handleTimelinePointer(
-                        onTap = { x -> millisAt(x)?.let { seek.seekTo(it, monotonicMillis()) } },
-                        onDragStart = { x ->
+                        isEnabled = { latestEnabled && latestDuration != null },
+                        onPress = { x, y ->
+                            val dur = latestDuration ?: return@handleTimelinePointer
                             val current = repeatRange
                             val end = AbRegionGeometry.endAt(
-                                x - inset, current, trackWidth, duration, AB_HIT_RADIUS.toPx(), rtl,
+                                x - latestInset, current, latestTrackWidth, dur, AB_HIT_RADIUS.toPx(), latestRtl,
                             )
-                            if (end != null) abDrag = AbDrag(end, current)
-                            else millisAt(x)?.let { seek.dragStart(it, monotonicMillis()) }
-                        },
-                        onDrag = { x ->
-                            val at = millisAt(x)
-                            if (at != null) {
-                                val dragging = abDrag
-                                if (dragging != null) {
-                                    abDrag = dragging.copy(
-                                        range = PlaybackControlPolicy.moveABPoint(dragging.range, dragging.end, at, duration),
-                                    )
-                                } else {
-                                    seek.dragTo(at, monotonicMillis())
-                                }
+                            if (end != null) {
+                                abDrag = AbDrag(end, current)
+                            } else {
+                                pressedMillis = millisAt(x)
+                                hoverX = x
+                                hoverAnchor = TooltipAnchor.fromPointer(y)
                             }
                         },
-                        onRelease = {
-                            abDrag?.let { abChange(it.range) }
-                            abDrag = null
-                            seek.dragEnd(monotonicMillis())
+                        onTap = { x ->
+                            pressedMillis = null
+                            if (abDrag != null) {
+                                abDrag?.let { abChange(it.range) }
+                                abDrag = null
+                            } else {
+                                millisAt(x)?.let { seek.seekTo(it, monotonicMillis()) }
+                            }
+                        },
+                        onDragStart = { x ->
+                            pressedMillis = null
+                            if (abDrag == null) {
+                                millisAt(x)?.let { seek.dragStart(it, monotonicMillis()) }
+                            }
+                        },
+                        onDrag = { x, y ->
+                            val dur = latestDuration ?: return@handleTimelinePointer
+                            val at = millisAt(x) ?: return@handleTimelinePointer
+                            hoverX = x
+                            hoverAnchor = TooltipAnchor.fromPointer(y)
+                            val dragging = abDrag
+                            if (dragging != null) {
+                                abDrag = dragging.copy(
+                                    range = PlaybackControlPolicy.moveABPoint(dragging.range, dragging.end, at, dur),
+                                )
+                            } else {
+                                seek.dragTo(at, monotonicMillis())
+                            }
+                        },
+                        onRelease = { x ->
+                            pressedMillis = null
+                            if (!latestHovered) {
+                                hoverX = null
+                                hoverAnchor = null
+                            }
+                            val dragging = abDrag
+                            if (dragging != null) {
+                                abChange(dragging.range)
+                                abDrag = null
+                            } else {
+                                millisAt(x)?.let { seek.dragTo(it, monotonicMillis()) }
+                                seek.dragEnd(monotonicMillis())
+                            }
                         },
                         onCancel = {
+                            pressedMillis = null
+                            if (!latestHovered) {
+                                hoverX = null
+                                hoverAnchor = null
+                            }
                             abDrag = null
                             seek.dragCancel(monotonicMillis())
                         },
@@ -248,15 +299,14 @@ internal fun VimivoTimeline(
                     trackStart = inset,
                     trackWidth = trackWidth,
                     rightToLeft = rtl,
-                    positionMillis = seekState.overrideMillis?.toDouble() ?: clock.positionAt(frameNanos),
-                    showThumb = enabled && (alwaysShowThumb || hovered || held),
+                    positionMillis = (pressedMillis ?: seekState.overrideMillis)?.toDouble() ?: clock.positionAt(frameNanos),
+                    showThumb = enabled && (alwaysShowThumb || hovered || held || pressedMillis != null),
                 ),
             )
         }
-        val tipX = hoverX
-        val tipMillis = tipX?.let(::millisAt)
+        val tipMillis = seekState.scrubMillis ?: pressedMillis ?: hoverX?.let(::millisAt)
         val anchor = hoverAnchor
-        val showPreview = !scrubbing && abDrag == null
+        val showPreview = abDrag == null && (hovered || scrubbing)
         if (showPreview && tipMillis != null && anchor != null) {
             androidx.compose.runtime.key(playback.sessionId) {
                 TimelineTooltip(anchor, tipMillis, chapterAt(playback.chapters, tipMillis), preview)
@@ -265,41 +315,50 @@ internal fun VimivoTimeline(
     }
 }
 
-/** Own the pointer from press to release so a seek can finish beyond either end of the track. */
+/** Own the pointer from press to release so a seek can finish smoothly even if the mouse drifts vertically. */
 private suspend fun PointerInputScope.handleTimelinePointer(
+    isEnabled: () -> Boolean,
+    onPress: (Float, Float) -> Unit,
     onTap: (Float) -> Unit,
     onDragStart: (Float) -> Unit,
-    onDrag: (Float) -> Unit,
-    onRelease: () -> Unit,
+    onDrag: (Float, Float) -> Unit,
+    onRelease: (Float) -> Unit,
     onCancel: () -> Unit,
 ) = awaitEachGesture {
-    val down = awaitFirstDown()
-    if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+    val down = awaitFirstDown(requireUnconsumed = false)
+    if (!isEnabled() || !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
     down.consume()
+    onPress(down.position.x, down.position.y)
     var dragging = false
     try {
         var tracking = true
         while (tracking) {
             val event = awaitPointerEvent()
-            val change = event.changes.firstOrNull { it.id == down.id && !it.isConsumed } ?: break
-            val x = change.position.x
-            if (!dragging && abs(x - down.position.x) >= viewConfiguration.touchSlop) {
-                dragging = true
-                onDragStart(down.position.x)
-            }
-            if (!change.pressed) {
-                change.consume()
-                if (dragging) {
-                    onDrag(x)
-                    dragging = false
-                    onRelease()
-                } else {
-                    onTap(x)
-                }
+            val change = event.changes.firstOrNull { it.id == down.id }
+            if (change == null) {
                 tracking = false
-            } else if (dragging) {
-                change.consume()
-                onDrag(x)
+            } else {
+                val x = change.position.x
+                val y = change.position.y
+                if (!dragging && abs(x - down.position.x) >= DESKTOP_DRAG_THRESHOLD_PX) {
+                    dragging = true
+                    onDragStart(x)
+                }
+                if (!change.pressed) {
+                    change.consume()
+                    if (dragging) {
+                        dragging = false
+                        onRelease(x)
+                    } else {
+                        onTap(x)
+                    }
+                    tracking = false
+                } else if (dragging) {
+                    change.consume()
+                    onDrag(x, y)
+                } else {
+                    change.consume()
+                }
             }
         }
     } finally {
@@ -575,7 +634,8 @@ private const val MIN_TIMELINE_REDRAW_MILLIS = 34L
 internal const val PASSIVE_AUDIO_REDRAW_MILLIS = 125L
 internal const val PASSIVE_VIDEO_REDRAW_MILLIS = 100L
 private const val MAX_TIMELINE_REDRAW_MILLIS = 250L
-private val HIT_HEIGHT = 24.dp
+private val HIT_HEIGHT = 28.dp
+private const val DESKTOP_DRAG_THRESHOLD_PX = 3f
 private val AB_HIT_RADIUS = 8.dp
 private const val MIN_REGION_PX = 2f
 private const val AB_CAP_WIDTH_PX = 2f

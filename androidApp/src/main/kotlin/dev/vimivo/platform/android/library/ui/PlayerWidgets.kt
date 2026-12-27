@@ -20,9 +20,11 @@ package dev.vimivo.platform.android.library.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -108,9 +110,10 @@ internal fun VimivoTimeline(
 ) {
     val duration = durationMillis.takeIf { it > 0 }
     val seekState by seekController.state.collectAsState()
-    val isScrubbing = seekState.scrubMillis != null
-    val isHolding = seekState.overrideMillis != null
-    val displayedMillis = seekState.overrideMillis ?: positionMillis
+    var pressedMillis by remember { mutableStateOf<Long?>(null) }
+    val isScrubbing = seekState.scrubMillis != null || pressedMillis != null
+    val isHolding = seekState.overrideMillis != null || pressedMillis != null
+    val displayedMillis = pressedMillis ?: seekState.overrideMillis ?: positionMillis
 
     val trackHeight by androidx.compose.animation.core.animateDpAsState(
         if (isScrubbing) 5.dp else 3.dp,
@@ -120,10 +123,18 @@ internal fun VimivoTimeline(
     val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val density = androidx.compose.ui.platform.LocalDensity.current
     val thumbRadiusPx = with(density) { TIMELINE_THUMB_RADIUS.toPx() }
+    val dragThresholdPx = with(density) { 4.dp.toPx() }
     var widthPx by remember { mutableFloatStateOf(1f) }
     val trackWidthPx = (widthPx - 2 * thumbRadiusPx).coerceAtLeast(1f)
-    fun millisAt(x: Float): Long? = duration?.let { dev.vimivo.playback.TimelineGeometry.millisAt(x, thumbRadiusPx, trackWidthPx, it, rtl) }
+    val latestDuration by rememberUpdatedState(duration)
+    val latestThumbRadiusPx by rememberUpdatedState(thumbRadiusPx)
+    val latestTrackWidthPx by rememberUpdatedState(trackWidthPx)
+    val latestRtl by rememberUpdatedState(rtl)
+    fun millisAt(x: Float): Long? = latestDuration?.let {
+        dev.vimivo.playback.TimelineGeometry.millisAt(x, latestThumbRadiusPx, latestTrackWidthPx, it, latestRtl)
+    }
     val enabled = duration != null && seekState.canSeek
+    val latestEnabled by rememberUpdatedState(enabled)
     val trackBaseColor = if (playedColor == Color.White) Color.White else MaterialTheme.colorScheme.onSurface
     val remainingColor = trackBaseColor.copy(alpha = 0.20f)
     val bufferedColor = trackBaseColor.copy(alpha = 0.38f)
@@ -139,32 +150,60 @@ internal fun VimivoTimeline(
                 .fillMaxWidth()
                 .fillMaxHeight()
                 .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-                .pointerInput(enabled, duration, thumbRadiusPx, trackWidthPx, rtl) {
-                    if (!enabled) return@pointerInput
-                    detectTapGestures { offset ->
-                        millisAt(offset.x)?.let {
-                            seekController.seekTo(it, android.os.SystemClock.elapsedRealtime())
-                        }
-                    }
-                }
-                .pointerInput(enabled, duration, thumbRadiusPx, trackWidthPx, rtl) {
-                    if (!enabled) return@pointerInput
-                    detectHorizontalDragGestures(
-                        onDragStart = { offset ->
-                            millisAt(offset.x)?.let {
-                                seekController.dragStart(it, android.os.SystemClock.elapsedRealtime())
+                // Single unified gesture handler keyed only on seekController so width/duration changes never abort a drag.
+                .pointerInput(seekController) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        if (!latestEnabled || latestDuration == null) return@awaitEachGesture
+                        down.consume()
+                        pressedMillis = millisAt(down.position.x)
+                        var dragging = false
+                        try {
+                            var tracking = true
+                            while (tracking) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change == null) {
+                                    tracking = false
+                                } else {
+                                    val x = change.position.x
+                                    if (!dragging && abs(x - down.position.x) >= dragThresholdPx) {
+                                        dragging = true
+                                        pressedMillis = null
+                                        millisAt(x)?.let {
+                                            seekController.dragStart(it, android.os.SystemClock.elapsedRealtime())
+                                        }
+                                    }
+                                    if (!change.pressed) {
+                                        change.consume()
+                                        pressedMillis = null
+                                        if (dragging) {
+                                            dragging = false
+                                            millisAt(x)?.let {
+                                                seekController.dragTo(it, android.os.SystemClock.elapsedRealtime())
+                                            }
+                                            seekController.dragEnd(android.os.SystemClock.elapsedRealtime())
+                                        } else {
+                                            millisAt(x)?.let {
+                                                seekController.seekTo(it, android.os.SystemClock.elapsedRealtime())
+                                            }
+                                        }
+                                        tracking = false
+                                    } else if (dragging) {
+                                        change.consume()
+                                        millisAt(x)?.let {
+                                            seekController.dragTo(it, android.os.SystemClock.elapsedRealtime())
+                                        }
+                                    } else {
+                                        change.consume()
+                                    }
+                                }
                             }
-                        },
-                        onDragEnd = {
-                            seekController.dragEnd(android.os.SystemClock.elapsedRealtime())
-                        },
-                        onDragCancel = {
-                            seekController.dragCancel(android.os.SystemClock.elapsedRealtime())
-                        },
-                    ) { change, _ ->
-                        change.consume()
-                        millisAt(change.position.x)?.let {
-                            seekController.dragTo(it, android.os.SystemClock.elapsedRealtime())
+                        } finally {
+                            pressedMillis = null
+                            if (dragging) {
+                                seekController.dragCancel(android.os.SystemClock.elapsedRealtime())
+                            }
                         }
                     }
                 }

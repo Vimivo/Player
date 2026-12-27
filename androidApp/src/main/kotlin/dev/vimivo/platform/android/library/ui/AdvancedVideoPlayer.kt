@@ -476,7 +476,7 @@ fun AdvancedVideoPlayer(
                 .pointerInput(locked, kidsLocked, settings.videoGestureSensitivity) {
                     if (locked || kidsLocked) return@pointerInput
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val down = awaitFirstDown(requireUnconsumed = true)
                         val edgeGuard = 24.dp.toPx()
                         val fromEdge = down.position.y < edgeGuard || down.position.y > size.height - edgeGuard
                         var mode = DragMode.NONE
@@ -489,6 +489,7 @@ fun AdvancedVideoPlayer(
                             val event = awaitPointerEvent()
                             val pressed = event.changes.filter { it.pressed }
                             val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change?.isConsumed == true && mode == DragMode.NONE) break
                             if (pressed.size >= 2) {
                                 if (mode != DragMode.ZOOM) {
                                     mode = DragMode.ZOOM
