@@ -23,6 +23,7 @@ import android.content.Intent
 import android.content.ClipboardManager
 import android.app.ActivityManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,6 +61,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -167,8 +169,8 @@ import dev.vimivo.platform.android.library.PlaylistViewModel
 import dev.vimivo.platform.android.network.NetworkViewModel
 import dev.vimivo.platform.android.network.StreamPlaybackStatus
 import dev.vimivo.platform.android.playback.PlaybackController
-import dev.vimivo.platform.android.playback.PlaybackUiState
 import dev.vimivo.platform.android.playback.PlaybackViewModel
+import dev.vimivo.platform.android.playback.RustPlaybackSpeeds
 import dev.vimivo.platform.android.settings.SettingsViewModel
 import dev.vimivo.platform.android.ui.components.BottomSheet
 import dev.vimivo.platform.android.ui.components.EmptyState
@@ -191,8 +193,9 @@ import dev.vimivo.ui.theme.ShellNavigationMode
 import dev.vimivo.ui.theme.VimivoGlassVariant
 import dev.vimivo.ui.theme.VimivoShell
 import dev.vimivo.ui.theme.VimivoPlayer
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.koin.compose.viewmodel.koinViewModel
-import dev.vimivo.playback.PlaybackSpeeds
 
 private enum class AppDestination(val label: String, val icon: ImageVector, val selectedIcon: ImageVector) {
     HOME("Home", Icons.Outlined.Home, Icons.Filled.Home),
@@ -230,7 +233,6 @@ fun VimivoAndroidApp(
     playbackViewModel: PlaybackViewModel = koinViewModel(),
 ) {
     val settings by settingsViewModel.state.collectAsState()
-    val player by playbackViewModel.state.collectAsState()
     VimivoAndroidTheme(settings) {
         AppShell(
             playback,
@@ -239,7 +241,6 @@ fun VimivoAndroidApp(
             settings.homeSections,
             settings.artworkBasedAccents,
             settings.audioVisualizerEnabled,
-            player,
             playbackViewModel,
             settingsViewModel,
             onVideoPlayerState,
@@ -261,7 +262,6 @@ private fun AppShell(
     homeSections: List<HomeSection>,
     artworkBasedAccents: Boolean,
     audioVisualizerEnabled: Boolean,
-    player: PlaybackUiState,
     playbackViewModel: PlaybackViewModel,
     settingsViewModel: SettingsViewModel,
     onVideoPlayerState: (Boolean, Boolean) -> Unit,
@@ -365,15 +365,17 @@ private fun AppShell(
                     )
                 },
                 bottomBar = {
+                    val player by playbackViewModel.state.collectAsState()
                     Column(if (useRail) Modifier.navigationBarsPadding() else Modifier) {
                         player.current?.let { current ->
+                            val media = remember(current) { current.toDomain() }
                             MiniPlayer(
-                                media = current.toDomain(),
+                                media = media,
                                 thumbnails = thumbnails,
                                 isPlaying = player.isPlaying,
                                 progress = if (player.durationMillis > 0) player.positionMillis.toFloat() / player.durationMillis else 0f,
                                 onOpen = {
-                                    if (current.toDomain().kind == MediaKind.VIDEO) videoPlayerVisible = true
+                                    if (media.kind == MediaKind.VIDEO) videoPlayerVisible = true
                                     else nowPlayingVisible = true
                                 },
                                 onToggle = playbackViewModel::togglePlayback,
@@ -432,11 +434,11 @@ private fun AppShell(
                     variant = VimivoGlassVariant.SHEET,
                     modifier = Modifier.width(VimivoShell.desktopQueueWidth).fillMaxHeight().padding(8.dp),
                 ) {
-                    QueueContent(player, playbackViewModel, thumbnails, Modifier.fillMaxSize())
+                    QueueContent(playbackViewModel, thumbnails, Modifier.fillMaxSize())
                 }
             }
         }
-        if (!useSplitQueue && queueVisible) QueueSheet(player, playbackViewModel, thumbnails) { queueVisible = false }
+        if (!useSplitQueue && queueVisible) QueueSheet(playbackViewModel, thumbnails) { queueVisible = false }
     }
     if (openUrlVisible) {
         ModalBottomSheet(
@@ -447,7 +449,6 @@ private fun AppShell(
         }
     }
     if (nowPlayingVisible) NowPlayingScreen(
-        player,
         thumbnails,
         playback,
         playbackViewModel,
@@ -459,7 +460,6 @@ private fun AppShell(
         queueVisible = true
     }
     if (videoPlayerVisible) AdvancedVideoPlayer(
-        player = player,
         controller = playback.controller.collectAsState().value,
         viewModel = playbackViewModel,
         thumbnails = thumbnails,
@@ -861,7 +861,7 @@ private fun VideoScreen(
             hasPinSet = state.hasVaultPin,
             onUnlock = viewModel::unlockVault,
             onSetPin = viewModel::setVaultPin,
-            onBiometric = (LocalContext.current as? android.app.Activity)
+            onBiometric = LocalActivity.current
                 ?.takeIf { dev.vimivo.platform.android.library.VaultBiometric.isAvailable(it) }
                 ?.let { activity ->
                     { dev.vimivo.platform.android.library.VaultBiometric.authenticate(activity, viewModel::unlockVaultWithBiometric) }
@@ -1767,8 +1767,8 @@ private fun SettingsScreen(
         item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.restore_backup), onClick = { restoreBackup.launch(arrayOf("application/json", "text/plain")) }) }
 
         item { SectionTitle(stringResource(R.string.settings_about)) }
-        item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.app_version), version, onClick = {}) }
-        item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.developer), stringResource(R.string.developer_value), onClick = {}) }
+        item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.app_version), version) }
+        item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.developer), stringResource(R.string.developer_value)) }
         item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.licenses), onClick = { noticesVisible = true }) }
         item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.third_party_notices), onClick = { noticesVisible = true }) }
         item { SettingsRow(Icons.Outlined.Link, stringResource(R.string.privacy_policy), onClick = { context.openUrl("https://github.com/Vimivo/Player/blob/main/docs/PRIVACY.md") }) }
@@ -1897,7 +1897,7 @@ private fun settingLabel(value: Enum<*>): String = stringResource(
         else -> R.string.value_automatic
     },
 )
-private fun nextSpeed(value: Float): Float = PlaybackSpeeds.PRESETS.let { values ->
+private fun nextSpeed(value: Float): Float = RustPlaybackSpeeds.presets.let { values ->
     val current = values.indexOf(value)
     if (current < 0) 1f else values[(current + 1) % values.size]
 }
@@ -1986,23 +1986,27 @@ private fun GlobalSearch(
 
 @Composable
 private fun QueueSheet(
-    player: PlaybackUiState,
     viewModel: PlaybackViewModel,
     thumbnails: AndroidThumbnailRepository,
     onDismiss: () -> Unit,
 ) {
     BottomSheet(onDismiss) {
-        QueueContent(player, viewModel, thumbnails)
+        QueueContent(viewModel, thumbnails)
     }
 }
 
 @Composable
 private fun QueueContent(
-    player: PlaybackUiState,
     viewModel: PlaybackViewModel,
     thumbnails: AndroidThumbnailRepository,
     modifier: Modifier = Modifier,
 ) {
+    val initial = viewModel.state.value
+    val queueState = remember(viewModel) {
+        viewModel.state.map { QueueDisplay(it.current, it.queue, it.currentIndex, it.isPlaying) }.distinctUntilChanged()
+    }
+    val player by queueState.collectAsState(QueueDisplay(initial.current, initial.queue, initial.currentIndex, initial.isPlaying))
+    val keys = remember(player.queue) { queueOccurrenceKeys(player.queue) }
     LazyColumn(modifier.fillMaxWidth().heightIn(max = 720.dp)) {
         item {
             Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -2024,24 +2028,22 @@ private fun QueueContent(
         if (player.queue.isEmpty()) {
             item { Text("Your queue is empty.", modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) }
         }
-        player.queue.forEachIndexed { index, item ->
-            item(key = queueOccurrenceKey(player.queue, index)) {
-                ListItem(
-                    modifier = Modifier.clickable { viewModel.playQueueIndex(index) },
-                    leadingContent = { MediaArtwork(item.toDomain(), thumbnails, Modifier.size(VimivoPlayer.queueArtwork)) },
-                    headlineContent = { Text(item.mediaMetadata.title?.toString() ?: item.mediaId, maxLines = 1) },
-                    supportingContent = {
-                        Text(if (index == player.currentIndex) "Playing now" else item.mediaMetadata.artist?.toString() ?: "Queued", color = if (index == player.currentIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
-                    },
-                    trailingContent = {
-                        Row {
-                            IconButton({ if (index > 0) viewModel.moveQueueItem(index, index - 1) }, enabled = index > 0) { Icon(Icons.Outlined.ArrowUpward, "Move up") }
-                            IconButton({ if (index < player.queue.lastIndex) viewModel.moveQueueItem(index, index + 1) }, enabled = index < player.queue.lastIndex) { Icon(Icons.Outlined.ArrowDownward, "Move down") }
-                            IconButton({ viewModel.removeQueueItem(index) }) { Icon(Icons.Outlined.Delete, "Remove from queue") }
-                        }
-                    },
-                )
-            }
+        itemsIndexed(player.queue, key = { index, _ -> keys[index] }) { index, item ->
+            ListItem(
+                modifier = Modifier.clickable { viewModel.playQueueIndex(index) },
+                leadingContent = { MediaArtwork(item.toDomain(), thumbnails, Modifier.size(VimivoPlayer.queueArtwork)) },
+                headlineContent = { Text(item.mediaMetadata.title?.toString() ?: item.mediaId, maxLines = 1) },
+                supportingContent = {
+                    Text(if (index == player.currentIndex) "Playing now" else item.mediaMetadata.artist?.toString() ?: "Queued", color = if (index == player.currentIndex) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                },
+                trailingContent = {
+                    Row {
+                        IconButton({ if (index > 0) viewModel.moveQueueItem(index, index - 1) }, enabled = index > 0) { Icon(Icons.Outlined.ArrowUpward, "Move up") }
+                        IconButton({ if (index < player.queue.lastIndex) viewModel.moveQueueItem(index, index + 1) }, enabled = index < player.queue.lastIndex) { Icon(Icons.Outlined.ArrowDownward, "Move down") }
+                        IconButton({ viewModel.removeQueueItem(index) }) { Icon(Icons.Outlined.Delete, "Remove from queue") }
+                    }
+                },
+            )
         }
         item {
             VimivoGlassSurface(VimivoGlassVariant.CONTROL, Modifier.fillMaxWidth().padding(12.dp)) {
@@ -2057,10 +2059,20 @@ private fun QueueContent(
     }
 }
 
-private fun queueOccurrenceKey(queue: List<androidx.media3.common.MediaItem>, index: Int): String {
-    val id = queue[index].mediaId
-    val occurrence = queue.take(index + 1).count { it.mediaId == id }
-    return "$id#$occurrence"
+private data class QueueDisplay(
+    val current: androidx.media3.common.MediaItem?,
+    val queue: List<androidx.media3.common.MediaItem>,
+    val currentIndex: Int,
+    val isPlaying: Boolean,
+)
+
+internal fun queueOccurrenceKeys(queue: List<androidx.media3.common.MediaItem>): List<String> {
+    val counts = mutableMapOf<String, Int>()
+    return queue.map { item ->
+        val occurrence = counts.getOrDefault(item.mediaId, 0) + 1
+        counts[item.mediaId] = occurrence
+        "${item.mediaId}#$occurrence"
+    }
 }
 
 internal fun androidx.media3.common.MediaItem.toDomain() = MediaItem(

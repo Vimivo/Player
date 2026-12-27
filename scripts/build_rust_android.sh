@@ -1,28 +1,25 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Vimivo — Build Rust Core Native Libraries for Android (arm64-v8a, x86_64)
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+cd "${SCRIPT_DIR}/.."
+ndk_dir="${1:?Pass the installed Android NDK directory as the first argument}"
+output_dir="${2:?Pass the output directory as the second argument}"
 
-cd "${PROJECT_ROOT}"
-
-NDK_DIR="${ANDROID_NDK_HOME:-${ANDROID_HOME:-$HOME/Library/Android/sdk}/ndk/27.1.12297006}"
-
-if [ ! -d "${NDK_DIR}" ]; then
-    # Fallback to any installed NDK under ndk/
-    NDK_BASE="${ANDROID_HOME:-$HOME/Library/Android/sdk}/ndk"
-    if [ -d "${NDK_BASE}" ]; then
-        NDK_DIR="$(find "${NDK_BASE}" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1)"
-    fi
+if ! command -v cargo >/dev/null && [ -d "${CARGO_HOME:-$HOME/.cargo}/bin" ]; then
+    export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 fi
-
-if [ ! -d "${NDK_DIR}" ]; then
-    echo "ERROR: Android NDK not found" >&2
+if [ ! -d "$ndk_dir" ]; then
+    echo "Install Android NDK at $ndk_dir" >&2
+    exit 1
+fi
+if ! cargo ndk --version >/dev/null; then
+    echo "Install the Android Rust toolchain described in docs/DEVELOPMENT.md" >&2
     exit 1
 fi
 
-echo "==> Building Rust Core for Android using NDK at: ${NDK_DIR}"
-ANDROID_NDK_HOME="${NDK_DIR}" cargo ndk -t arm64-v8a -t x86_64 -o androidApp/src/main/jniLibs build -p vimivo-ffi --release
-
-echo "==> Successfully built Android JNI native libraries in androidApp/src/main/jniLibs"
+# Align 64-bit ELF segments for Android devices with a 16 KiB page size.
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }-C link-arg=-Wl,-z,max-page-size=16384"
+export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
+ANDROID_NDK_HOME="$ndk_dir" cargo ndk -P 26 -t arm64-v8a -t armeabi-v7a -t x86_64 \
+    -o "$output_dir" build --locked --release --lib -p vimivo-ffi

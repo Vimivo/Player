@@ -10,6 +10,10 @@ actor VideoThumbnailStore {
     private let memory = NSCache<NSString, UIImage>()
     private var inFlight: [String: Task<UIImage?, Never>] = [:]
 
+    private init() {
+        memory.totalCostLimit = 16 * 1024 * 1024
+    }
+
     func thumbnail(for item: MediaItem) async -> UIImage? {
         let key = item.id as NSString
         if let cached = memory.object(forKey: key) { return cached }
@@ -18,7 +22,9 @@ actor VideoThumbnailStore {
         inFlight[item.id] = task
         let image = await task.value
         inFlight[item.id] = nil
-        if let image = image { memory.setObject(image, forKey: key) }
+        if let image, let bitmap = image.cgImage {
+            memory.setObject(image, forKey: key, cost: bitmap.bytesPerRow * bitmap.height)
+        }
         return image
     }
 
@@ -70,6 +76,7 @@ struct VideoThumbnailView: View {
     var progress: Double?
     var showsDuration = true
 
+    @Environment(\.displayScale) private var displayScale
     @State private var image: UIImage?
 
     private var resolutionBadge: String? {
@@ -170,11 +177,14 @@ struct VideoThumbnailView: View {
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .accessibilityHidden(true)
         .task(id: item.id) {
-            if let uri = item.artworkUri, let url = URL(string: uri), let art = UIImage(contentsOfFile: url.path) {
-                image = art
-            } else {
-                image = await VideoThumbnailStore.shared.thumbnail(for: item)
+            if let uri = item.artworkUri,
+               let art = await ArtworkThumbnailStore.shared.thumbnail(uri: uri, pixels: max(1, Int(width * displayScale))) {
+                if !Task.isCancelled { image = art }
+                return
             }
+            guard !Task.isCancelled else { return }
+            let thumbnail = await VideoThumbnailStore.shared.thumbnail(for: item)
+            if !Task.isCancelled { image = thumbnail }
         }
     }
 }

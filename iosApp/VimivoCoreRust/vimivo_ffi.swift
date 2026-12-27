@@ -7001,6 +7001,12 @@ public func parseSubtitleContent(content: String) -> [FfiSubtitleCue] {
     )
 })
 }
+public func playbackSpeedPresets() -> [Float] {
+    return try!  FfiConverterSequenceFloat.lift(try! rustCall() {
+    uniffi_vimivo_ffi_fn_func_playback_speed_presets($0
+    )
+})
+}
 public func renderWifiTransferHtml(deviceName: String, files: [FfiSharedFileInfo]) -> String {
     return try!  FfiConverterString.lift(try! rustCall() {
     uniffi_vimivo_ffi_fn_func_render_wifi_transfer_html(
@@ -7204,6 +7210,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vimivo_ffi_checksum_func_parse_subtitle_content() != 56810) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vimivo_ffi_checksum_func_playback_speed_presets() != 2548) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vimivo_ffi_checksum_func_render_wifi_transfer_html() != 6474) {

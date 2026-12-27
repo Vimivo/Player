@@ -55,6 +55,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -104,6 +106,7 @@ internal class DesktopLibraryController(
     private val playbackStore: DesktopPlaybackStore = DesktopPlaybackStore(database),
     /** False when the database belongs to someone else (the app graph) and outlives this controller. */
     private val closeDatabase: Boolean = true,
+    initiallyVisible: Boolean = true,
 ) : AutoCloseable {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val repository = DesktopLibraryRepository(database)
@@ -127,21 +130,26 @@ internal class DesktopLibraryController(
         scope,
     )
     private val mutableState = MutableStateFlow(DesktopLibraryUiState())
+    private val libraryVisible = MutableStateFlow(initiallyVisible)
     private val scanObservers = mutableMapOf<String, Job>()
     val state: StateFlow<DesktopLibraryUiState> = mutableState.asStateFlow()
 
     init {
         StartupTrace.mark("library")
         scope.launch {
-            repository.generation.collectLatest { refresh() }
+            combine(repository.generation, libraryVisible) { _, visible -> visible }.collectLatest { refresh() }
         }
         scope.launch {
             playbackStore.changes.collect {
                 generationCache = null
-                refresh()
+                if (libraryVisible.value) refresh()
             }
         }
         scope.launch { playbackStore.errors.collect(::report) }
+    }
+
+    fun setLibraryVisible(visible: Boolean) {
+        libraryVisible.value = visible
     }
 
     fun setSearch(query: String) {
@@ -352,8 +360,33 @@ internal class DesktopLibraryController(
     @Volatile
     private var generationCache: GenerationCache? = null
 
+    private fun storedThemeMode() = personalRepository.setting("theme_mode")?.let {
+        runCatching { ThemeMode.valueOf(it) }.getOrNull()
+    } ?: ThemeMode.SYSTEM
+
+    private fun storedReduceAnimations() = personalRepository.setting("reduce_animations")?.toBooleanStrictOrNull() ?: false
+
+    private fun storedHighContrast() = personalRepository.setting("high_contrast")?.toBooleanStrictOrNull() ?: false
+
+    private fun storedReduceTransparency() = personalRepository.setting("reduce_transparency")?.toBooleanStrictOrNull() ?: false
+
     private suspend fun refresh() = withContext(Dispatchers.IO) {
         runCatching {
+            if (!libraryVisible.value) {
+                val themeMode = storedThemeMode()
+                val reduceAnimations = storedReduceAnimations()
+                val highContrast = storedHighContrast()
+                val reduceTransparency = storedReduceTransparency()
+                mutableState.update {
+                    it.copy(
+                        themeMode = themeMode,
+                        reduceAnimations = reduceAnimations,
+                        highContrast = highContrast,
+                        reduceTransparency = reduceTransparency,
+                    )
+                }
+                return@runCatching
+            }
             val query = mutableState.value.search.trim()
             val currentGen = repository.generation.value
             val cache = generationCache?.takeIf { it.generation == currentGen } ?: run {
@@ -363,18 +396,16 @@ internal class DesktopLibraryController(
                 val favorites = repository.media(favoriteIds).map { it.copy(isFavorite = true) }
                 val favoriteIdSet = favoriteIds.mapTo(mutableSetOf(), MediaId::value)
                 val history = personalRepository.history()
-                val themeMode = personalRepository.setting("theme_mode")?.let {
-                    runCatching { ThemeMode.valueOf(it) }.getOrNull()
-                } ?: ThemeMode.SYSTEM
+                val themeMode = storedThemeMode()
                 val libraryViewMode = personalRepository.setting("library_view_mode")?.let {
                     runCatching { LibraryViewMode.valueOf(it) }.getOrNull()
                 } ?: LibraryViewMode.LIST
                 val defaultSort = personalRepository.setting("default_sort")?.let {
                     runCatching { LibrarySort.valueOf(it) }.getOrNull()
                 } ?: LibrarySort.TITLE
-                val reduceAnimations = personalRepository.setting("reduce_animations")?.toBooleanStrictOrNull() ?: false
-                val highContrast = personalRepository.setting("high_contrast")?.toBooleanStrictOrNull() ?: false
-                val reduceTransparency = personalRepository.setting("reduce_transparency")?.toBooleanStrictOrNull() ?: false
+                val reduceAnimations = storedReduceAnimations()
+                val highContrast = storedHighContrast()
+                val reduceTransparency = storedReduceTransparency()
                 val resumePlayback = personalRepository.setting("resume_playback")?.toBooleanStrictOrNull() ?: true
                 val defaultSpeed = personalRepository.setting("default_speed")?.toFloatOrNull() ?: 1.0f
                 val repeatBehavior = personalRepository.setting("repeat_behavior")?.let {

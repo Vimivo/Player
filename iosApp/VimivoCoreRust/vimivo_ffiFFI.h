@@ -1036,6 +1036,12 @@ RustBuffer uniffi_vimivo_ffi_fn_func_parse_replay_gain_peak(RustBuffer text, Rus
 RustBuffer uniffi_vimivo_ffi_fn_func_parse_subtitle_content(RustBuffer content, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_FN_FUNC_PLAYBACK_SPEED_PRESETS
+#define UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_FN_FUNC_PLAYBACK_SPEED_PRESETS
+RustBuffer uniffi_vimivo_ffi_fn_func_playback_speed_presets(RustCallStatus *_Nonnull out_status
+
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_FN_FUNC_RENDER_WIFI_TRANSFER_HTML
 #define UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_FN_FUNC_RENDER_WIFI_TRANSFER_HTML
 RustBuffer uniffi_vimivo_ffi_fn_func_render_wifi_transfer_html(RustBuffer device_name, RustBuffer files, RustCallStatus *_Nonnull out_status
@@ -1639,6 +1645,12 @@ uint16_t uniffi_vimivo_ffi_checksum_func_parse_replay_gain_peak(void
 #define UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_CHECKSUM_FUNC_PARSE_SUBTITLE_CONTENT
 uint16_t uniffi_vimivo_ffi_checksum_func_parse_subtitle_content(void
     
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_CHECKSUM_FUNC_PLAYBACK_SPEED_PRESETS
+#define UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_CHECKSUM_FUNC_PLAYBACK_SPEED_PRESETS
+uint16_t uniffi_vimivo_ffi_checksum_func_playback_speed_presets(void
+
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_CHECKSUM_FUNC_RENDER_WIFI_TRANSFER_HTML

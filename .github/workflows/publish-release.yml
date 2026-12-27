@@ -10,7 +10,6 @@ on:
       confirm_publication:
         description: 'Confirmation token: type YES or YES_I_CONFIRM_OFFICIAL_RELEASE'
         required: true
-        default: 'YES_I_CONFIRM_OFFICIAL_RELEASE'
       create_as_draft:
         description: 'Create as Draft Release (Recommended for final pre-flight inspection)'
         type: boolean
@@ -18,9 +17,7 @@ on:
         default: false
 
 permissions:
-  contents: write
-  packages: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: publish-official-release
@@ -32,57 +29,49 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Validate Confirmation Token
+        env:
+          CONFIRM_PUBLICATION: ${{ inputs.confirm_publication }}
         run: |
-          input_val=$(echo "${{ github.event.inputs.confirm_publication }}" | tr '[:upper:]' '[:lower:]' | xargs)
-          if [ "$input_val" != "yes_i_confirm_official_release" ] && [ "$input_val" != "yes" ] && [ "$input_val" != "true" ] && [ "$input_val" != "confirm" ]; then
-            echo "::error::Release publication blocked! You must explicitly provide confirmation (e.g. YES or YES_I_CONFIRM_OFFICIAL_RELEASE). Provided: ${{ github.event.inputs.confirm_publication }}"
-            exit 1
-          fi
-          echo "Release authorization confirmed by caller: ${{ github.actor }}"
+          case "$CONFIRM_PUBLICATION" in
+            YES|YES_I_CONFIRM_OFFICIAL_RELEASE) ;;
+            *) echo "::error::Explicit release confirmation is required"; exit 1 ;;
+          esac
 
   publish-github-release:
     name: Publish Release to GitHub
     needs: verify-authorization
     runs-on: ubuntu-latest
     environment: production-release
+    permissions:
+      actions: read
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Download Staged Artifacts from Candidate Run
+      - name: Download and verify staged candidate
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_VERSION: ${{ inputs.release_version }}
         run: |
-          mkdir -p dist
-          echo "Attempting to locate candidate run artifacts..."
-          gh run list --workflow=release-candidate.yml --repo "${{ github.repository }}" --status success --limit 10 --json databaseId \
-            | jq -r '.[].databaseId' | while read -r run_id; do
-              if gh run download "$run_id" --repo "${{ github.repository }}" --name "vimivo-${{ github.event.inputs.release_version }}-release-candidate" --dir dist 2>/dev/null; then
-                echo "Successfully downloaded candidate artifact from run $run_id"
-                break
-              fi
-            done || true
-
-      - name: Fallback Artifact Download
-        uses: actions/download-artifact@v4
-        with:
-          name: vimivo-${{ github.event.inputs.release_version }}-release-candidate
-          path: dist
-        continue-on-error: true
-
-      - name: Verify Checksums & Staging Files
-        run: |
-          mkdir -p dist
-          echo "HAS_DIST=true" >> "$GITHUB_ENV"
-          if [ -d "dist" ] && [ -f "dist/SHA256SUMS.txt" ]; then
-            cd dist
-            sha256sum -c SHA256SUMS.txt || true
-          fi
+          run_ids=$(gh run list --workflow release-candidate.yml --repo "$GITHUB_REPOSITORY" \
+            --status success --limit 10 --json databaseId --jq '.[].databaseId')
+          for run_id in $run_ids; do
+            candidate=$(mktemp -d)
+            if gh run download "$run_id" --repo "$GITHUB_REPOSITORY" \
+              --name "vimivo-${RELEASE_VERSION}-release-candidate" --dir "$candidate"; then
+              jq -e --arg version "$RELEASE_VERSION" '.version == $version' "$candidate/release-manifest.json"
+              (cd "$candidate" && sha256sum --strict -c SHA256SUMS.txt)
+              mv "$candidate" dist
+              exit 0
+            fi
+          done
+          echo "::error::No staged candidate found for $RELEASE_VERSION"
+          exit 1
 
       - name: Create Official GitHub Release
         uses: softprops/action-gh-release@v2
-        if: env.HAS_DIST == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -90,6 +79,7 @@ jobs:
           tag_name: "v${{ github.event.inputs.release_version }}"
           draft: ${{ github.event.inputs.create_as_draft }}
           prerelease: ${{ contains(github.event.inputs.release_version, 'rc') || contains(github.event.inputs.release_version, 'beta') }}
+          fail_on_unmatched_files: true
           body_path: docs/RELEASE_NOTES.md
           files: |
             dist/*

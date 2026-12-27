@@ -18,10 +18,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +52,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.vimivo.core.model.MediaItem
 import dev.vimivo.core.streaming.StreamValidationResult
@@ -84,32 +85,23 @@ fun DesktopNetworkStreamPanel(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                // Stacked, not side by side: in a narrow window a button beside the text left the title a few letters wide.
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Column {
-                        Text(
-                            text = "Direct Network Audio & Video Playback",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Stream user-provided media addresses directly without accounts, catalogs, or telemetry.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Button(
-                        onClick = onOpenStreamDialog,
-                        modifier = Modifier.padding(top = 12.dp).semantics { contentDescription = "Open network stream dialog" },
-                    ) {
-                        Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(20.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Open Stream…")
-                    }
+                Text(
+                    text = "Direct Network Audio & Video Playback",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "Stream user-provided media addresses directly.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Button(onClick = onOpenStreamDialog) {
+                    Icon(Icons.Outlined.Link, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Open Stream…")
                 }
 
-                androidx.compose.foundation.layout.FlowRow(
+                FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -190,28 +182,27 @@ fun DesktopNetworkStreamPanel(
                             color = MaterialTheme.colorScheme.surface,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier.fillMaxWidth().padding(12.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                                    val title = (validation as? StreamValidationResult.Valid)?.displayTitle ?: streamUrl
-                                    Text(
-                                        text = title,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                    )
-                                    Text(
-                                        text = streamUrl,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                    )
-                                }
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    if (validation is StreamValidationResult.Valid) {
+                                val title = (validation as? StreamValidationResult.Valid)?.displayTitle ?: streamUrl
+                                Text(
+                                    text = title,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = streamUrl,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (validation is StreamValidationResult.Valid) {
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         val mediaItem = StreamValidator.toMediaItem(validation)
                                         OutlinedButton(
                                             onClick = { onAddToQueue(mediaItem) },

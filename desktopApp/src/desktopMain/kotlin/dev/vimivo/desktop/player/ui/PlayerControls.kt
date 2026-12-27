@@ -4,15 +4,20 @@ package dev.vimivo.desktop.player.ui
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.TooltipArea
@@ -24,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,16 +41,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.onPointerEvent
@@ -60,6 +70,8 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.vimivo.playback.PlaybackControlPolicy
+import dev.vimivo.ui.theme.LocalReducedMotion
 
 /** 18 dp icon in a 32 × 32 dp target with an 8 % hover background (radius 6). */
 @Composable
@@ -70,15 +82,19 @@ internal fun PlayerIconButton(
     selected: Boolean = false,
     size: Dp = 32.dp,
     iconSize: Dp = 18.dp,
+    emphasized: Boolean = false,
     onClick: () -> Unit,
 ) {
+    val interaction = remember { MutableInteractionSource() }
     PlayerIconFace(
         icon,
         label,
-        modifier.pointerInput(onClick) { detectTapGestures { onClick() } },
+        modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick),
         selected,
         size,
         iconSize,
+        emphasized,
+        interaction,
     )
 }
 
@@ -92,11 +108,27 @@ internal fun PlayerIconFace(
     selected: Boolean = false,
     size: Dp = 32.dp,
     iconSize: Dp = 18.dp,
+    emphasized: Boolean = false,
+    interaction: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
-    val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
+    val focused by interaction.collectIsFocusedAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    val shape = if (emphasized) CircleShape else RoundedCornerShape(8.dp)
+    val highlight = when {
+        pressed -> 0.26f
+        focused || hovered -> if (emphasized) 0.16f else 0.13f
+        selected -> 0.08f
+        else -> 0f
+    }
+    val highlightAlpha = if (emphasized) {
+        animateFloatAsState(highlight, if (LocalReducedMotion.current) snap() else tween(130), label = "Transport highlight")
+    } else {
+        null
+    }
     // A name appears after a short hover, so an icon never has to be guessed.
     TooltipArea(
+        modifier = modifier,
         tooltip = {
             Surface(color = PlayerPalette.glass, shape = RoundedCornerShape(6.dp), shadowElevation = 4.dp) {
                 Text(label, color = PlayerPalette.content, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
@@ -106,10 +138,10 @@ internal fun PlayerIconFace(
         tooltipPlacement = TooltipPlacement.CursorPoint(alignment = Alignment.TopCenter, offset = DpOffset(0.dp, (-12).dp)),
     ) {
         Box(
-            modifier
+            Modifier
                 .size(size)
-                .clip(RoundedCornerShape(6.dp))
-                .background(if (hovered) PlayerPalette.hover else Color.Transparent)
+                .clip(shape)
+                .drawBehind { drawIconBackground(emphasized, focused, highlightAlpha?.value ?: highlight) }
                 .hoverable(interaction)
                 .pointerHoverIcon(PointerIcon.Hand)
                 .semantics {
@@ -121,10 +153,29 @@ internal fun PlayerIconFace(
             Icon(
                 icon,
                 contentDescription = null,
-                tint = if (selected) PlayerPalette.trackPlayed else PlayerPalette.content,
+                tint = when {
+                    emphasized -> PlayerPalette.transportIcon
+                    selected -> PlayerPalette.trackPlayed
+                    else -> PlayerPalette.content
+                },
                 modifier = Modifier.size(iconSize),
             )
         }
+    }
+}
+
+private fun DrawScope.drawIconBackground(emphasized: Boolean, focused: Boolean, highlight: Float) {
+    if (emphasized) drawRect(PlayerPalette.transport)
+    if (highlight > 0f) drawRect(Color.White.copy(alpha = highlight))
+    if (focused) {
+        val inset = 3.dp.toPx()
+        drawRoundRect(
+            color = if (emphasized) PlayerPalette.transportIcon else Color.White,
+            topLeft = Offset(inset, inset),
+            size = Size(size.width - inset * 2, size.height - inset * 2),
+            cornerRadius = CornerRadius(if (emphasized) center.x - inset else 5.dp.toPx()),
+            style = Stroke(1.dp.toPx()),
+        )
     }
 }
 
@@ -148,15 +199,19 @@ internal fun VimivoSlider(
     resetValue: Float? = null,
     boostFrom: Float? = null,
     keyStep: Float = (valueRange.endInclusive - valueRange.start) / KEY_STEPS,
+    onRelativeChange: ((Float) -> Unit)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     var dragging by remember { mutableStateOf(false) }
-    val track by animateDpAsState(if (hovered || dragging) 5.dp else 3.dp, spring(stiffness = Spring.StiffnessMedium))
+    val trackMotion = if (LocalReducedMotion.current) snap<Dp>() else spring(stiffness = Spring.StiffnessMedium)
+    val track = animateDpAsState(if (hovered || dragging) 5.dp else 3.dp, trackMotion)
     val latest by rememberUpdatedState(onValueChange)
     val span = valueRange.endInclusive - valueRange.start
     fun valueAt(x: Float, width: Float) = (valueRange.start + (x / width).coerceIn(0f, 1f) * span)
-    fun step(delta: Float) = latest((value + delta).coerceIn(valueRange))
+    fun step(delta: Float) {
+        if (onRelativeChange != null) onRelativeChange(delta) else latest((value + delta).coerceIn(valueRange))
+    }
 
     Canvas(
         modifier
@@ -185,8 +240,12 @@ internal fun VimivoSlider(
                 ) { change, _ -> latest(valueAt(change.position.x, size.width.toFloat())) }
             }
             .onPointerEvent(PointerEventType.Scroll) { event ->
-                val delta = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
-                if (delta != 0f) step(if (delta < 0) keyStep else -keyStep)
+                val change = event.changes.firstOrNull() ?: return@onPointerEvent
+                val delta = wheelAdjustment(event.verticalWheelRotation(), keyStep)
+                if (delta != 0f && !change.isConsumed) {
+                    step(delta)
+                    change.consume()
+                }
             }
             .semantics {
                 contentDescription = label
@@ -199,7 +258,7 @@ internal fun VimivoSlider(
             },
     ) {
         val fraction = ((value - valueRange.start) / span).coerceIn(0f, 1f)
-        val trackHeight = track.toPx()
+        val trackHeight = track.value.toPx()
         val top = (size.height - trackHeight) / 2
         val radius = CornerRadius(trackHeight / 2)
         drawRoundRect(PlayerPalette.trackRemaining, Offset(0f, top), Size(size.width, trackHeight), radius)
@@ -235,6 +294,7 @@ internal fun PlayerVolumeControl(
     label: String,
     onVolume: (Float) -> Unit,
     onToggleMute: () -> Unit,
+    onRelativeVolume: (Float) -> Unit,
     sliderWidth: Dp = 96.dp,
 ) {
     PlayerIconButton(if (volume == 0f) muteIcon else volumeIcon, label, onClick = onToggleMute)
@@ -246,7 +306,8 @@ internal fun PlayerVolumeControl(
         valueText = "${(volume * PERCENT).toInt()}%",
         resetValue = 1f,
         boostFrom = if (maxVolume > 1f) 1f else null,
-        keyStep = VOLUME_KEY_STEP,
+        keyStep = PlaybackControlPolicy.DEFAULT_VOLUME_STEP,
+        onRelativeChange = onRelativeVolume,
         modifier = Modifier.size(width = sliderWidth, height = HIT_HEIGHT),
     )
 }
@@ -254,5 +315,17 @@ internal fun PlayerVolumeControl(
 private val HIT_HEIGHT = 20.dp
 private val THUMB_RADIUS = 6.dp
 private const val KEY_STEPS = 20f
-private const val VOLUME_KEY_STEP = 0.05f
 private const val PERCENT = 100
+
+/** High-resolution wheels send partial rotations. Ignore horizontal and zero movement, and limit momentum bursts. */
+internal fun wheelAdjustment(rotation: Double, step: Float): Float =
+    if (rotation == 0.0 || !rotation.isFinite()) 0f else (-rotation.coerceIn(-MAX_WHEEL_ROTATIONS, MAX_WHEEL_ROTATIONS) * step).toFloat()
+
+private const val MAX_WHEEL_ROTATIONS = 3.0
+
+@OptIn(ExperimentalComposeUiApi::class)
+internal fun PointerEvent.verticalWheelRotation(): Double {
+    val vertical = changes.firstOrNull()?.scrollDelta?.y ?: 0f
+    if (vertical == 0f) return 0.0
+    return (nativeEvent as? java.awt.event.MouseWheelEvent)?.preciseWheelRotation ?: vertical.toDouble()
+}

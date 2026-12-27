@@ -59,11 +59,50 @@ class SessionPlayerAdapter(
     private var restorePosition = 0L
     private var persistJob: Job? = null
     private var videoOutput: Any? = null
+    private var publishedState: State? = null
+    private var publishedTimeline: PublishedTimeline? = null
+
+    private data class PublishedTimeline(
+        val playlist: List<MediaItem>,
+        val index: Int,
+        val durationUs: Long,
+        val seekable: Boolean,
+    )
 
     private val handoff = GaplessHandoff(manager::prepareNext, MediaItem::toVimivo)
 
     // Engines are recreated for every opened item, so track the attached instance rather than its id.
     private var attachedVideoEngine: PlayerEngine? = null
+
+    private val commands = Player.Commands.Builder()
+        .addAll(
+            Player.COMMAND_PLAY_PAUSE,
+            Player.COMMAND_PREPARE,
+            Player.COMMAND_STOP,
+            Player.COMMAND_RELEASE,
+            Player.COMMAND_SET_MEDIA_ITEM,
+            Player.COMMAND_CHANGE_MEDIA_ITEMS,
+            Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_NEXT,
+            Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
+            Player.COMMAND_SEEK_TO_PREVIOUS,
+            Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
+            Player.COMMAND_SET_REPEAT_MODE,
+            Player.COMMAND_SET_SHUFFLE_MODE,
+            Player.COMMAND_SET_SPEED_AND_PITCH,
+            Player.COMMAND_SET_VOLUME,
+            Player.COMMAND_SET_VIDEO_SURFACE,
+            Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
+            // Without the GET_* commands Media3 strips the timeline, current item, metadata, and
+            // duration from what controllers receive, leaving the in-app UI with an empty queue.
+            Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
+            Player.COMMAND_GET_TIMELINE,
+            Player.COMMAND_GET_METADATA,
+            Player.COMMAND_GET_VOLUME,
+            Player.COMMAND_GET_TEXT,
+        )
+        .build()
 
     init {
         scope.launch {
@@ -120,46 +159,10 @@ class SessionPlayerAdapter(
 
     override fun getState(): State {
         val playback = manager.state.value
-        val commands = Player.Commands.Builder()
-            .addAll(
-                Player.COMMAND_PLAY_PAUSE,
-                Player.COMMAND_PREPARE,
-                Player.COMMAND_STOP,
-                Player.COMMAND_RELEASE,
-                Player.COMMAND_SET_MEDIA_ITEM,
-                Player.COMMAND_CHANGE_MEDIA_ITEMS,
-                Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM,
-                Player.COMMAND_SEEK_TO_MEDIA_ITEM,
-                Player.COMMAND_SEEK_TO_NEXT,
-                Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM,
-                Player.COMMAND_SEEK_TO_PREVIOUS,
-                Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM,
-                Player.COMMAND_SET_REPEAT_MODE,
-                Player.COMMAND_SET_SHUFFLE_MODE,
-                Player.COMMAND_SET_SPEED_AND_PITCH,
-                Player.COMMAND_SET_VOLUME,
-                Player.COMMAND_SET_VIDEO_SURFACE,
-                Player.COMMAND_SEEK_TO_DEFAULT_POSITION,
-                // Without the GET_* commands Media3 strips the timeline, current item, metadata, and
-                // duration from what controllers receive, leaving the in-app UI with an empty queue.
-                Player.COMMAND_GET_CURRENT_MEDIA_ITEM,
-                Player.COMMAND_GET_TIMELINE,
-                Player.COMMAND_GET_METADATA,
-                Player.COMMAND_GET_VOLUME,
-                Player.COMMAND_GET_TEXT,
-            )
-            .build()
-        val items = playlist.mapIndexed { index, item ->
-            MediaItemData.Builder("$index:${item.mediaId}")
-                .setMediaItem(item)
-                .setMediaMetadata(item.mediaMetadata)
-                .setIsSeekable(playback.isSeekable)
-                .setDurationUs(if (index == currentIndex) (playback.durationMillis ?: C.TIME_UNSET).toUs() else C.TIME_UNSET)
-                .build()
-        }
-        return State.Builder()
-            .setAvailableCommands(commands)
-            .setPlaylist(items)
+        val builder = publishedState?.buildUpon() ?: State.Builder().setAvailableCommands(commands)
+        val next = PublishedTimeline(playlist, currentIndex, (playback.durationMillis ?: C.TIME_UNSET).toUs(), playback.isSeekable)
+        applyTimeline(builder, next)
+        return builder
             .setCurrentMediaItemIndex(if (playlist.isEmpty()) C.INDEX_UNSET else currentIndex.coerceIn(playlist.indices))
             .setPlayWhenReady(playback.status == PlaybackStatus.Playing, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST)
             .setPlaybackState(playback.status.toMedia3State())
@@ -177,13 +180,34 @@ class SessionPlayerAdapter(
             .setRepeatMode(repeatMode)
             .setShuffleModeEnabled(shuffle)
             .setPlaybackParameters(PlaybackParameters(playback.speed))
-            .setVolume(playback.volume)
+            // The session's public volume is 0..1. Engine-only boost is reported separately to the player UI.
+            .setVolume(playback.volume.coerceIn(0f, 1f))
             .setVideoSize(VideoSize(playback.videoTracks.firstOrNull()?.width ?: 0, playback.videoTracks.firstOrNull()?.height ?: 0))
             .setCurrentCues(
                 (manager.activeEngine.value as? Media3PlayerEngine)?.player?.currentCues ?: CueGroup.EMPTY_TIME_ZERO,
             )
             .setPlayerError((playback.status as? PlaybackStatus.Error)?.error?.toPlaybackException())
             .build()
+            .also {
+                publishedState = it
+                publishedTimeline = next
+            }
+    }
+
+    private fun applyTimeline(builder: State.Builder, next: PublishedTimeline) {
+        val previous = publishedTimeline
+        // Media3 constructs and validates a timeline in setPlaylist. Position ticks can reuse it.
+        if (previous?.playlist !== next.playlist || previous != next) {
+            val items = next.playlist.mapIndexed { index, item ->
+                MediaItemData.Builder("$index:${item.mediaId}")
+                    .setMediaItem(item)
+                    .setMediaMetadata(item.mediaMetadata)
+                    .setIsSeekable(next.seekable)
+                    .setDurationUs(if (index == next.index) next.durationUs else C.TIME_UNSET)
+                    .build()
+            }
+            builder.setPlaylist(items)
+        }
     }
 
     override fun handleSetMediaItems(items: List<MediaItem>, startIndex: Int, startPositionMs: Long): ListenableFuture<*> {

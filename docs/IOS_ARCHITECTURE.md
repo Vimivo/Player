@@ -2,7 +2,7 @@
 
 ## Overview
 
-Vimivo on iOS and iPadOS combines a native SwiftUI mobile interface with Kotlin Multiplatform shared contracts (`VimivoShared.framework`), delivering a privacy-first, offline-first media player that adheres strictly to Apple platform conventions and sandbox security.
+Vimivo combines SwiftUI and Apple media services with the shared Rust core through the `VimivoCoreRust` Swift package.
 
 ## Architecture Boundaries
 
@@ -22,16 +22,14 @@ Vimivo on iOS and iPadOS combines a native SwiftUI mobile interface with Kotlin 
 └───────────────────────────┬────────────────────────────┘
                             │
 ┌───────────────────────────▼────────────────────────────┐
-│      Kotlin Multiplatform Core (VimivoShared)          │
-│  ResumePolicy, PlaybackSpeeds (consumed today);        │
-│  persistence, indexing, queue next (ADR-020/021)       │
+│             Vimivo Rust Core (via UniFFI)             │
+│    SQLite library, queue, playback rules, utilities    │
 └────────────────────────────────────────────────────────┘
 ```
 
-`PlaybackPreferences.swift` is the bridge to shared rules: it maps the Swift `MediaKind` to the Kotlin enum and calls
-`ResumePolicy` and `PlaybackSpeeds`, so iOS resumes and offers speeds exactly like Android and desktop. Xcode links
-the framework from `shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)`, built by the
-`embedAndSignAppleFrameworkForXcode` script phase for whichever SDK and configuration is being built.
+`PlaybackPreferences.swift` maps the Swift `MediaKind` to the UniFFI enum and calls the same Rust playback rules used by Android. `scripts/build_rust_apple.sh` builds the XCFramework slices for Xcode. Swift handles file access and security-scoped bookmarks through the platform APIs.
+
+The Apple Silicon Mac Catalyst configuration uses the same SwiftUI shell and Rust core. The iOS widget extension is scoped to the iOS build. Desktop release packaging continues through `desktopApp` while the Swift app reaches desktop feature parity.
 
 ## Getting Media In
 

@@ -62,6 +62,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -73,6 +74,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.AspectRatio
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FitScreen
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Speed
@@ -112,6 +114,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -138,6 +142,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalConfiguration
@@ -162,6 +168,7 @@ import dev.vimivo.core.model.MediaItem
 import dev.vimivo.platform.android.playback.AndroidAudioEnhancementController
 import dev.vimivo.platform.android.playback.PlaybackUiState
 import dev.vimivo.platform.android.playback.PlaybackViewModel
+import dev.vimivo.platform.android.playback.RustPlaybackSpeeds
 import dev.vimivo.platform.android.ui.components.BottomSheet
 import dev.vimivo.platform.android.ui.components.SettingsRow
 import dev.vimivo.platform.android.ui.theme.LocalReducedMotion
@@ -173,7 +180,6 @@ import kotlinx.coroutines.delay
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import dev.vimivo.playback.CropPreset
-import dev.vimivo.playback.PlaybackSpeeds
 import dev.vimivo.playback.VideoAdjustments
 import dev.vimivo.playback.VideoCropMath
 import dev.vimivo.playback.VideoRotation
@@ -195,13 +201,12 @@ private sealed interface GestureFeedback {
 }
 
 private const val HOLD_SPEED = 2f
-private const val CONTROLS_TIMEOUT_MILLIS = 3_500L
+private const val CONTROLS_TIMEOUT_MILLIS = 5_000L
 private const val FEEDBACK_TIMEOUT_MILLIS = 700L
 private const val DOUBLE_TAP_ACCUMULATE_MILLIS = 900L
 
 @Composable
 fun AdvancedVideoPlayer(
-    player: PlaybackUiState,
     controller: Player?,
     viewModel: PlaybackViewModel,
     thumbnails: dev.vimivo.platform.android.library.AndroidThumbnailRepository,
@@ -218,6 +223,7 @@ fun AdvancedVideoPlayer(
     onListenAsAudio: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val player by viewModel.state.collectAsState()
     val context = LocalContext.current
     val view = LocalView.current
     val activity = context.findActivity()
@@ -237,16 +243,17 @@ fun AdvancedVideoPlayer(
     }
     val orientation = LocalConfiguration.current.orientation
     var controlsVisible by remember { mutableStateOf(true) }
+    var controlsInteraction by remember { mutableIntStateOf(0) }
+    var controlsMenuOpen by remember { mutableStateOf(false) }
+    val seekUi by viewModel.seek.state.collectAsState()
+    val scrubbingTimeline = seekUi.scrubMillis != null
     var locked by remember { mutableStateOf(false) }
     var kidsLocked by remember { mutableStateOf(false) }
     val kidParticles = remember { androidx.compose.runtime.mutableStateListOf<Offset>() }
     var nightModeDim by remember { mutableFloatStateOf(settings.nightModeDimFraction) }
     var seekThumbnailBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     var seekThumbnailTime by remember { mutableLongStateOf(0L) }
-    var currentTimeString by remember { mutableStateOf("") }
-    var batteryPercent by remember { mutableIntStateOf(100) }
     var lockHintVisible by remember { mutableStateOf(false) }
-    var orientationLocked by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf<PlayerPanel?>(null) }
     var aspect by remember(settings.videoAspectPreference) {
         mutableStateOf(runCatching { VideoAspect.valueOf(settings.videoAspectPreference.name) }.getOrDefault(VideoAspect.FIT))
@@ -266,9 +273,6 @@ fun AdvancedVideoPlayer(
         fun update(size: androidx.media3.common.VideoSize) {
             if (size.width > 0 && size.height > 0) {
                 videoAspect = size.width * size.pixelWidthHeightRatio / size.height
-                if (size.width >= size.height && !orientationLocked) {
-                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-                }
             }
         }
         val listener = object : Player.Listener {
@@ -290,18 +294,8 @@ fun AdvancedVideoPlayer(
     var autoAudioAppliedFor by remember { mutableStateOf<String?>(null) }
     var autoSubtitleAppliedFor by remember { mutableStateOf<String?>(null) }
     var autoExternalAppliedFor by remember { mutableStateOf<String?>(null) }
-    val media = player.current?.toDomain()
+    val media = remember(player.current) { player.current?.toDomain() }
     val latestPlayer by rememberUpdatedState(player)
-
-    LaunchedEffect(Unit) {
-        val sdf = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
-        val bm = context.getSystemService(Context.BATTERY_SERVICE) as? android.os.BatteryManager
-        while (true) {
-            currentTimeString = sdf.format(java.util.Date())
-            batteryPercent = bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: 100
-            delay(30_000L)
-        }
-    }
 
     LaunchedEffect(seekThumbnailTime) {
         if (seekThumbnailTime > 0) {
@@ -312,10 +306,6 @@ fun AdvancedVideoPlayer(
     LaunchedEffect(media?.id?.value) {
         if (media != null) {
             viewModel.setSpeed(settings.defaultVideoSpeed)
-            val isWidescreen = (media.width ?: 0) >= (media.height ?: 0)
-            if (isWidescreen && !orientationLocked) {
-                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            }
         }
         viewModel.selectCrop(CropPreset.NONE)
         if (player.capabilities?.videoAdjustments == true) viewModel.setVideoColour(VideoAdjustments())
@@ -388,10 +378,16 @@ fun AdvancedVideoPlayer(
             activity?.let { WindowCompat.getInsetsController(it.window, it.window.decorView).show(WindowInsetsCompat.Type.systemBars()) }
         }
     }
-    LaunchedEffect(controlsVisible, player.isPlaying, locked, panel, gestureActive) {
-        val idle = !locked && panel == null && !gestureActive
+    val controlsTimeout = androidx.compose.ui.platform.LocalAccessibilityManager.current?.calculateRecommendedTimeoutMillis(
+        originalTimeoutMillis = CONTROLS_TIMEOUT_MILLIS,
+        containsIcons = true,
+        containsText = true,
+        containsControls = true,
+    ) ?: CONTROLS_TIMEOUT_MILLIS
+    LaunchedEffect(controlsVisible, player.isPlaying, locked, panel, gestureActive, scrubbingTimeline, controlsMenuOpen, controlsInteraction, controlsTimeout) {
+        val idle = !locked && panel == null && !gestureActive && !scrubbingTimeline && !controlsMenuOpen
         if (controlsVisible && player.isPlaying && idle) {
-            delay(CONTROLS_TIMEOUT_MILLIS)
+            delay(controlsTimeout)
             controlsVisible = false
         }
     }
@@ -673,17 +669,15 @@ fun AdvancedVideoPlayer(
                         media = media,
                         aspect = aspect,
                         showRemaining = showRemaining,
-                        orientationLocked = orientationLocked,
                         supportsPictureInPicture = supportsPictureInPicture,
                         hasSubtitles = player.subtitleTracks.isNotEmpty() || player.capabilities?.externalSubtitles == true,
-                        currentTimeString = currentTimeString,
-                        batteryPercent = batteryPercent,
+                        onInteraction = { controlsInteraction++ },
+                        onMenuVisibility = { controlsMenuOpen = it },
                         seekThumbnailBitmap = seekThumbnailBitmap,
                         onClose = onDismiss,
                         onToggle = viewModel::togglePlayback,
                         onPrevious = viewModel::previous,
                         onNext = viewModel::next,
-                        onSeek = viewModel::seekTo,
                         seekController = viewModel.seek,
                         onSkip = { seconds -> viewModel.seekBy(seconds * 1_000L) },
                         onToggleRemaining = { showRemaining = !showRemaining },
@@ -697,7 +691,6 @@ fun AdvancedVideoPlayer(
                             controlsVisible = false
                         },
                         onOrientationLock = {
-                            orientationLocked = true
                             val newOrientation = if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
                                 ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                             } else {
@@ -800,17 +793,15 @@ private fun VideoControls(
     media: MediaItem?,
     aspect: VideoAspect,
     showRemaining: Boolean,
-    orientationLocked: Boolean,
     supportsPictureInPicture: Boolean,
     hasSubtitles: Boolean,
-    currentTimeString: String,
-    batteryPercent: Int,
+    onInteraction: () -> Unit,
+    onMenuVisibility: (Boolean) -> Unit,
     seekThumbnailBitmap: android.graphics.Bitmap?,
     onClose: () -> Unit,
     onToggle: () -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
-    onSeek: (Long) -> Unit,
     seekController: dev.vimivo.playback.SeekController,
     onSkip: (Int) -> Unit,
     onToggleRemaining: () -> Unit,
@@ -827,99 +818,79 @@ private fun VideoControls(
     onPopup: () -> Unit,
     onPanel: (PlayerPanel) -> Unit,
 ) {
+    val opaqueControls = dev.vimivo.ui.theme.LocalReducedTransparency.current
     val hasQueue = player.queue.size > 1
+    var moreOpen by remember { mutableStateOf(false) }
+    val interact by rememberUpdatedState(onInteraction)
+    DisposableEffect(Unit) { onDispose { onMenuVisibility(false) } }
+    val interactionModifier = Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type == PointerEventType.Press || event.type == PointerEventType.Release) interact()
+            }
+        }
+    }
     Box(Modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxWidth().background(TopScrim)) {
-            Row(
-                Modifier.fillMaxWidth().safeDrawingPadding().padding(horizontal = 4.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PlayerIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Close video", onClick = onClose)
-                Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            media?.title.orEmpty(),
-                            color = Color.White,
-                            style = MaterialTheme.typography.titleMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "$currentTimeString · $batteryPercent%",
-                            color = Color.White.copy(alpha = 0.65f),
-                            style = MaterialTheme.typography.labelSmall,
-                        )
+        Row(
+            Modifier.fillMaxWidth().background(TopScrim).safeDrawingPadding().padding(horizontal = 8.dp).then(interactionModifier),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlayerIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Close video", onClick = onClose)
+            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                Text(
+                    media?.title.orEmpty(),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                videoSubtitle(player, media)?.let {
+                    Text(it, color = Color.White.copy(alpha = 0.74f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                }
+            }
+            if (hasSubtitles) PlayerIconButton(Icons.Rounded.ClosedCaption, "Subtitles") { onPanel(PlayerPanel.SUBTITLES) }
+            Box {
+                fun closeMenu() {
+                    moreOpen = false
+                    onMenuVisibility(false)
+                }
+                PlayerIconButton(Icons.Rounded.MoreVert, "Video options") {
+                    moreOpen = true
+                    onMenuVisibility(true)
+                }
+                DropdownMenu(expanded = moreOpen, onDismissRequest = ::closeMenu) {
+                    VideoMenuAction("Playback settings", Icons.Outlined.Tune, ::closeMenu) { onPanel(PlayerPanel.ALL) }
+                    VideoMenuAction("Sleep timer", Icons.Outlined.Bedtime, ::closeMenu, onSleepTimer)
+                    if (hasQueue) VideoMenuAction("Next up", Icons.AutoMirrored.Rounded.QueueMusic, ::closeMenu) { onPanel(PlayerPanel.QUEUE) }
+                    if (player.audioTracks.size > 1) {
+                        VideoMenuAction("Audio track", Icons.Rounded.Audiotrack, ::closeMenu) { onPanel(PlayerPanel.AUDIO) }
                     }
-                    videoSubtitle(player, media)?.let {
-                        Text(it, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    VideoMenuAction("Decoder · ${player.decoderMode.name}", Icons.Rounded.Build, ::closeMenu) { onPanel(PlayerPanel.DECODER) }
+                    VideoMenuAction("Video tools", Icons.Rounded.Build, ::closeMenu) { onPanel(PlayerPanel.TOOLS) }
+                    VideoMenuAction("Rotate orientation", Icons.Rounded.ScreenRotation, ::closeMenu, onOrientationLock)
+                    VideoMenuAction("Rotate video · ${videoRotation.label}", Icons.Rounded.ScreenRotationAlt, ::closeMenu, onRotateVideo)
+                    if (supportsPictureInPicture) {
+                        VideoMenuAction("Picture in picture", Icons.Rounded.PictureInPictureAlt, ::closeMenu, onPip)
                     }
+                    VideoMenuAction("Floating player", Icons.Outlined.FitScreen, ::closeMenu, onPopup)
+                    VideoMenuAction("Cast to TV", Icons.Outlined.Cast, ::closeMenu, onCast)
+                    VideoMenuAction("Listen as audio", Icons.Outlined.Headphones, ::closeMenu, onListenAsAudio)
+                    VideoMenuAction("Kids lock", Icons.Rounded.ChildCare, ::closeMenu, onKidsLock)
                 }
-                val modeLabel = when (player.decoderMode) {
-                    dev.vimivo.playback.MobileDecoderMode.HW -> "⚡ HW"
-                    dev.vimivo.playback.MobileDecoderMode.HW_PLUS -> "⚡ HW+"
-                    dev.vimivo.playback.MobileDecoderMode.SW -> "💻 SW"
-                }
-                val modeBgColor = when (player.decoderMode) {
-                    dev.vimivo.playback.MobileDecoderMode.HW_PLUS -> Color(0xFF064E3B)
-                    dev.vimivo.playback.MobileDecoderMode.HW -> Color(0xFF0C4A6E)
-                    dev.vimivo.playback.MobileDecoderMode.SW -> Color(0xFF1E293B)
-                }
-                val modeTextColor = when (player.decoderMode) {
-                    dev.vimivo.playback.MobileDecoderMode.HW_PLUS -> Color(0xFF34D399)
-                    dev.vimivo.playback.MobileDecoderMode.HW -> Color(0xFF38BDF8)
-                    dev.vimivo.playback.MobileDecoderMode.SW -> Color(0xFF94A3B8)
-                }
-                Surface(
-                    onClick = { onPanel(PlayerPanel.DECODER) },
-                    shape = RoundedCornerShape(8.dp),
-                    color = modeBgColor,
-                    contentColor = modeTextColor,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, modeTextColor.copy(alpha = 0.5f)),
-                    modifier = Modifier.padding(end = 4.dp),
-                ) {
-                    Text(
-                        modeLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
-                }
-                if (hasQueue) PlayerIconButton(Icons.AutoMirrored.Rounded.QueueMusic, "Next up") { onPanel(PlayerPanel.QUEUE) }
-                if (player.audioTracks.size > 1) PlayerIconButton(Icons.Rounded.Audiotrack, "Audio track") { onPanel(PlayerPanel.AUDIO) }
-                if (hasSubtitles) PlayerIconButton(Icons.Rounded.ClosedCaption, "Subtitles") { onPanel(PlayerPanel.SUBTITLES) }
-                PlayerIconButton(Icons.Rounded.Build, "Tools") { onPanel(PlayerPanel.TOOLS) }
-                if (supportsPictureInPicture) PlayerIconButton(Icons.Rounded.PictureInPictureAlt, "Picture in picture", onClick = onPip)
-                PlayerIconButton(Icons.Rounded.MoreVert, "Video options") { onPanel(PlayerPanel.ALL) }
             }
         }
 
         Row(
-            Modifier.align(Alignment.Center),
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
+            Modifier.align(Alignment.Center).widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 8.dp).then(interactionModifier),
+            horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PlayerIconButton(Icons.Rounded.SkipPrevious, "Previous", enabled = hasQueue && player.currentIndex > 0, size = 48, onClick = onPrevious)
-            PlayerIconButton(Icons.Rounded.Replay10, "Back 10 seconds", size = 48, onClick = { onSkip(-10) })
-            Surface(
-                onClick = onToggle,
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.42f),
-                contentColor = Color.White,
-                border = androidx.compose.foundation.BorderStroke(2.dp, MaterialTheme.colorScheme.primary),
-                modifier = Modifier.size(76.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        if (player.isPlaying) "Pause" else "Play",
-                        Modifier.size(44.dp),
-                    )
-                }
-            }
-            PlayerIconButton(Icons.Rounded.Forward10, "Forward 10 seconds", size = 48, onClick = { onSkip(10) })
-            PlayerIconButton(Icons.Rounded.SkipNext, "Next", enabled = hasQueue && player.currentIndex < player.queue.lastIndex, size = 48, onClick = onNext)
+            PlayerIconButton(Icons.Rounded.SkipPrevious, "Previous", enabled = hasQueue && player.currentIndex > 0, size = 24, onClick = onPrevious)
+            PlayerIconButton(Icons.Rounded.Replay10, "Back 10 seconds", size = 24, onClick = { onSkip(-10) })
+            MobilePlayButton(player.isPlaying, onToggle, onVideo = true)
+            PlayerIconButton(Icons.Rounded.Forward10, "Forward 10 seconds", size = 24, onClick = { onSkip(10) })
+            PlayerIconButton(Icons.Rounded.SkipNext, "Next", enabled = hasQueue && player.currentIndex < player.queue.lastIndex, size = 24, onClick = onNext)
         }
 
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(BottomScrim)) {
@@ -939,54 +910,43 @@ private fun VideoControls(
                         )
                     }
                 }
-                SettingsHandle { onPanel(PlayerPanel.ALL) }
-                VideoSeekBar(player, showRemaining, seekController, onToggleRemaining)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    PlayerIconButton(Icons.Rounded.Lock, "Lock screen controls", onClick = onLock)
-                    PlayerIconButton(Icons.Rounded.ChildCare, "Kids lock", onClick = onKidsLock)
-                    PlayerIconButton(
-                        Icons.Rounded.ScreenRotation,
-                        "Rotate orientation",
-                        onClick = onOrientationLock,
-                    )
-                    PlayerIconButton(
-                        Icons.Rounded.ScreenRotationAlt,
-                        if (videoRotation == VideoRotation.NONE) "Rotate video" else "Rotate video, now ${videoRotation.label}",
-                        onClick = onRotateVideo,
-                    )
-                    PlayerIconButton(Icons.Outlined.Bedtime, "Sleep timer", onClick = onSleepTimer)
-                    PlayerIconButton(Icons.Outlined.Headphones, "Listen as audio", onClick = onListenAsAudio)
-                    PlayerIconButton(Icons.Outlined.Cast, "Cast to TV", onClick = onCast)
-                    Spacer(Modifier.weight(1f))
-                    PlayerIconButton(Icons.Outlined.FitScreen, "Floating popup player", onClick = onPopup)
-                    Spacer(Modifier.width(4.dp))
-                    PlayerPill(Icons.Rounded.Speed, formatSpeed(player.speed), "Playback speed ${formatSpeed(player.speed)}") { onPanel(PlayerPanel.SPEED) }
-                    Spacer(Modifier.width(8.dp))
-                    PlayerPill(Icons.Rounded.AspectRatio, aspect.shortLabel, "Aspect ratio ${aspect.label}", onAspect)
+                Surface(
+                    modifier = interactionModifier,
+                    color = if (opaqueControls) Color(0xFF1B2230) else Color(0xE31B2230),
+                    contentColor = Color.White,
+                    shape = RoundedCornerShape(24.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = if (opaqueControls) 0.38f else 0.18f)),
+                ) {
+                    Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                        VideoSeekBar(player, showRemaining, seekController, onToggleRemaining)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            PlayerIconButton(Icons.Rounded.Lock, "Lock screen controls", onClick = onLock)
+                            Spacer(Modifier.weight(1f))
+                            PlayerPill(Icons.Rounded.Speed, formatSpeed(player.speed), "Playback speed ${formatSpeed(player.speed)}") {
+                                onPanel(PlayerPanel.SPEED)
+                            }
+                            Spacer(Modifier.width(6.dp))
+                            PlayerPill(Icons.Rounded.AspectRatio, aspect.shortLabel, "Aspect ratio ${aspect.label}", onAspect)
+                        }
+                    }
                 }
             }
         }
     }
 }
 
-/** A chevron with "Swipe up for settings": a tap or an upward swipe opens the playback settings. */
 @Composable
-private fun SettingsHandle(onOpen: () -> Unit) {
-    var drag by remember { mutableFloatStateOf(0f) }
-    Column(
-        Modifier.fillMaxWidth()
-            .pointerInput(Unit) {
-                detectVerticalDragGestures(
-                    onDragStart = { drag = 0f },
-                    onDragEnd = { if (drag < -40f) onOpen() },
-                ) { _, amount -> drag += amount }
-            }
-            .clickable(onClickLabel = "Open playback settings", onClick = onOpen),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(Icons.Rounded.KeyboardArrowUp, null, tint = Color.White.copy(alpha = 0.8f))
-        Text("Swipe up for settings", color = Color.White.copy(alpha = 0.6f), style = MaterialTheme.typography.labelSmall)
-    }
+private fun VideoMenuAction(
+    label: String,
+    icon: ImageVector,
+    onDismiss: () -> Unit,
+    onClick: () -> Unit,
+) {
+    DropdownMenuItem(
+        text = { Text(label) },
+        leadingIcon = { Icon(icon, null) },
+        onClick = { onDismiss(); onClick() },
+    )
 }
 
 @Composable
@@ -1010,14 +970,15 @@ private fun VideoSeekBar(
             bufferedPositionMillis = player.bufferedPositionMillis,
             seekController = seekController,
             alwaysShowThumb = true,
-            playedColor = MaterialTheme.colorScheme.primary,
+            playedColor = Color.White,
             modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
         )
         Text(
             if (showRemaining) "−" + formatVideoTime((player.durationMillis - displayedMillis).coerceAtLeast(0)) else formatVideoTime(player.durationMillis),
             color = Color.White,
             style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TABULAR_FIGURES),
-            modifier = Modifier.clickable(onClickLabel = "Toggle remaining time", onClick = onToggleRemaining),
+            modifier = Modifier
+                .clickable(enabled = player.durationMillis > 0, onClickLabel = "Toggle remaining time", onClick = onToggleRemaining),
         )
     }
 }
@@ -1042,7 +1003,7 @@ private fun PlayerPill(icon: ImageVector, label: String, description: String, on
         shape = CircleShape,
         color = Color.White.copy(alpha = 0.14f),
         contentColor = Color.White,
-        modifier = Modifier.semantics { contentDescription = description },
+        modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = description },
     ) {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, Modifier.size(18.dp))
@@ -1213,7 +1174,7 @@ private fun Activity.setWindowBrightness(value: Float) {
     window.attributes = window.attributes.apply { screenBrightness = value }
 }
 
-private fun formatSpeed(speed: Float): String =
+internal fun formatSpeed(speed: Float): String =
     if (speed % 1f == 0f) "%.1f×".format(speed) else "%s×".format(speed.toString().trimEnd('0'))
 
 @Composable
@@ -1413,8 +1374,8 @@ private fun SpeedControls(speed: Float, onSpeed: (Float) -> Unit, showHeading: B
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(PlaybackSpeeds.PRESETS.size) { index ->
-            val value = PlaybackSpeeds.PRESETS[index]
+        items(RustPlaybackSpeeds.presets.size) { index ->
+            val value = RustPlaybackSpeeds.presets[index]
             FilterChip(selected = abs(speed - value) < 0.01f, onClick = { onSpeed(value) }, label = { Text(formatSpeed(value)) })
         }
     }

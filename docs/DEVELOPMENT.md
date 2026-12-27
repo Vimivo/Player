@@ -12,6 +12,14 @@ This document is the authoritative onboarding guide for developing, testing, and
 - **Gradle**: Managed via project wrapper (`./gradlew`). Do not use arbitrary global Gradle installations.
 
 ### Android
+
+Install Rust and the targets used by the APK before the first Gradle build. Gradle builds the Rust library automatically with the same Android NDK version used by the libmpv bridge.
+
+```bash
+rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+cargo install cargo-ndk --version 4.1.2 --locked
+sdkmanager 'ndk;27.1.12297006'
+```
 - **Android SDK Platform 36**: Compile SDK 36, Target SDK 36, Minimum SDK 26 (Android 8.0 Oreo).
 - **Build Tools**: `36.0.0` or higher.
 - **Android Studio**: Ladybug / Meerkat or compatible with Android Gradle Plugin 8.13.
@@ -98,18 +106,25 @@ This runs:
 ./gradlew :androidApp:assembleDebug
 # Output: androidApp/build/outputs/apk/debug/androidApp-debug.apk
 
-# Assemble release bundle (requires release keystore)
+# Assemble release bundle (unsigned without signing credentials)
 ./gradlew :androidApp:bundleRelease
 ```
 
 ### iOS Application (`iosApp`)
 ```shell
-# Compile shared framework for iOS Simulator
-./gradlew :shared:compileKotlinIosSimulatorArm64
+# Build the local XCFramework used by the current Xcode project
+rustup target add aarch64-apple-ios-sim aarch64-apple-ios aarch64-apple-ios-macabi
+bash scripts/build_rust_apple.sh
 
-# Open Xcode workspace for native SwiftUI app
-open iosApp/VimivoApp.xcodeproj
+# Open the native SwiftUI project
+open iosApp/iosApp.xcodeproj
 ```
+
+The Rust XCFramework is generated locally and in `ios.yml`. Build it before opening Xcode from a clean checkout. Xcode loads it through the `VimivoCoreRust` Swift package. The Swift app uses AVFoundation by default. Install the optional VimivoMedia framework when testing fallback codecs such as MKV and AVI.
+
+### Release candidate packaging
+
+The release candidate workflow calls the Android, macOS, Windows and Linux quality workflows and stages their installer artifacts. The desktop packages build from `desktopApp`. Their application versions come from the app build settings. Set those versions before staging a candidate with a new version. The iOS unsigned archive is produced separately by `ios.yml`. Candidate publication is opt-in and the official publish workflow verifies the staged manifest version and checksums.
 
 ---
 
@@ -128,13 +143,28 @@ open iosApp/VimivoApp.xcodeproj
 
 ## 5. Troubleshooting & Diagnostics
 
-### Missing `libmpv` on macOS
-If running `./gradlew :desktopApp:run` fails with `UnsatisfiedLinkError: Unable to load library 'mpv'`:
+### CPU and memory during verification
+
+`scripts/verify_all.sh` runs checks sequentially with two Gradle, Cargo, and Xcode build workers by default. Set `VIMIVO_VERIFY_JOBS=1` for a quieter run or select a higher number on a dedicated build host. Run `scripts/verify_android_min_sdk.sh` separately for the API 26 emulator gate.
+
+Measure idle and steady playback with a packaged desktop app and local audio and video fixtures at least 20 seconds long. The script gives each run fresh application data and reports the player process's CPU and resident memory.
+
 ```shell
-brew install mpv
-# Or specify explicit dylib path:
-./gradlew :desktopApp:run -Dvimivo.mpv.library=$(brew --prefix mpv)/lib/libmpv.dylib
+python3 scripts/measure_desktop_resources.py \
+  --binary desktopApp/build/compose/binaries/main/app/Vimivo.app/Contents/MacOS/Vimivo \
+  --audio testmedia/mpris_check.mp3 --video /path/to/long-local-test-video.mp4
 ```
+
+### Missing `libmpv` on macOS
+
+Use the pinned LGPL package when the system libmpv or one of its dependencies is missing.
+
+```shell
+python3 scripts/build_media/fetch_media.py --target macos-universal --dest "$PWD/build/vimivo-media"
+VIMIVO_MPV_PREFIX="$PWD/build/vimivo-media" ./gradlew :desktopApp:run
+```
+
+The same prefix works with `scripts/verify_all.sh`, desktop tests and macOS packaging.
 
 ### Android SDK Missing or Wrong Version
 Ensure `ANDROID_HOME` or `local.properties` is configured correctly:

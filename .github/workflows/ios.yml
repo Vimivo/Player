@@ -1,6 +1,7 @@
 name: iOS & iPadOS Quality & Archive
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
@@ -15,38 +16,36 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Validate Gradle wrapper
-        uses: gradle/actions/wrapper-validation@v4
-
-      - name: Set up Java 17
-        uses: actions/setup-java@v4
+      - name: Set up Rust for Apple targets
+        uses: dtolnay/rust-toolchain@stable
         with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+          targets: aarch64-apple-ios-sim,aarch64-apple-ios,aarch64-apple-ios-macabi
 
       - name: Select Xcode version
         run: |
           sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
           xcodebuild -version
 
-      - name: Compile Kotlin Multiplatform shared framework
-        run: ./gradlew :shared:linkReleaseFrameworkIosSimulatorArm64
+      - name: Build Rust Apple XCFramework
+        run: bash scripts/build_rust_apple.sh
 
       - name: Run iOS Simulator unit tests
         run: |
-          # Discover an available iPhone simulator
-          SIM_NAME=$(xcrun simctl list devices available | grep -E "iPhone (15|16|17)" | head -n 1 | sed -E 's/^[[:space:]]*([^(]+) \(.*/\1/')
-          if [ -z "$SIM_NAME" ]; then
-            SIM_NAME="iPhone 16"
+          SIM_ID=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next((device["udid"] for runtime, entries in devices.items() if ".iOS-" in runtime
+                      for device in entries if device["name"].startswith("iPhone ")), ""))
+          ')
+          if [ -z "$SIM_ID" ]; then
+            echo "No available iPhone simulator"
+            exit 1
           fi
-          echo "Running tests on simulator: $SIM_NAME"
           xcodebuild test \
             -project iosApp/iosApp.xcodeproj \
             -scheme iosApp \
-            -destination "platform=iOS Simulator,name=$SIM_NAME" \
+            -parallel-testing-enabled NO \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
 
@@ -60,6 +59,11 @@ jobs:
             -destination "generic/platform=iOS" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO
+
+      - name: Verify the archive targets iOS 16
+        run: |
+          app_plist=build/artifacts/Vimivo.xcarchive/Products/Applications/iosApp.app/Info.plist
+          test "$(plutil -extract MinimumOSVersion raw "$app_plist")" = 16.0
 
       - name: Calculate archive checksum
         run: |

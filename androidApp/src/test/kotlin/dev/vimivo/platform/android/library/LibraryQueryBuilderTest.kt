@@ -12,6 +12,27 @@ import org.junit.Test
 
 class LibraryQueryBuilderTest {
     @Test
+    fun externalSearchKeepsPrivateFoldersOutAndUsesLocalAudio() {
+        val query = externalAudioQuery("  Solaris  ", setOf("Private/"))
+        val sql = LibraryQueryBuilder.page(query)
+        val bindings = RecordingProgram().also(sql::bindTo).values
+
+        assertEquals("AUDIO", bindings[1])
+        assertEquals("Private/", bindings[2])
+        assertEquals("Solaris%", bindings[3])
+        assertTrue(sql.sql.contains("folderPath NOT IN (?)"))
+    }
+
+    @Test
+    fun emptyExternalSearchPrefersRecentlyPlayedAudio() {
+        val query = externalAudioQuery("  ", emptySet())
+        val sql = LibraryQueryBuilder.page(query).sql
+
+        assertTrue(sql.contains("ORDER BY lastPlayedAtEpochMillis DESC"))
+        assertFalse(sql.contains("LIKE ?"))
+    }
+
+    @Test
     fun pageBuildsParameterizedSearchAndPagingQuery() {
         val query = LibraryQuery(
             text = "100%_mix",

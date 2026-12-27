@@ -50,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -79,6 +80,7 @@ class MpvPlayerEngine : PlayerEngine {
     private var native: MpvNative? = null
     private var context: Pointer? = null
     private var polling: Job? = null
+    private val pollWakeup = Channel<Unit>(Channel.CONFLATED)
     private var renderer: DesktopVideoRenderer? = null
     private var videoSurface: Canvas? = null
     private var hwdecMode: HardwareAccelerationMode = HardwareAccelerationMode.AUTO
@@ -226,6 +228,7 @@ class MpvPlayerEngine : PlayerEngine {
         userStopped = false
         userPaused = false
         setProperty("pause", "no")
+        pollWakeup.trySend(Unit)
     }
 
     override fun pause() = runCatching {
@@ -233,6 +236,7 @@ class MpvPlayerEngine : PlayerEngine {
         userPaused = true
         if (context != null) {
             setProperty("pause", "yes")
+            pollWakeup.trySend(Unit)
         }
     }
 
@@ -262,10 +266,12 @@ class MpvPlayerEngine : PlayerEngine {
         } else {
             setProperty("start", (positionMillis / 1_000.0).toString())
         }
+        pollWakeup.trySend(Unit)
     }
     override fun setPlaybackSpeed(speed: Float) = action {
         require(speed in capabilities.supportedSpeedRange)
         setProperty("speed", speed.toString())
+        pollWakeup.trySend(Unit)
     }
     override fun setVolume(volume: Float) = action {
         require(volume in 0f..capabilities.maxVolume) { "Volume must be between 0 and ${capabilities.maxVolume}" }
@@ -286,6 +292,7 @@ class MpvPlayerEngine : PlayerEngine {
     private fun trackAction(block: () -> Unit) = action {
         block()
         trackListChanged = true
+        pollWakeup.trySend(Unit)
     }
     override fun setSubtitleDelay(delayMillis: Long) = action {
         setProperty("sub-delay", (delayMillis / 1_000.0).toString())
@@ -300,6 +307,7 @@ class MpvPlayerEngine : PlayerEngine {
     override fun frameStep(forward: Boolean): Result<Unit> = action {
         userPaused = true
         command(if (forward) "frame-step" else "frame-back-step")
+        pollWakeup.trySend(Unit)
     }
 
     override fun setDeinterlace(enabled: Boolean): Result<Unit> =
@@ -621,10 +629,11 @@ class MpvPlayerEngine : PlayerEngine {
 
     /**
      * Native renderers read the canvas peer, which only exists once the canvas is in a showing window, so the
-     * renderer is attached lazily: video waits briefly for the surface, audio and streams never block on it.
+     * renderer is attached lazily: video waits briefly for the surface, streams never block on it.
      * A failed attach leaves the libmpv context usable and is retried on the next open.
      */
     private suspend fun attachRendererIfPossible(media: MediaItem) {
+        if (media.kind == MediaKind.AUDIO) return
         val surface = videoSurface
         val created = context
         if (renderer != null || surface == null || created == null) return
@@ -638,6 +647,18 @@ class MpvPlayerEngine : PlayerEngine {
         val videoRenderer = DesktopVideoRendererFactory.create(desktopPlatform)
         synchronized(nativeLock) { videoRenderer.attach(surface, created) }
         renderer = videoRenderer
+    }
+
+    private fun releaseMacRendererForAudio(expectedSession: Long) {
+        if (desktopPlatform != DesktopPlatform.MACOS || renderer == null) return
+        val media = mutableState.value.media?.takeIf { it.kind == MediaKind.AUDIO } ?: return
+        synchronized(nativeLock) {
+            if (sessionGeneration != expectedSession || stringProperty("path") != mpvTarget(media.uri)) return
+            // Wait for the audio file and its tracks. Freeing a render context while a video still uses it aborts it.
+            if (stringProperty("current-tracks/audio/id") == null || stringProperty("current-tracks/video/id") != null) return
+            renderer?.detach()
+            renderer = null
+        }
     }
 
     private fun ensureInitialized() = synchronized(nativeLock) {
@@ -713,7 +734,9 @@ class MpvPlayerEngine : PlayerEngine {
                 var cachedAudio: List<TrackInfo> = emptyList()
                 var cachedVideo: List<TrackInfo> = emptyList()
                 var cachedSubtitle: List<TrackInfo> = emptyList()
-                var cachedTags = PlaybackMetadata()
+                val emptyTags = PlaybackMetadata()
+                var cachedTags = emptyTags
+                var fastTagReads = 0
                 var iteration = 0L
                 var everLoaded = false
                 val openedAt = TimeSource.Monotonic.markNow()
@@ -725,7 +748,7 @@ class MpvPlayerEngine : PlayerEngine {
                     val duration = doubleProperty("duration")?.times(1_000)?.toLong()
                     val position = doubleProperty("time-pos")?.times(1_000)?.toLong()?.coerceAtLeast(0) ?: 0
                     val paused = flagProperty("pause") ?: true
-                    if (preparedNext.pending != null && stringProperty("playlist-pos")?.toIntOrNull() == 1 &&
+                    if (preparedNext.pending != null && longProperty("playlist-pos") == 1L &&
                         adoptPreparedNext(expectedSession)
                     ) {
                         return@launch // adoptPreparedNext started the poll for the next file
@@ -735,16 +758,21 @@ class MpvPlayerEngine : PlayerEngine {
                     val cacheDurationMs = doubleProperty("demuxer-cache-time")?.times(1_000)?.toLong() ?: 0L
                     val bufferedPosition = position + cacheDurationMs
 
-                    val currentTrackCount = stringProperty("track-list/count")?.toIntOrNull() ?: 0
-                    trackWatcher.refresh(trackReader, currentTrackCount, iteration, trackListChanged)?.let { lists ->
+                    val currentTrackCount = longProperty("track-list/count")?.toInt() ?: 0
+                    if (currentTrackCount > 0) releaseMacRendererForAudio(expectedSession)
+                    val refreshed = trackWatcher.refresh(trackReader, currentTrackCount, iteration, trackListChanged)
+                    refreshed?.let { lists ->
                         trackListChanged = false
                         cachedAudio = lists.audio
                         cachedVideo = lists.video
                         cachedSubtitle = lists.subtitle
-                        cachedTags = fileTags()
                     }
-                    // Tags appear a moment after the track list; retry until they do so integrations update promptly.
-                    if (cachedTags == PlaybackMetadata() && currentTrackCount > 0) cachedTags = fileTags()
+                    // Retry late tags during startup, then use the track refresh cadence for untagged files.
+                    val retryMissingTags = cachedTags == emptyTags && fastTagReads < 4
+                    if (currentTrackCount > 0 && (refreshed != null || retryMissingTags)) {
+                        cachedTags = fileTags()
+                        fastTagReads++
+                    }
 
                     // Track lists only exist once a demuxer opened the file, so this separates "loading" from "failed".
                     if (duration != null || (!idle && currentTrackCount > 0)) everLoaded = true
@@ -793,12 +821,13 @@ class MpvPlayerEngine : PlayerEngine {
                             sessionId = expectedSession,
                         )
                     }
-                    val pollDelay = when (status) {
-                        PlaybackStatus.Completed, is PlaybackStatus.Error -> 1000L
-                        PlaybackStatus.Paused, PlaybackStatus.Ready -> 500L
+                    val pollDelay = when {
+                        seeking -> 50L
+                        status == PlaybackStatus.Completed || status is PlaybackStatus.Error -> 1000L
+                        status == PlaybackStatus.Paused || status == PlaybackStatus.Ready -> 500L
                         else -> 250L
                     }
-                    delay(pollDelay)
+                    withTimeoutOrNull(pollDelay) { pollWakeup.receive() }
                 }
             }
         }
@@ -908,6 +937,7 @@ class MpvPlayerEngine : PlayerEngine {
             closing?.afterVideoOutputChange()
             context = null
             native = null
+            nativeBuffer.close()
         }
         scope.cancel()
         mutableState.value = PlaybackState(engine = id)

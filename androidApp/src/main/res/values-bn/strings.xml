@@ -96,4 +96,6 @@
     <string name="component_source">উৎস</string>
     <string name="lgpl_text">GNU LGPL ২.১ পাঠ্য</string>
     <string name="close_notices">বন্ধ করুন</string>
+    <string name="no_matching_songs">আপনার লাইব্রেরিতে মিলে যাওয়া গান নেই</string>
+    <string name="media_search_unavailable">লাইব্রেরিতে খোঁজা যায়নি</string>
 </resources>

@@ -1,63 +1,28 @@
-# Vimivo Rust Core & Multiplatform Native Architecture
+# Vimivo Rust Core and Platform Migration
 
-This document describes the unified Rust core architecture for Vimivo, bridging high-performance, memory-safe media logic to platform-native user interfaces across **iOS**, **macOS**, **Android**, **Windows**, and **Linux**.
+The target architecture uses Rust for portable business logic. Android uses Kotlin and Compose, iOS and macOS use SwiftUI, and Windows and Linux use a Rust UI. Native adapters own decoding, rendering, filesystem access, permissions, and OS media controls.
 
----
+| Platform | Current production app | Remaining migration |
+|---|---|---|
+| Android | Kotlin/Compose with Media3 and a libmpv fallback. Resume decisions and speed presets call Rust. | Move queue policy, library indexing and search, playlists, settings, and persistence into Rust. Import existing Room and DataStore data with a versioned migration. |
+| iOS | SwiftUI with AVPlayer and optional libmpv. Rust handles library storage, queue, resume decisions, speed presets, and media utilities. | Move remaining portable logic from Swift, including playlist import and library classification. Keep security-scoped URLs and playback services in the Apple adapter. |
+| macOS | Compose Desktop and libmpv. The SwiftUI/Rust Mac Catalyst configuration builds for Apple Silicon. | Validate the Swift app at runtime, implement desktop feature parity, migrate the desktop library, and verify Apple Silicon and Intel packaging. |
+| Windows and Linux | Compose Desktop and libmpv. | Connect the Rust/Slint prototype to actual playback, implement library and desktop integration parity, and run native installer and upgrade checks. |
 
-## 1. System Overview
-
-```
-                    ┌─────────────────────────────────────────────────────┐
-                    │                   PLATFORM UIs                      │
-                    ├──────────────────┬─────────────────┬────────────────┤
-                    │   iOS & macOS    │     Android     │ Windows & Linux│
-                    │   (Swift /       │   (Kotlin /     │   (Rust UI /   │
-                    │    SwiftUI)      │ Jetpack Compose)│     Slint)     │
-                    └─────────┬────────┴────────┬────────┴────────┬───────┘
-                              │                 │                 │
-                              │ (UniFFI/Swift)  │ (UniFFI/JNI)    │ (In-Process Call)
-                              ▼                 ▼                 ▼
-                    ┌─────────────────────────────────────────────────────┐
-                    │            crates/vimivo-ffi (UniFFI)               │
-                    └──────────────────────────┬──────────────────────────┘
-                                               │
-                                               ▼
-┌─────────────────────────────────────────────────────────────────────────────────┐
-│                      crates/vimivo-core (Pure Rust Crate)                       │
-├───────────────────┬───────────────────┬───────────────────┬─────────────────────┤
-│  Database & State │ PlayQueue & Logic │ Audio DSP & Tags  │ Parsers & Utilities │
-│  • SQLite v6      │  • Navigation     │  • 10-Band EQ     │  • TitleParser      │
-│  • Migrations 1-6 │  • Shuffle/Repeat │  • ReplayGain     │  • LrcLyricsParser  │
-│  • Media Items    │  • Insert/Remove  │  • Clipping Guard │  • PlaylistM3u      │
-│  • Playlists/Favs │  • Index Bounds   │  • RBJ Biquad     │  • Natural Order    │
-└───────────────────┴───────────────────┴───────────────────┴─────────────────────┘
-```
-
----
-
-## 2. Workspace Organization
-
-The project contains a standard Cargo workspace at the root:
-
-| Crate | Purpose | Dependencies | Target Consumer |
-|---|---|---|---|
-| `crates/vimivo-core` | Core business logic, SQLite v6 persistence, playback state machine, audio DSP (10-band EQ, ReplayGain), offline title & LRC lyrics parsers. | `rusqlite` (bundled), `regex`, `rand`, `serde`, `thiserror` | `vimivo-ffi`, `vimivo-desktop` |
-| `crates/vimivo-ffi` | UniFFI binding layer generating typed Swift and Kotlin bindings from Rust structs and methods. | `vimivo-core`, `uniffi`, `thiserror` | `iosApp` (Swift), `androidApp` (Kotlin) |
-| `crates/vimivo-desktop` | 100% Rust native GUI application for Windows and Linux built with Slint. | `vimivo-core`, `slint` | Windows & Linux executables |
-
----
+The Rust workspace contains `crates/vimivo-core` for portable logic, `crates/vimivo-ffi` for Kotlin and Swift bindings, and `crates/vimivo-desktop` for the Slint prototype. The prototype uses a simulated playback timer. The signed or installable desktop artifacts continue to come from `desktopApp`.
 
 ## 3. Core Modules in `vimivo-core`
 
 ### 3.1 Database & Migrations (`src/db.rs`)
 - Embeds full SQLite engine (zero external C library dependencies).
-- Authoritative forward migrations (Versions 1 through 6):
+- Authoritative forward migrations (Versions 1 through 7):
   - v1: `media_items`, `playlists`, `playlist_items`, `favorites`, `playback_history`, `bookmarks`, `settings`
   - v2: `lyrics` storage
   - v3: `playback_positions` resume checkpoints
   - v4: `user_metadata_overrides` non-destructive tag overrides
   - v5: Performance indexes (`idx_media_artist`, `idx_media_album`, `idx_media_folder`)
   - v6: `smart_playlists`
+  - v7: security-scoped media bookmark data
 
 ### 3.2 Playback Queue (`src/queue.rs`)
 - Pure-logic queue state machine (`PlayQueue`).
@@ -103,48 +68,8 @@ The project contains a standard Cargo workspace at the root:
 
 ---
 
-## 4. Platform UI Bindings & Build Pipelines
+## 4. Building the platform bindings
 
-### 4.1 iOS & macOS (Swift / SwiftUI)
-- Built and packaged via `scripts/build_rust_apple.sh`:
-  - Compiles for iOS Simulator (`aarch64-apple-ios-sim`), iOS Device (`aarch64-apple-ios`), and macOS (`aarch64-apple-darwin`).
-  - Bundles headers and creates universal `iosApp/Frameworks/VimivoCoreRustFFI.xcframework`.
-- Exported as a Swift Package in `iosApp/VimivoCoreRust/` with `Package.swift`:
-  ```swift
-  // swift-tools-version:5.9
-  import PackageDescription
-
-  let package = Package(
-      name: "VimivoCoreRust",
-      platforms: [.iOS(.v16), .macOS(.v12)],
-      products: [.library(name: "VimivoCoreRust", targets: ["VimivoCoreRust"])],
-      targets: [
-          .binaryTarget(name: "VimivoCoreRustFFI", path: "../Frameworks/VimivoCoreRustFFI.xcframework"),
-          .target(name: "VimivoCoreRust", dependencies: ["VimivoCoreRustFFI"], path: ".", sources: ["vimivo_ffi.swift"], publicHeadersPath: ".")
-      ]
-  )
-  ```
-- In Swift / SwiftUI:
-  ```swift
-  import VimivoCoreRust
-
-  let db = try FfiDatabase.open(path: databasePath)
-  let items = try db.queryItems(searchText: "Solaris")
-  let queue = FfiPlayQueue()
-  queue.replace(ids: items.map { $0.id }, startIndex: 0)
-  ```
-
-### 4.2 Android (Kotlin / Jetpack Compose)
-- Built via `scripts/build_rust_android.sh` using `cargo-ndk`:
-  - Compiles `libvimivo_ffi.so` for target ABIs (`arm64-v8a` and `x86_64`).
-  - Automatically outputs to `androidApp/src/main/jniLibs/{arm64-v8a,x86_64}/libvimivo_ffi.so`.
-- Kotlin bindings generated into `androidApp/src/main/java/dev/vimivo/core/rust/uniffi/vimivo_ffi/vimivo_ffi.kt`.
-- Uses JNA (`net.java.dev.jna:jna`) configured in `androidApp/build.gradle.kts`.
-- Verified packaging with `./gradlew :androidApp:assembleDebug` producing 100% self-contained APK.
-
-### 4.3 Windows & Linux (Rust + Slint)
-- Pure Rust execution:
-  ```bash
-  cargo run -p vimivo-desktop
-  ```
-- Slint compiles declarative `ui/appwindow.slint` into high-performance native machine code utilizing OpenGL, DirectX (on Windows), or Wayland/X11 (on Linux).
+- Android Gradle builds and packages `libvimivo_ffi.so` for arm64-v8a, armeabi-v7a, and x86_64 using the pinned Android NDK. The API 26 emulator gate exercises the Rust bridge. See [development setup](DEVELOPMENT.md#android).
+- `scripts/build_rust_apple.sh` builds the device, simulator, and Catalyst slices into `iosApp/Frameworks/VimivoCoreRustFFI.xcframework`. The Swift package selects the active slice.
+- To regenerate bindings after changing the Rust FFI, build the host cdylib and bindgen with `cargo build --locked -p vimivo-ffi --features bindgen`. Invoke `target/debug/uniffi-bindgen generate --library <host cdylib> --language <kotlin or swift> --out-dir <directory> --no-format` for both languages. Update the Kotlin file under `androidApp/src/main/java` and the Swift file and C header under `iosApp/VimivoCoreRust`.

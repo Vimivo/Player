@@ -52,6 +52,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.roundToLong
@@ -167,7 +168,6 @@ class Media3PlayerEngine(
         )
         player.setMediaItem(MediaItem.fromUri(Uri.parse(media.uri)), startPositionMillis)
         player.prepare()
-        startPositionUpdates()
     }
 
     /**
@@ -399,7 +399,12 @@ class Media3PlayerEngine(
         positionJob?.cancel()
         positionJob = scope.launch {
             while (isActive) {
-                publishState()
+                mutableState.update {
+                    it.copy(
+                        positionMillis = player.currentPosition.coerceAtLeast(0),
+                        bufferedPositionMillis = player.bufferedPosition.coerceAtLeast(0),
+                    )
+                }
                 delay(POSITION_UPDATE_MILLIS)
             }
         }

@@ -1,9 +1,11 @@
 name: Android Quality & Packaging
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -27,6 +29,15 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Set up Android Rust build tools
+        run: |
+          cargo install cargo-ndk --version 4.1.2 --locked
+          sdkmanager 'ndk;27.1.12297006'
+
       - name: Restore the LGPL media package cache
         # libmpv + FFmpeg for the fallback engine (ADR-005): Gradle's fetchAndroidMedia downloads the package pinned
         # in scripts/build_media/media.lock from our own release and verifies its SHA-256.
@@ -38,6 +49,11 @@ jobs:
       - name: Unit tests, static analysis, lint, and debug build
         run: ./gradlew testDebugUnitTest detekt lintDebug :androidApp:assembleDebug
 
+      - name: Verify app startup, navigation, migrations and Rust bindings on Android API 26
+        run: |
+          sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+          bash scripts/verify_android_min_sdk.sh
+
       - name: Assemble release APK and App Bundle
         run: ./gradlew :androidApp:assembleRelease :androidApp:bundleRelease
 
@@ -46,18 +62,13 @@ jobs:
           mkdir -p build/artifacts
           apkPath=$(find androidApp/build/outputs/apk/release -name "*.apk" | head -n 1)
           aabPath=$(find androidApp/build/outputs/bundle/release -name "*.aab" | head -n 1)
-          if [ -f "$apkPath" ]; then
-            cp "$apkPath" build/artifacts/
-            apkName=$(basename "$apkPath")
-            sha256sum "build/artifacts/$apkName" | awk '{print $1}' > "build/artifacts/${apkName}.sha256"
-            echo "APK SHA-256: $(cat build/artifacts/${apkName}.sha256)"
-          fi
-          if [ -f "$aabPath" ]; then
-            cp "$aabPath" build/artifacts/
-            aabName=$(basename "$aabPath")
-            sha256sum "build/artifacts/$aabName" | awk '{print $1}' > "build/artifacts/${aabName}.sha256"
-            echo "AAB SHA-256: $(cat build/artifacts/${aabName}.sha256)"
-          fi
+          test -f "$apkPath"
+          test -f "$aabPath"
+          for package in "$apkPath" "$aabPath"; do
+            filename=$(basename "$package")
+            cp "$package" build/artifacts/
+            sha256sum "$package" | awk '{print $1}' > "build/artifacts/${filename}.sha256"
+          done
 
       - name: Upload Android distribution artifacts
         uses: actions/upload-artifact@v4

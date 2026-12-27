@@ -134,7 +134,7 @@ public struct PlaylistView: View {
     }
 
     private func readAndImportM3U(url: URL) {
-        guard let text = try? String(contentsOf: url, encoding: .utf8) ?? String(contentsOf: url, encoding: .isoLatin1) else { return }
+        guard let text = try? M3UPlaylistManager.readText(from: url) else { return }
         let defaultName = url.deletingPathExtension().lastPathComponent
         let parsed = M3UPlaylistManager.parseM3U(content: text, defaultName: defaultName)
         for item in parsed.items {

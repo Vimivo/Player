@@ -38,7 +38,7 @@ use vimivo_core::audio::{
     EqualizerPreset as CoreEqPreset, EqualizerPresets as CoreEqPresets,
 };
 use vimivo_core::playback_policy::{
-    ResumePolicy as CoreResumePolicy, VideoRotation as CoreVideoRotation,
+    PlaybackSpeeds, ResumePolicy as CoreResumePolicy, VideoRotation as CoreVideoRotation,
     SnapshotNaming as CoreSnapshotNaming, SnapshotFormat as CoreSnapshotFormat,
 };
 use vimivo_core::sleep_timer::{
@@ -1637,6 +1637,11 @@ pub fn mpv_delay_property(delay_ms: i64, is_subtitle: bool) -> FfiMpvProperty {
 // ---------------------------------------------------------------------------
 // Resume Policy & Playback Preferences
 // ---------------------------------------------------------------------------
+
+#[uniffi::export]
+pub fn playback_speed_presets() -> Vec<f32> {
+    PlaybackSpeeds::PRESETS.to_vec()
+}
 
 #[uniffi::export]
 pub fn calculate_resume_start_position(

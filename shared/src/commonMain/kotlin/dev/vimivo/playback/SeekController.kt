@@ -16,11 +16,13 @@ fun interface SeekSink {
  * @property scrubMillis the drag position while a drag is in progress.
  * @property pendingMillis the target of the last exact seek, until the engine confirms it landed.
  * @property seeksIssued how many seeks were sent to the engine (exact + keyframe), for tests and diagnostics.
+ * @property canSeek whether the engine reported a seekable item with a known duration.
  */
 data class SeekState(
     val scrubMillis: Long? = null,
     val pendingMillis: Long? = null,
     val seeksIssued: Long = 0,
+    val canSeek: Boolean = false,
 ) {
     /** The position the timeline must draw, or null to draw the engine's (interpolated) position. */
     val overrideMillis: Long? get() = scrubMillis ?: pendingMillis
@@ -52,13 +54,12 @@ class SeekController(
     val current: SeekState get() = mutableState.value
 
     private var durationMillis: Long? = null
-    private var seekable = false
     private var pendingSinceMillis = 0L
     private var lastDragSeekMillis = Long.MIN_VALUE
     private var lastDragSeekTarget: Long? = null
 
     /** False for unknown durations and live/unseekable sources: clicks and drags are then ignored. */
-    val canSeek: Boolean get() = seekable && (durationMillis ?: 0L) > 0L
+    val canSeek: Boolean get() = current.canSeek
 
     /**
      * Feed every engine report. Returns true when this report confirmed the pending seek: the caller then restarts
@@ -72,18 +73,31 @@ class SeekController(
         nowMillis: Long,
     ): Boolean {
         this.durationMillis = durationMillis?.takeIf { it > 0 }
-        seekable = isSeekable
-        val pending = mutableState.value.pendingMillis ?: return false
+        val enabled = isSeekable && this.durationMillis != null
+        val old = current
+        if (!enabled) {
+            lastDragSeekTarget = null
+            if (old.canSeek || old.overrideMillis != null) {
+                mutableState.value = old.copy(canSeek = false, scrubMillis = null, pendingMillis = null)
+            }
+            return old.pendingMillis != null
+        }
+        val pending = old.pendingMillis
+        if (pending == null) {
+            if (!old.canSeek) mutableState.value = old.copy(canSeek = true)
+            return false
+        }
         val landed = !isSeeking && abs(positionMillis - pending) <= confirmToleranceMillis
         // An engine that clamps the target (past the end, a damaged index) never reports it; stop holding then.
         val gaveUp = !isSeeking && nowMillis - pendingSinceMillis >= confirmTimeoutMillis
         if (!landed && !gaveUp) return false
-        mutableState.value = mutableState.value.copy(pendingMillis = null)
+        mutableState.value = old.copy(pendingMillis = null)
         return true
     }
 
     /** Forget any hold, e.g. when a new file opens. */
     fun reset() {
+        durationMillis = null
         lastDragSeekTarget = null
         mutableState.value = SeekState(seeksIssued = mutableState.value.seeksIssued)
     }
@@ -139,10 +153,8 @@ class SeekController(
     private fun issueExact(target: Long, nowMillis: Long) {
         pendingSinceMillis = nowMillis
         lastDragSeekTarget = null
+        mutableState.value = current.copy(scrubMillis = null, pendingMillis = target, seeksIssued = current.seeksIssued + 1)
         sink.seek(target, exact = true)
-        mutableState.value = mutableState.value.let {
-            it.copy(scrubMillis = null, pendingMillis = target, seeksIssued = it.seeksIssued + 1)
-        }
     }
 
     private fun clamp(target: Long): Long? {

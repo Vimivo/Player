@@ -35,7 +35,7 @@ python3 scripts/build_media/verify.py out/vimivo-media-*-macos-universal
 | `linux` | Ubuntu 22.04 container | Needs the distribution's X11, EGL, VA-API, PulseAudio, ALSA, fontconfig and OpenSSL development packages. These libraries are not shipped. |
 | `windows` | Ubuntu, cross-compiling with mingw-w64 (POSIX threads) | Uses `.github/workflows/build-media.yml`. |
 
-The `build-media.yml` workflow builds all three targets and verifies each one on its own OS.
+The `build-media.yml` workflow builds and verifies the desktop, Android, and iOS packages. The iOS recipe uses the AudioUnit output and explicitly disables the macOS-only AVFoundation audio output. Its workflow loads the generated framework into the test app and checks that Matroska playback advances. Set `VIMIVO_MEDIA_JOBS=2` to limit parallel native compile jobs on a development machine.
 
 ## Releasing a new package set
 

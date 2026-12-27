@@ -106,11 +106,11 @@ public struct VideoPlayerView: View {
             visible: model.controlsVisible,
             playing: model.isPlaying,
             locked: model.locked,
-            sheetOpen: model.sheet != nil,
-            gesture: model.gestureActive,
+            sheetOpen: model.sheet != nil || model.showQuickActions,
+            gesture: model.gestureActive || model.timelineScrubbing,
             tick: model.interactionTick
         )) {
-            guard model.controlsVisible, model.isPlaying, !model.locked, model.sheet == nil, !model.gestureActive else { return }
+            guard model.controlsVisible, model.isPlaying, !model.locked, model.sheet == nil, !model.showQuickActions, !model.gestureActive, !model.timelineScrubbing else { return }
             try? await Task.sleep(nanoseconds: VideoPlayerModel.controlsTimeoutNanos)
             if !Task.isCancelled { model.controlsVisible = false }
         }
@@ -331,88 +331,62 @@ private struct VideoControls: View {
 
     private var topBar: some View {
         HStack(spacing: 4) {
-            PlayerIconButton(systemName: "chevron.backward", label: "Close video", action: onClose)
+            PlayerIconButton(systemName: "chevron.left", label: "Close video", action: onClose)
             VStack(alignment: .leading, spacing: 2) {
                 Text(engine.state.currentItem?.title ?? "")
                     .font(.headline)
                     .foregroundColor(.white)
                     .lineLimit(1)
-                HStack(spacing: 6) {
-                    if let subtitle = subtitle {
-                        Text(subtitle)
-                            .font(.caption)
-                            .monospacedDigit()
-                            .foregroundColor(.white.opacity(0.7))
-                            .lineLimit(1)
-                    }
-                    Text(model.currentTimeString)
-                        .font(.caption2.monospacedDigit())
-                        .foregroundColor(.white.opacity(0.6))
-                    Image(systemName: "battery.100")
-                        .font(.system(size: 10))
-                        .foregroundColor(.white.opacity(0.6))
+                if let subtitle {
+                    Text(subtitle).font(.caption.monospacedDigit()).foregroundColor(.white.opacity(0.75)).lineLimit(1)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .accessibilityElement(children: .combine)
-
-            Button {
-                open(.decoder)
-            } label: {
-                HStack(spacing: 3) {
-                    if model.decoderMode == .hwPlus || model.decoderMode == .hw {
-                        Image(systemName: "bolt.fill")
-                            .font(.system(size: 9, weight: .bold))
-                    } else {
-                        Image(systemName: "cpu")
-                            .font(.system(size: 9, weight: .bold))
-                    }
-                    Text(model.decoderMode.chipLabel)
-                        .font(.caption2.weight(.bold))
-                }
-                .padding(.horizontal, 7)
-                .padding(.vertical, 4)
-                .background(
-                    model.decoderMode == .hwPlus ? Color(red: 0.02, green: 0.31, blue: 0.23) :
-                    model.decoderMode == .hw ? Color(red: 0.05, green: 0.29, blue: 0.43) :
-                    Color(red: 0.12, green: 0.16, blue: 0.23),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .stroke(
-                            model.decoderMode == .hwPlus ? Color(red: 0.20, green: 0.83, blue: 0.60).opacity(0.6) :
-                            model.decoderMode == .hw ? Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.6) :
-                            Color(red: 0.58, green: 0.64, blue: 0.72).opacity(0.4),
-                            lineWidth: 1
-                        )
-                )
-                .foregroundColor(
-                    model.decoderMode == .hwPlus ? Color(red: 0.20, green: 0.83, blue: 0.60) :
-                    model.decoderMode == .hw ? Color(red: 0.22, green: 0.74, blue: 0.97) :
-                    Color(red: 0.58, green: 0.64, blue: 0.72)
-                )
-            }
-
-            if engine.queue.count > 1 {
-                PlayerIconButton(systemName: "list.bullet", label: "Next up") { open(.queue) }
-            }
-            PlayerIconButton(systemName: "waveform", label: "Audio track") { open(.audio) }
             PlayerIconButton(systemName: "captions.bubble", label: "Subtitles") { open(.subtitles) }
-            if model.pipController != nil {
-                PlayerIconButton(systemName: "pip.enter", label: "Picture in picture") {
-                    model.togglePictureInPicture()
-                }
+            Button {
+                model.touch()
+                model.showQuickActions = true
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundColor(.white)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
-            PlayerIconButton(systemName: "square.grid.2x2", label: "Tools") { open(.tools) }
-            PlayerIconButton(systemName: "ellipsis", label: "Video options") { open(.options) }
+            .buttonStyle(PlaybackPressStyle())
+            .accessibilityLabel("Video options")
+            .confirmationDialog("Video actions", isPresented: $model.showQuickActions) {
+                Button { open(.options) } label: { Label("Playback settings", systemImage: "slider.horizontal.3") }
+                if engine.queue.count > 1 {
+                    Button { open(.queue) } label: { Label("Next up", systemImage: "list.bullet") }
+                }
+                Button { open(.audio) } label: { Label("Audio track", systemImage: "waveform") }
+                Button { open(.decoder) } label: { Label("Decoder · \(model.decoderMode.chipLabel)", systemImage: "cpu") }
+                Button { open(.tools) } label: { Label("Video tools", systemImage: "square.grid.2x2") }
+                if model.pipController != nil {
+                    Button {
+                        model.touch()
+                        model.togglePictureInPicture()
+                    } label: { Label("Picture in picture", systemImage: "pip.enter") }
+                }
+                Button {
+                    model.touch()
+                    model.toggleRotation(scene: activeScene)
+                } label: { Label("Rotate orientation", systemImage: "rotate.right") }
+                Button {
+                    model.touch()
+                    model.rotateVideo()
+                } label: { Label("Rotate video · \(model.videoRotation.label)", systemImage: "crop.rotate") }
+                Button { open(.sleep) } label: { Label("Sleep timer", systemImage: "moon.zzz.fill") }
+                Button(action: onListenAsAudio) { Label("Listen as audio", systemImage: "headphones") }
+            }
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 8)
         .padding(.top, 4)
     }
 
     private var centerTransport: some View {
-        HStack(spacing: 20) {
+        HStack(spacing: 10) {
             PlayerIconButton(systemName: "backward.end.fill", label: "Previous", size: 26, enabled: hasPrevious) {
                 model.touch()
                 engine.playPrevious()
@@ -421,18 +395,10 @@ private struct VideoControls: View {
                 model.touch()
                 model.skip(seconds: -VideoPlayerModel.skipSeconds)
             }
-            Button {
+            MobilePlayButton(isPlaying: model.isPlaying, onVideo: true) {
                 model.touch()
                 engine.togglePlayPause()
-            } label: {
-                Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 36, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(width: 76, height: 76)
-                    .background(Color.black.opacity(0.42), in: Circle())
-                    .overlay(Circle().stroke(Color.accentColor, lineWidth: 2))
             }
-            .accessibilityLabel(model.isPlaying ? "Pause" : "Play")
             PlayerIconButton(systemName: "goforward.10", label: "Forward 10 seconds", size: 28) {
                 model.touch()
                 model.skip(seconds: VideoPlayerModel.skipSeconds)
@@ -445,37 +411,10 @@ private struct VideoControls: View {
     }
 
     private var bottomBar: some View {
-        VStack(spacing: 2) {
-            SettingsHandle { open(.options) }
+        VStack(spacing: 0) {
             VideoSeekBar(engine: engine, model: model)
-            HStack(spacing: 4) {
+            HStack(spacing: 6) {
                 PlayerIconButton(systemName: "lock.fill", label: "Lock screen controls", size: 18, action: model.lockControls)
-                PlayerIconButton(
-                    systemName: "rotate.right",
-                    label: "Rotate orientation",
-                    size: 18
-                ) {
-                    model.touch()
-                    model.toggleRotation(scene: activeScene)
-                }
-                PlayerIconButton(systemName: "crop.rotate", label: "Rotate video, now \(model.videoRotation.label)", size: 18) {
-                    model.touch()
-                    model.rotateVideo()
-                }
-                Menu {
-                    Button { open(.sleep) } label: { Label("Sleep timer", systemImage: "moon.zzz.fill") }
-                    Button {
-                        model.touch()
-                        onListenAsAudio()
-                    } label: { Label("Listen as audio", systemImage: "headphones") }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(width: 42, height: 42)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel("More: sleep timer, listen as audio")
                 Spacer(minLength: 4)
                 PlayerPill(
                     systemName: "speedometer",
@@ -488,8 +427,11 @@ private struct VideoControls: View {
                 }
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 4)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .modifier(PlaybackGlass(onVideo: true))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
     }
 
     private var activeScene: UIWindowScene? {
@@ -504,25 +446,6 @@ private struct VideoControls: View {
     }
 }
 
-/// A chevron with "Swipe up for settings": a tap or an upward swipe opens the playback settings.
-private struct SettingsHandle: View {
-    let onOpen: () -> Void
-
-    var body: some View {
-        Button(action: onOpen) {
-            VStack(spacing: 0) {
-                Image(systemName: "chevron.up").font(.system(size: 14, weight: .semibold))
-                Text("Swipe up for settings").font(.caption2)
-            }
-            .foregroundColor(.white.opacity(0.7))
-            .frame(maxWidth: .infinity, minHeight: 36)
-            .contentShape(Rectangle())
-        }
-        .simultaneousGesture(DragGesture(minimumDistance: 20).onEnded { if $0.translation.height < -40 { onOpen() } })
-        .accessibilityLabel("Open playback settings")
-    }
-}
-
 private struct VideoSeekBar: View {
     @ObservedObject var engine: AVPlayerPlaybackEngine
     @ObservedObject var model: VideoPlayerModel
@@ -531,69 +454,37 @@ private struct VideoSeekBar: View {
     var body: some View {
         let state = engine.state
         let duration = max(state.durationMillis, 0)
-        let position: Int64 = scrubFraction.map { Int64($0 * Double(duration)) } ?? min(state.positionMillis, duration)
-        HStack(spacing: 12) {
+        let position = scrubFraction.map { Int64($0 * Double(duration)) } ?? min(state.positionMillis, duration)
+        HStack(spacing: 6) {
             Text(MediaFormatting.clock(millis: position))
-                .font(.subheadline.weight(.medium))
-                .monospacedDigit()
-                .foregroundColor(.white)
-            GeometryReader { geo in
-                let width = max(geo.size.width, 1)
-                let played = duration > 0 ? CGFloat(position) / CGFloat(duration) : 0
-                let buffered = duration > 0 ? min(CGFloat(state.bufferedMillis) / CGFloat(duration), 1) : 0
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.18)).frame(height: 4)
-                    Capsule().fill(Color.white.opacity(0.35)).frame(width: width * buffered, height: 4)
-                    Capsule().fill(Color.accentColor).frame(width: width * played, height: 4)
-                    Circle()
-                        .fill(Color.white)
-                        .frame(width: scrubFraction == nil ? 14 : 20, height: scrubFraction == nil ? 14 : 20)
-                        .offset(x: width * played - (scrubFraction == nil ? 7 : 10))
-                    if let thumb = model.seekThumbnail, scrubFraction != nil {
-                        VStack(spacing: 4) {
-                            Image(uiImage: thumb)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 140, height: 80)
-                                .cornerRadius(6)
-                                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(0.3), lineWidth: 1))
-                            Text(MediaFormatting.clock(millis: position))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundColor(.white)
-                        }
-                        .padding(4)
-                        .background(Color.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 8))
-                        .offset(x: min(max(width * played - 70, 0), max(width - 140, 0)), y: -65)
-                    }
+            WaveformSeekBar(
+                progress: state.progress,
+                positionMillis: state.positionMillis,
+                durationMillis: duration,
+                bufferedProgress: duration > 0 ? Double(state.bufferedMillis) / Double(duration) : 0,
+                tint: .white,
+                trackColor: .white,
+                accessibilityTitle: "Video playback seekbar",
+                onScrub: { fraction in
+                    scrubFraction = fraction
+                    model.setTimelineScrubbing(fraction != nil)
+                    if let fraction { model.loadSeekThumbnail(at: Int64(fraction * Double(duration))) }
+                },
+                onCommit: { fraction in
+                    model.touch()
+                    engine.seek(toMillis: Int64(fraction * Double(duration)))
                 }
-                .frame(maxHeight: .infinity)
-                .contentShape(Rectangle())
-                .gesture(
-                    DragGesture(minimumDistance: 0)
-                        .onChanged { value in
-                            guard duration > 0 else { return }
-                            model.touch()
-                            let fraction = min(max(Double(value.location.x / width), 0), 1)
-                            scrubFraction = fraction
-                            model.loadSeekThumbnail(at: Int64(fraction * Double(duration)))
-                        }
-                        .onEnded { _ in
-                            if let fraction = scrubFraction {
-                                engine.seek(toMillis: Int64(fraction * Double(duration)))
-                            }
-                            scrubFraction = nil
-                        }
-                )
-            }
-            .frame(height: 36)
-            .accessibilityElement()
-            .accessibilityLabel("Video playback seekbar")
-            .accessibilityValue("\(MediaFormatting.clock(millis: position)) of \(MediaFormatting.clock(millis: duration))")
-            .accessibilityAdjustableAction { direction in
-                switch direction {
-                case .increment: model.skip(seconds: VideoPlayerModel.skipSeconds)
-                case .decrement: model.skip(seconds: -VideoPlayerModel.skipSeconds)
-                @unknown default: break
+            )
+            .overlay(alignment: .top) {
+                if let thumb = model.seekThumbnail, scrubFraction != nil {
+                    Image(uiImage: thumb)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 136, height: 76)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .offset(y: -80)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
             Button {
@@ -603,12 +494,15 @@ private struct VideoSeekBar: View {
                 Text(model.showRemaining
                      ? "−" + MediaFormatting.clock(millis: duration - position)
                      : MediaFormatting.clock(millis: duration))
-                    .font(.subheadline.weight(.medium))
-                    .monospacedDigit()
-                    .foregroundColor(.white)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
-            .accessibilityHint("Toggles remaining time")
+            .buttonStyle(PlaybackPressStyle())
+            .accessibilityLabel("Toggle remaining time")
         }
+        .font(.caption.monospacedDigit())
+        .foregroundColor(.white)
+        .onDisappear { model.setTimelineScrubbing(false) }
     }
 }
 
@@ -624,9 +518,10 @@ private struct PlayerIconButton: View {
             Image(systemName: systemName)
                 .font(.system(size: size, weight: .semibold))
                 .foregroundColor(.white.opacity(enabled ? 1 : 0.35))
-                .frame(width: size + 24, height: size + 24)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
+        .buttonStyle(PlaybackPressStyle())
         .disabled(!enabled)
         .accessibilityLabel(label)
     }
@@ -647,9 +542,10 @@ private struct PlayerPill: View {
             .fixedSize()
             .foregroundColor(.white)
             .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .frame(minHeight: 44)
             .background(Color.white.opacity(0.14), in: Capsule())
         }
+        .buttonStyle(PlaybackPressStyle())
         .accessibilityLabel(label)
     }
 }

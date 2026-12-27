@@ -170,7 +170,6 @@ fn main() -> Result<(), slint::PlatformError> {
     let queue_ref = Rc::new(Mutex::new(PlayQueue::new()));
 
     // 2. Initialize Core Subsystems
-    let spectrum_ref = Rc::new(Mutex::new(SpectrumVisualizer::new(16)));
     let bass_boost_ref = Rc::new(Mutex::new(BassBoost::new(44100, 2)));
     let virtualizer_ref = Rc::new(Mutex::new(StereoVirtualizer::new(1.0)));
     let voice_clarity_ref = Rc::new(Mutex::new(VoiceClarity::new(44100, 2)));
@@ -581,68 +580,42 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // Spectrum Visualizer & Timeline Live Animation Timer (30 fps)
-    let _timer = {
+    // The Slint timer calls this only during simulated playback.
+    {
         let window_weak = main_window.as_weak();
-        let spectrum_ref = Rc::clone(&spectrum_ref);
-        let playback_state_timer_ref = Rc::clone(&playback_state_ref);
-        let ab_loop_timer_ref = Rc::clone(&ab_loop_ref);
-        let timer = slint::Timer::default();
+        let mut visualizer = SpectrumVisualizer::new(16);
         let mut phase = 0.0f32;
 
-        timer.start(
-            slint::TimerMode::Repeated,
-            std::time::Duration::from_millis(33),
-            move || {
-                if let Some(window) = window_weak.upgrade() {
-                    let mut visualizer = spectrum_ref.lock().unwrap();
-                    if window.get_is_playing() {
-                        phase += 0.15;
-
-                        // 1. Smooth real-time timeline advancement with A-B loop check
-                        {
-                            let mut state = playback_state_timer_ref.lock().unwrap();
-                            let dur = state.duration_millis;
-                            if dur > 0 {
-                                state.position_millis += 33;
-
-                                // Check A-B loop boundary bounce
-                                {
-                                    let ab = ab_loop_timer_ref.lock().unwrap();
-                                    if let Some(target_a) = ab.check_loop(state.position_millis) {
-                                        state.position_millis = target_a;
-                                    }
-                                }
-
-                                if state.position_millis > dur {
-                                    state.position_millis = dur;
-                                }
-                                let pct = (state.position_millis as f32 / dur as f32 * 100.0).clamp(0.0, 100.0);
-                                window.set_progress(pct);
-                                window.set_current_time(format_duration(Some(state.position_millis)).into());
-                            }
-                        }
-
-                        // 2. Synthesize audio frame data for active track visualizer HUD
-                        let mut synthetic = Vec::with_capacity(512);
-                        for i in 0..512 {
-                            let t = i as f32 / 512.0;
-                            let s = ((t * 8.0 + phase).sin() * 0.6 + (t * 22.0 - phase * 1.5).cos() * 0.4).abs();
-                            synthetic.push(s);
-                        }
-                        let bands = visualizer.process_samples(&synthetic);
-                        let model = std::rc::Rc::new(slint::VecModel::from(bands.to_vec()));
-                        window.set_spectrum_bars(model.into());
-                    } else {
-                        let bands = visualizer.process_samples(&[]);
-                        let model = std::rc::Rc::new(slint::VecModel::from(bands.to_vec()));
-                        window.set_spectrum_bars(model.into());
+        main_window.on_advance_preview(move || {
+            let Some(window) = window_weak.upgrade() else {
+                return;
+            };
+            phase += 0.15;
+            {
+                let mut state = playback_state_ref.lock().unwrap();
+                let duration = state.duration_millis;
+                if duration > 0 {
+                    state.position_millis += 33;
+                    if let Some(start) = ab_loop_ref.lock().unwrap().check_loop(state.position_millis) {
+                        state.position_millis = start;
                     }
+                    state.position_millis = state.position_millis.min(duration);
+                    let progress = (state.position_millis as f32 / duration as f32 * 100.0).clamp(0.0, 100.0);
+                    window.set_progress(progress);
+                    window.set_current_time(format_duration(Some(state.position_millis)).into());
                 }
-            },
-        );
-        timer
-    };
+            }
+
+            let mut samples = [0.0f32; 512];
+            for (i, sample) in samples.iter_mut().enumerate() {
+                let t = i as f32 / 512.0;
+                *sample = ((t * 8.0 + phase).sin() * 0.6 + (t * 22.0 - phase * 1.5).cos() * 0.4).abs();
+            }
+            let bands = visualizer.process_samples(&samples);
+            let model = Rc::new(slint::VecModel::from(bands.to_vec()));
+            window.set_spectrum_bars(model.into());
+        });
+    }
 
     println!("Starting Vimivo Desktop Player (Rust + Slint)...");
     main_window.run()

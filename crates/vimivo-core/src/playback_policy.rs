@@ -24,7 +24,9 @@ impl ResumePolicy {
     ) -> i64 {
         let duration = duration_millis.filter(|&d| d > 0);
         let near_end = duration.map_or(false, |d| saved_position_millis >= d - Self::END_GUARD_MILLIS);
-        let mostly_watched = duration.map_or(false, |d| saved_position_millis * 100 >= d * Self::COMPLETION_PERCENT);
+        let mostly_watched = duration.map_or(false, |d| {
+            i128::from(saved_position_millis) * 100 >= i128::from(d) * i128::from(Self::COMPLETION_PERCENT)
+        });
         let finished = completed || near_end || mostly_watched;
         let eligible_kind = kind != MediaKind::Audio || include_short_audio || duration.unwrap_or(0) >= Self::LONG_AUDIO_MILLIS;
 
@@ -154,6 +156,13 @@ mod tests {
 
         // Near end (> 95%) restarts at 0
         assert_eq!(ResumePolicy::start_position_millis(MediaKind::Video, 96_000, Some(100_000), false, false), 0);
+    }
+
+    #[test]
+    fn resume_policy_accepts_large_timestamps() {
+        let duration = i64::MAX;
+        assert_eq!(ResumePolicy::start_position_millis(MediaKind::Video, duration / 2, Some(duration), false, false), duration / 2);
+        assert_eq!(ResumePolicy::start_position_millis(MediaKind::Video, duration - duration / 100, Some(duration), false, false), 0);
     }
 
     #[test]

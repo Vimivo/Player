@@ -39,4 +39,17 @@ final class NowPlayingSnapshotTests: XCTestCase {
         let engine = try engineWithTrack()
         _ = try render(EqualizerContent(engine: engine), size: CGSize(width: 390, height: 844), name: "equalizer")
     }
+
+    func testArtworkThumbnailFitsTheRequestedPixelSize() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let original = UIGraphicsImageRenderer(size: CGSize(width: 400, height: 200)).pngData { context in
+            UIColor.systemTeal.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 400, height: 200))
+        }
+        try original.write(to: url)
+        let image = try XCTUnwrap(ArtworkThumbnailStore.decode(uri: url.absoluteString, pixels: 80)?.cgImage)
+        XCTAssertEqual(image.width, 80)
+        XCTAssertEqual(image.height, 40)
+    }
 }

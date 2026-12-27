@@ -87,6 +87,13 @@ export component AppWindow inherits Window {
     callback close-vault-dialog();
 
     callback toggle-wifi-server();
+    callback advance-preview();
+
+    Timer {
+        interval: 33ms;
+        running: root.is-playing;
+        triggered() => { root.advance-preview(); }
+    }
 
     VerticalBox {
         padding: 0px;
@@ -474,7 +481,7 @@ export component AppWindow inherits Window {
 
                     for val in root.spectrum-bars : Rectangle {
                         width: 7px;
-                        height: Math.max(2px, val * 16px);
+                        height: root.is-playing ? Math.max(2px, val * 16px) : 2px;
                         background: root.is-playing ? #38bdf8 : #1e293b;
                         border-radius: 2px;
                         y: 16px - self.height;

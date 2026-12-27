@@ -6,6 +6,17 @@ import XCTest
 /// one frame per step, the A–B region keeps playback inside it, and a snapshot is the picture that is on screen.
 @MainActor
 final class VideoToolsTests: XCTestCase {
+    func testPlaybackScrubMapsEdgesAndMirrorsRightToLeft() {
+        let width: CGFloat = 200
+        XCTAssertEqual(PlaybackScrubGeometry.fraction(at: -12, width: width, rightToLeft: false), 0)
+        XCTAssertEqual(PlaybackScrubGeometry.fraction(at: 220, width: width, rightToLeft: false), 1)
+        for rtl in [false, true] {
+            let x = PlaybackScrubGeometry.x(at: 0.75, width: width, rightToLeft: rtl)
+            XCTAssertEqual(PlaybackScrubGeometry.fraction(at: x, width: width, rightToLeft: rtl), 0.75, accuracy: 0.001)
+        }
+        XCTAssertEqual(PlaybackScrubGeometry.fraction(at: 0, width: 0, rightToLeft: false), 0)
+    }
+
     private func item(_ url: URL, kind: MediaKind, title: String = "Test clip") -> MediaItem {
         MediaItem(id: "tools-\(UUID().uuidString)", uri: url.absoluteString, title: title, kind: kind)
     }

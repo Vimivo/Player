@@ -84,6 +84,35 @@ class SeekControllerTest {
     }
 
     @Test
+    fun anImmediateEngineConfirmationClearsTheTarget() {
+        lateinit var synchronouslyReporting: SeekController
+        synchronouslyReporting = SeekController({ position, _ ->
+            synchronouslyReporting.onEngineReport(position, DURATION, true, false, 1)
+        })
+        synchronouslyReporting.onEngineReport(0, DURATION, true, false, 0)
+        synchronouslyReporting.seekTo(12_000, nowMillis = 0)
+        assertNull(synchronouslyReporting.current.pendingMillis)
+        assertEquals(1L, synchronouslyReporting.current.seeksIssued)
+    }
+
+    @Test
+    fun resetAndUnseekableReportsClearOldInputState() {
+        assertTrue(controller.current.canSeek)
+        controller.dragStart(4_000, 0)
+        controller.onEngineReport(0, null, false, false, 1)
+        assertFalse(controller.current.canSeek)
+        assertNull(controller.current.overrideMillis)
+        controller.dragCancel(2)
+        assertEquals(listOf(4_000L to false), seeks)
+
+        controller.onEngineReport(0, DURATION, true, false, 3)
+        controller.reset()
+        controller.seekTo(10_000, 4)
+        assertFalse(controller.current.canSeek)
+        assertEquals(1, seeks.size)
+    }
+
+    @Test
     fun aCancelledDragHoldsWhereThePreviewLeftTheEngine() {
         controller.dragStart(40_000, 0)
         controller.dragCancel(50)

@@ -1,9 +1,11 @@
 name: Windows Desktop Quality & Packaging
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -97,13 +99,14 @@ jobs:
         shell: pwsh
         run: |
           $distDir = "desktopApp/build/compose/binaries/main"
-          $installers = Get-ChildItem -Path $distDir -Recurse -Include *.exe, *.msi | Where-Object { $_.FullName -notmatch "temp" }
-          if ($installers.Count -eq 0) {
-            Write-Error "No Windows installer artifacts found in $distDir"
+          $exe = @(Get-ChildItem -Path "$distDir/exe" -Filter *.exe -File)
+          $msi = @(Get-ChildItem -Path "$distDir/msi" -Filter *.msi -File)
+          if ($exe.Count -eq 0 -or $msi.Count -eq 0) {
+            Write-Error "Expected both EXE and MSI installers in $distDir"
             exit 1
           }
           New-Item -ItemType Directory -Force -Path "build/artifacts"
-          foreach ($installer in $installers) {
+          foreach ($installer in ($exe + $msi)) {
             $hash = Get-FileHash -Path $installer.FullName -Algorithm SHA256
             Write-Host "$($installer.Name): $($hash.Hash)"
             Copy-Item $installer.FullName -Destination "build/artifacts/$($installer.Name)"

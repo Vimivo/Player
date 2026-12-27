@@ -23,6 +23,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -77,8 +78,6 @@ import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Videocam
 import androidx.compose.material.icons.outlined.VolumeMute
 import androidx.compose.material.icons.outlined.VolumeUp
-import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -415,52 +414,50 @@ internal fun DesktopTopHeaderView(
         color = colors.surfaceContainerLowest,
         border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.25f)),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.weight(1f, fill = false),
-            ) {
-                IconButton(
-                    onClick = onToggleSidebar,
-                    modifier = Modifier.size(32.dp),
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+            val compactHeader = maxWidth < 580.dp
+            val title: @Composable (Modifier) -> Unit = { titleModifier ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = titleModifier,
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Menu,
-                        contentDescription = "Toggle sidebar",
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-                Column {
-                    Text(
-                        text = destination.title,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = destination.subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    IconButton(
+                        onClick = onToggleSidebar,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Menu,
+                            contentDescription = "Toggle sidebar",
+                            tint = colors.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = destination.title,
+                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                            color = colors.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = destination.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (showLibraryControls) {
+            val libraryControls: @Composable (Modifier) -> Unit = { controlsModifier ->
+                Row(
+                    modifier = controlsModifier,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val searchModifier = Modifier.weight(1f)
                     OutlinedTextField(
                         value = search,
                         onValueChange = onSearch,
@@ -482,7 +479,7 @@ internal fun DesktopTopHeaderView(
                         },
                         singleLine = true,
                         shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier.widthIn(min = 120.dp, max = 220.dp).weight(1f, fill = false).height(44.dp),
+                        modifier = searchModifier.height(44.dp),
                     )
 
                     IconButton(
@@ -505,8 +502,8 @@ internal fun DesktopTopHeaderView(
                         Text(if (descendingSort) "Z → A" else "A → Z", style = MaterialTheme.typography.labelSmall)
                     }
                 }
-
-                // Queue access button
+            }
+            val queueButton: @Composable () -> Unit = {
                 BadgedBox(
                     badge = {
                         if (queueItemCount > 0) {
@@ -516,7 +513,6 @@ internal fun DesktopTopHeaderView(
                         }
                     },
                 ) {
-                    val compactHeader = LocalWindowInfo.current.containerSize.width < COMPACT_HEADER_PX
                     Button(
                         onClick = onToggleQueue,
                         shape = RoundedCornerShape(8.dp),
@@ -541,6 +537,19 @@ internal fun DesktopTopHeaderView(
                         }
                     }
                 }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    title(Modifier.weight(1f))
+                    if (showLibraryControls && !compactHeader) libraryControls(Modifier.width(328.dp))
+                    queueButton()
+                }
+                if (showLibraryControls && compactHeader) libraryControls(Modifier.fillMaxWidth())
             }
         }
     }
@@ -1497,5 +1506,3 @@ private fun scanLabel(scan: LibraryScanState): String = when (scan) {
     is LibraryScanState.Completed -> "Indexed ${scan.result.indexed} files"
     is LibraryScanState.Failed -> "Failed: ${scan.message}"
 }
-
-private const val COMPACT_HEADER_PX = 1000

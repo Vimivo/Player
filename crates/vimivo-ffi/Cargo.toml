@@ -8,8 +8,16 @@ license.workspace = true
 [lib]
 crate-type = ["lib", "cdylib", "staticlib"]
 
+[features]
+bindgen = ["uniffi/cli"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
 [dependencies]
 vimivo-core = { path = "../vimivo-core" }
-uniffi = { workspace = true, features = ["cli"] }
+uniffi.workspace = true
 thiserror = { workspace = true }
 serde = { workspace = true }

@@ -24,6 +24,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import dev.vimivo.core.model.LibraryQuery
 import dev.vimivo.core.model.MediaKind
 import dev.vimivo.domain.repository.MediaRepository
+import dev.vimivo.platform.android.library.externalAudioQuery
 import dev.vimivo.playback.PlaybackEngineManager
 import dev.vimivo.playback.EngineId
 import dev.vimivo.playback.PlaybackSleepTimer
@@ -250,26 +251,28 @@ class VimivoPlaybackService : MediaLibraryService() {
             LibraryResult.ofItemList(result, params)
         }
 
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+        ): ListenableFuture<List<MediaItem>> {
+            val query = mediaItems.singleOrNull()?.requestMetadata?.searchQuery
+                ?: return super.onAddMediaItems(mediaSession, controller, mediaItems)
+            return serviceScope.future(Dispatchers.IO) {
+                val hiddenFolders = settingsRepository.settings.first().hiddenFolders
+                mediaRepository.page(externalAudioQuery(query, hiddenFolders)).getOrThrow().items.map { it.toMedia3() }
+            }
+        }
+
         private suspend fun libraryPage(kind: MediaKind, page: Int, pageSize: Int): List<MediaItem> =
             mediaRepository.page(
-                LibraryQuery(kind = kind, offset = page * pageSize, limit = pageSize.coerceAtMost(500)),
-            ).getOrThrow().items.map { item ->
-                MediaItem.Builder()
-                    .setMediaId(item.id.value)
-                    .setUri(item.uri)
-                    .setMimeType(item.mimeType)
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(item.title)
-                            .setArtist(item.artist)
-                            .setAlbumTitle(item.album)
-                            .setArtworkUri(item.artworkUri?.let(android.net.Uri::parse))
-                            .setDurationMs(item.durationMillis)
-                            .setIsPlayable(true)
-                            .build(),
-                    )
-                    .build()
-            }
+                LibraryQuery(
+                    kind = kind,
+                    excludedFolderPaths = settingsRepository.settings.first().hiddenFolders,
+                    offset = page * pageSize,
+                    limit = pageSize.coerceAtMost(500),
+                ),
+            ).getOrThrow().items.map { it.toMedia3() }
     }
 
     private companion object {

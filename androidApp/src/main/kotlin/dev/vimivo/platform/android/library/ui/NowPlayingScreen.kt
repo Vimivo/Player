@@ -55,12 +55,15 @@ import androidx.compose.material.icons.outlined.GraphicEq
 import androidx.compose.material.icons.outlined.Lyrics
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -84,14 +87,21 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import dev.vimivo.core.model.Bookmark
 import dev.vimivo.core.model.MediaItem
 import dev.vimivo.core.model.MediaKind
@@ -100,11 +110,14 @@ import dev.vimivo.core.lyrics.LyricsDocument
 import dev.vimivo.platform.android.playback.PlaybackController
 import dev.vimivo.platform.android.playback.PlaybackUiState
 import dev.vimivo.platform.android.playback.PlaybackViewModel
+import dev.vimivo.platform.android.playback.RustPlaybackSpeeds
 import dev.vimivo.platform.android.settings.SettingsViewModel
 import dev.vimivo.platform.android.ui.components.MediaArtwork
 import dev.vimivo.platform.android.ui.components.SettingsRow
 import dev.vimivo.platform.android.ui.theme.LocalReducedMotion
 import dev.vimivo.playback.SleepTimerOptions
+import dev.vimivo.ui.components.VimivoGlassSurface
+import dev.vimivo.ui.theme.VimivoGlassVariant
 
 private enum class NowPlayingSheet { NONE, OPTIONS, EQUALIZER, SLEEP }
 
@@ -114,7 +127,6 @@ private enum class NowPlayingSheet { NONE, OPTIONS, EQUALIZER, SLEEP }
  */
 @Composable
 internal fun NowPlayingScreen(
-    player: PlaybackUiState,
     thumbnails: AndroidThumbnailRepository,
     playback: PlaybackController,
     viewModel: PlaybackViewModel,
@@ -124,10 +136,11 @@ internal fun NowPlayingScreen(
     onDismiss: () -> Unit,
     openQueue: () -> Unit,
 ) {
+    val player by viewModel.state.collectAsState()
     var sheet by remember { mutableStateOf(NowPlayingSheet.NONE) }
     var lyricsMode by rememberSaveable { mutableStateOf(false) }
     val controller by playback.controller.collectAsState()
-    val current = player.current?.toDomain()
+    val current = remember(player.current) { player.current?.toDomain() }
     val accent by produceState<Int?>(null, current?.uri, current?.artworkUri, artworkAccents) {
         value = if (artworkAccents) current?.let { thumbnails.dominantColor(it.uri, it.artworkUri) } else null
     }
@@ -137,8 +150,14 @@ internal fun NowPlayingScreen(
     ) {
         val ambient = accent?.let(::Color) ?: MaterialTheme.colorScheme.primary
         val background = MaterialTheme.colorScheme.background
+        val view = LocalView.current
+        val window = (view.parent as? DialogWindowProvider)?.window
+        val darkStatusIcons = ambient.copy(alpha = 0.28f).compositeOver(background).luminance() > 0.5f
+        LaunchedEffect(window, darkStatusIcons) {
+            window?.let { WindowCompat.getInsetsController(it, view).isAppearanceLightStatusBars = darkStatusIcons }
+        }
         Surface(Modifier.fillMaxSize(), color = background) {
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(ambient.copy(alpha = 0.42f), background.copy(alpha = 0.94f), background)))) {
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(ambient.copy(alpha = 0.28f), background.copy(alpha = 0.96f), background)))) {
                 if (current == null) return@Box
                 BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
                     val landscape = maxWidth > maxHeight
@@ -150,7 +169,7 @@ internal fun NowPlayingScreen(
                         openSheet = { sheet = it },
                         onDismiss = onDismiss,
                     )
-                    if (landscape) LandscapeLayout(ui, maxHeight) else PortraitLayout(ui)
+                    if (landscape) LandscapeLayout(ui, maxWidth, maxHeight) else PortraitLayout(ui, maxWidth, maxHeight)
                 }
                 if (sheet != NowPlayingSheet.NONE) {
                     PlayerPanel({ sheet = NowPlayingSheet.NONE }) {
@@ -177,100 +196,139 @@ private class NowPlayingUi(
 )
 
 @Composable
-private fun PortraitLayout(ui: NowPlayingUi) {
-    Column(Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Header(ui)
-        Spacer(Modifier.height(12.dp))
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { Stage(ui) }
-        Spacer(Modifier.height(16.dp))
-        TrackInfo(ui)
-        Spacer(Modifier.height(12.dp))
-        Scrubber(ui)
-        Spacer(Modifier.height(8.dp))
-        Transport(ui)
-        Spacer(Modifier.height(8.dp))
-        Shortcuts(ui)
-    }
-}
-
-@Composable
-private fun LandscapeLayout(ui: NowPlayingUi, height: androidx.compose.ui.unit.Dp) {
-    Row(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-        Column {
-            IconButton(ui.onDismiss) { Icon(Icons.Rounded.KeyboardArrowDown, "Close player") }
-            Box(Modifier.weight(1f).aspectRatio(1f).widthIn(max = height), contentAlignment = Alignment.Center) { Stage(ui) }
-        }
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
-            TrackInfo(ui)
-            Spacer(Modifier.height(12.dp))
-            Scrubber(ui)
-            Spacer(Modifier.height(8.dp))
-            Transport(ui)
-        }
-        Column(
-            Modifier.widthIn(max = 240.dp).fillMaxHeight().clip(RoundedCornerShape(24.dp))
-                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f)).padding(8.dp),
-            verticalArrangement = Arrangement.Center,
-        ) {
-            SideAction("Queue", Icons.AutoMirrored.Outlined.QueueMusic, ui.player.queue.size.toString(), ui.openQueue)
-            SideAction("Lyrics", Icons.Outlined.Lyrics, null, ui.onToggleLyrics)
-            SideAction("Equalizer", Icons.Outlined.GraphicEq, null) { ui.openSheet(NowPlayingSheet.EQUALIZER) }
-            SideAction("Sleep timer", Icons.Outlined.Bedtime, null) { ui.openSheet(NowPlayingSheet.SLEEP) }
-            SideAction("Playback options", Icons.Outlined.Tune, null) { ui.openSheet(NowPlayingSheet.OPTIONS) }
-        }
-    }
-}
-
-@Composable
-private fun SideAction(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, count: String?, onClick: () -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).clickable(onClickLabel = label, onClick = onClick).padding(horizontal = 14.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+private fun PortraitLayout(ui: NowPlayingUi, width: Dp, height: Dp) {
+    val artSize = minOf(320.dp, (width - 48.dp).coerceAtLeast(0.dp), height * if (height < 620.dp) 0.36f else 0.42f)
+    Column(
+        Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        count?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        Header(ui, Modifier.widthIn(max = 520.dp).fillMaxWidth())
+        Box(
+            Modifier.weight(1f).widthIn(max = 520.dp).fillMaxWidth().padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Stage(ui, Modifier.size(artSize))
+        }
+        Box(Modifier.widthIn(max = 520.dp).fillMaxWidth().padding(horizontal = 8.dp)) { TrackInfo(ui) }
+        Spacer(Modifier.height(8.dp))
+        MusicControlsDock(ui, Modifier.widthIn(max = 520.dp).fillMaxWidth())
     }
 }
 
 @Composable
-private fun Header(ui: NowPlayingUi) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(ui.onDismiss) { Icon(Icons.Rounded.KeyboardArrowDown, "Close player", Modifier.size(30.dp)) }
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
-            Text(
-                "  Now Playing",
-                Modifier.semantics { heading() },
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+private fun LandscapeLayout(ui: NowPlayingUi, width: Dp, height: Dp) {
+    val artSize = minOf(320.dp, width * 0.38f, (height - 58.dp).coerceAtLeast(0.dp))
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        Header(ui, Modifier.fillMaxWidth())
+        Row(
+            Modifier.weight(1f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Stage(ui, Modifier.size(artSize).heightIn(max = (height - 48.dp).coerceAtLeast(0.dp)))
+            Column(
+                Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.Center,
+            ) {
+                TrackInfo(ui)
+                Spacer(Modifier.height(8.dp))
+                MusicControlsDock(ui, Modifier.fillMaxWidth())
+            }
         }
-        IconButton({ ui.openSheet(NowPlayingSheet.OPTIONS) }) { Icon(Icons.Rounded.MoreVert, "Playback options") }
+    }
+}
+
+@Composable
+private fun MusicControlsDock(ui: NowPlayingUi, modifier: Modifier) {
+    VimivoGlassSurface(variant = VimivoGlassVariant.FLOATING_PLAYER, modifier = modifier) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Scrubber(ui)
+            Transport(ui)
+            androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+            Shortcuts(ui)
+        }
+    }
+}
+
+@Composable
+private fun Header(ui: NowPlayingUi, modifier: Modifier) {
+    Box(modifier.heightIn(min = 48.dp)) {
+        IconButton(ui.onDismiss, Modifier.align(Alignment.CenterStart)) {
+            Icon(Icons.Rounded.KeyboardArrowDown, "Close player")
+        }
+        Text(
+            "Now Playing",
+            Modifier.align(Alignment.Center).semantics { heading() },
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        PlaybackSpeedMenu(ui, Modifier.align(Alignment.CenterEnd))
+    }
+}
+
+@Composable
+private fun PlaybackSpeedMenu(ui: NowPlayingUi, modifier: Modifier) {
+    var expanded by remember { mutableStateOf(false) }
+    val rate = formatSpeed(ui.player.speed)
+    Box(modifier) {
+        Surface(
+            onClick = { expanded = true },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Playback speed $rate" },
+        ) {
+            Row(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Speed, null, Modifier.size(16.dp))
+                Text(rate, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            }
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("Playback options") },
+                leadingIcon = { Icon(Icons.Outlined.Tune, null) },
+                onClick = { expanded = false; ui.openSheet(NowPlayingSheet.OPTIONS) },
+            )
+            androidx.compose.material3.HorizontalDivider()
+            val supportedRange = ui.player.capabilities?.supportedSpeedRange
+            RustPlaybackSpeeds.presets.filter { supportedRange == null || it in supportedRange }.forEach { speed ->
+                DropdownMenuItem(
+                    text = { Text(formatSpeed(speed)) },
+                    trailingIcon = if (kotlin.math.abs(speed - ui.player.speed) < 0.01f) {
+                        { Icon(Icons.Rounded.Check, "Selected") }
+                    } else null,
+                    onClick = { expanded = false; ui.viewModel.setSpeed(speed) },
+                )
+            }
+        }
     }
 }
 
 /** The artwork (or the video, for a video opened here), or the lyrics when they are switched on. */
 @Composable
-private fun Stage(ui: NowPlayingUi) {
-    val reduced = LocalReducedMotion.current
-    if (ui.lyricsMode) {
-        LyricsPanel(ui.player.lyrics, ui.player.currentLyricIndex, reduced, ui.viewModel::seekTo, ui.viewModel::loadLyrics)
-        return
-    }
-    if (ui.media.kind == MediaKind.VIDEO && ui.controller != null) {
-        androidx.compose.ui.viewinterop.AndroidView(
-            factory = { androidx.media3.ui.PlayerView(it).apply { setShutterBackgroundColor(android.graphics.Color.TRANSPARENT); player = ui.controller } },
-            update = { it.player = ui.controller },
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(20.dp)),
-        )
-    } else {
-        MediaArtwork(
-            ui.media, ui.thumbnails,
-            Modifier.fillMaxSize().aspectRatio(1f).shadow(24.dp, RoundedCornerShape(24.dp), ambientColor = MaterialTheme.colorScheme.primary, spotColor = MaterialTheme.colorScheme.primary)
-                .clip(RoundedCornerShape(24.dp)),
-        )
+private fun Stage(ui: NowPlayingUi, modifier: Modifier) {
+    Box(modifier, contentAlignment = Alignment.Center) {
+        when {
+            ui.lyricsMode -> LyricsPanel(
+                ui.player.lyrics, ui.player.currentLyricIndex, LocalReducedMotion.current, ui.viewModel::seekTo, ui.viewModel::loadLyrics,
+            )
+            ui.media.kind == MediaKind.VIDEO && ui.controller != null -> {
+                androidx.compose.ui.viewinterop.AndroidView(
+                    factory = {
+                        androidx.media3.ui.PlayerView(it).apply {
+                            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                            useController = false
+                        }
+                    },
+                    update = { it.player = ui.controller },
+                    onRelease = { it.player = null },
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(20.dp)),
+                )
+            }
+            else -> MediaArtwork(
+                ui.media, ui.thumbnails,
+                Modifier.fillMaxSize().shadow(12.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)),
+            )
+        }
     }
 }
 
@@ -286,7 +344,7 @@ private fun TrackInfo(ui: NowPlayingUi) {
                 )
                 Text(
                     item.mediaMetadata.artist?.toString() ?: "Unknown artist",
-                    style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
             }
             IconButton(ui.viewModel::toggleFavorite) {
@@ -323,6 +381,7 @@ private fun FormatBadges(ui: NowPlayingUi) {
 
 @Composable
 private fun Scrubber(ui: NowPlayingUi) {
+    val seekState by ui.viewModel.seek.state.collectAsState()
     Column(Modifier.fillMaxWidth()) {
         VimivoTimeline(
             positionMillis = ui.player.positionMillis,
@@ -332,7 +391,7 @@ private fun Scrubber(ui: NowPlayingUi) {
             alwaysShowThumb = true,
             playedColor = MaterialTheme.colorScheme.primary,
         )
-        TimeLabels(ui.player.positionMillis, ui.player.durationMillis)
+        AudioTimeLabels(seekState.overrideMillis ?: ui.player.positionMillis, ui.player.durationMillis)
     }
 }
 
@@ -346,10 +405,10 @@ private fun Transport(ui: NowPlayingUi) {
 @Composable
 private fun Shortcuts(ui: NowPlayingUi) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        PlayerAction(Icons.AutoMirrored.Outlined.QueueMusic, "Queue", ui.openQueue, badge = ui.player.queue.size.takeIf { it > 1 }?.toString())
-        PlayerAction(Icons.Outlined.Lyrics, "Lyrics", ui.onToggleLyrics, active = ui.lyricsMode)
-        PlayerAction(Icons.Outlined.GraphicEq, "Equalizer", { ui.openSheet(NowPlayingSheet.EQUALIZER) })
-        PlayerAction(Icons.Outlined.Bedtime, "Sleep", { ui.openSheet(NowPlayingSheet.SLEEP) })
+        PlayerAction(Icons.AutoMirrored.Outlined.QueueMusic, "Queue", ui.openQueue, modifier = Modifier.weight(1f), badge = ui.player.queue.size.takeIf { it > 1 }?.toString())
+        PlayerAction(Icons.Outlined.Lyrics, "Lyrics", ui.onToggleLyrics, modifier = Modifier.weight(1f), active = ui.lyricsMode)
+        PlayerAction(Icons.Outlined.GraphicEq, "Equalizer", { ui.openSheet(NowPlayingSheet.EQUALIZER) }, Modifier.weight(1f))
+        PlayerAction(Icons.Outlined.Bedtime, "Sleep", { ui.openSheet(NowPlayingSheet.SLEEP) }, Modifier.weight(1f))
     }
 }
 
@@ -398,9 +457,10 @@ private fun LyricsPanel(
 /** A bottom panel drawn over the player with a scrim; tapping the scrim closes it. */
 @Composable
 private fun PlayerPanel(onDismiss: () -> Unit, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)).clickable(onClick = onDismiss), contentAlignment = Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.5f)).clickable(onClickLabel = "Dismiss playback options", onClick = onDismiss))
         Surface(
-            Modifier.fillMaxWidth().widthIn(max = 640.dp).heightIn(max = 640.dp).clickable(enabled = false) {},
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().heightIn(max = 640.dp),
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {

@@ -85,6 +85,15 @@ jobs:
           java-version: '17'
           cache: 'gradle'
 
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+
+      - name: Set up Android Rust build tools
+        run: |
+          cargo install cargo-ndk --version 4.1.2 --locked
+          sdkmanager 'ndk;27.1.12297006'
+
       - name: Run Android Tests & Debug Build
         run: ./gradlew :androidApp:testDebugUnitTest :androidApp:assembleDebug --no-daemon
 

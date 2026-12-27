@@ -5,6 +5,7 @@ import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNotSame
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
@@ -15,8 +16,11 @@ class MpvThumbnailerTest {
     @Test
     fun rendersASmallFrameAtThePositionAndCachesIt() = withThumbnailer { thumbnailer ->
         val first = assertNotNull(thumbnailer.thumbnail(video.absolutePath, 2_000))
-        assertEquals(320, first.width)
+        assertEquals(160, first.width)
         assertSame(first, thumbnailer.thumbnail(video.absolutePath, 2_000))
+        thumbnailer.releasePreviews()
+        val reopened = assertNotNull(thumbnailer.thumbnail(video.absolutePath, 2_000))
+        assertNotSame(first, reopened)
     }
 
     @Test

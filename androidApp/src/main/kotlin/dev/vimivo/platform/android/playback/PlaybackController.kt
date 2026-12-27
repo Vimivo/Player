@@ -11,7 +11,6 @@ import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
 import dev.vimivo.core.model.MediaItem as VimivoMediaItem
 import dev.vimivo.core.model.MediaKind
-import dev.vimivo.playback.ResumePolicy
 import dev.vimivo.settings.AppSettings
 import dev.vimivo.settings.ResumeBehavior
 import dev.vimivo.settings.SettingsRepository
@@ -23,6 +22,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import uniffi.vimivo_ffi.FfiMediaKind
+import uniffi.vimivo_ffi.calculateResumeStartPosition
 
 class PlaybackController(
     context: Context,
@@ -114,8 +115,12 @@ class PlaybackController(
 }
 
 /** Only called when the user chose to always resume this kind of media, so songs are included. */
-internal fun VimivoMediaItem.safeResumePosition(): Long = ResumePolicy.startPositionMillis(
-    kind = kind,
+internal fun VimivoMediaItem.safeResumePosition(): Long = calculateResumeStartPosition(
+    kind = when (kind) {
+        MediaKind.AUDIO -> FfiMediaKind.AUDIO
+        MediaKind.VIDEO -> FfiMediaKind.VIDEO
+        MediaKind.STREAM -> FfiMediaKind.STREAM
+    },
     savedPositionMillis = lastPlaybackPositionMillis,
     durationMillis = durationMillis,
     completed = false,

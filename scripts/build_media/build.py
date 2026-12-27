@@ -27,7 +27,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 MANIFEST = json.loads((HERE / "manifest.json").read_text())
 CACHE = Path(os.environ.get("VIMIVO_MEDIA_CACHE", Path.home() / ".cache" / "vimivo-media"))
-JOBS = str(os.cpu_count() or 4)
+JOBS = os.environ.get("VIMIVO_MEDIA_JOBS", str(os.cpu_count() or 4))
 DOWNLOAD_ATTEMPTS = 5
 # The GCC runtime (GPL-3.0 WITH GCC-exception-3.1) is linked statically on Windows so no libgcc/libstdc++ DLLs ship.
 WINDOWS_RUNTIME = "'-static-libgcc', '-static-libstdc++'"
@@ -680,7 +680,7 @@ def package_android(targets, out):
 
 # ---- iOS -----------------------------------------------------------------------------------------------------------
 IOS_SYSTEM_FRAMEWORKS = ["Foundation", "CoreFoundation", "CoreGraphics", "CoreText", "CoreVideo", "CoreMedia", "CoreAudio",
-                         "AudioToolbox", "VideoToolbox", "QuartzCore", "OpenGLES", "Security", "UIKit"]
+                         "AudioToolbox", "AVFAudio", "VideoToolbox", "QuartzCore", "OpenGLES", "Security", "UIKit"]
 IOS_UMBRELLA_HEADERS = ["client.h", "render.h", "render_gl.h", "stream_cb.h"]
 
 
@@ -698,6 +698,7 @@ def link_ios_framework(target):
     (framework / "Modules" / "module.modulemap").write_text(
         'framework module VimivoMedia {\n    umbrella header "VimivoMedia.h"\n    export *\n    module * { export * }\n}\n')
     minimum = MANIFEST["ios"]["deployment_target"]
+    version = next(component["version"] for component in MANIFEST["components"] if component["name"] == "mpv")
     platform_name = "iPhoneSimulator" if target.sdk == "iphonesimulator" else "iPhoneOS"
     (framework / "Info.plist").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n'
@@ -707,8 +708,8 @@ def link_ios_framework(target):
         '<key>CFBundleIdentifier</key><string>dev.vimivo.media</string>\n'
         '<key>CFBundleName</key><string>VimivoMedia</string>\n'
         '<key>CFBundlePackageType</key><string>FMWK</string>\n'
-        f'<key>CFBundleShortVersionString</key><string>{MANIFEST["release"]}</string>\n'
-        f'<key>CFBundleVersion</key><string>{MANIFEST["release"]}</string>\n'
+        f'<key>CFBundleShortVersionString</key><string>{version}</string>\n'
+        f'<key>CFBundleVersion</key><string>{version}</string>\n'
         f'<key>MinimumOSVersion</key><string>{minimum}</string>\n'
         f'<key>CFBundleSupportedPlatforms</key><array><string>{platform_name}</string></array>\n'
         '</dict></plist>\n')
@@ -751,6 +752,8 @@ def main():
     parser.add_argument("--work", type=Path, default=Path("build-media"))
     parser.add_argument("--out", type=Path, default=Path("build-media/out"))
     args = parser.parse_args()
+    if not JOBS.isdecimal() or int(JOBS) < 1:
+        parser.error("VIMIVO_MEDIA_JOBS must be a positive integer")
     work = args.work.resolve()
     out = args.out.resolve()
     out.mkdir(parents=True, exist_ok=True)

@@ -205,6 +205,14 @@ internal class PlayerViewModel(
         scope.launch { queue.state.collect(service::updateQueue) }
     }
 
+    fun seekBy(deltaMillis: Long) {
+        seek.seekBy(deltaMillis, engine.state.value.positionMillis, monotonicMillis())
+    }
+
+    fun adjustVolume(delta: Float) {
+        commands.setVolumeLevel(engine.state.value.volume + delta)
+    }
+
     fun dispatch(intent: PlayerIntent) {
         when (intent) {
             is PlayerIntent.Command -> commands.execute(intent.command)
@@ -290,11 +298,11 @@ internal class PlayerViewModel(
             }
             PlayerIntent.ToggleMiniPlayer -> local.update {
                 val next = !it.miniPlayer
-                it.copy(miniPlayer = next, pipMode = false, alwaysOnTop = if (next) true else it.alwaysOnTop)
+                it.copy(miniPlayer = next, pipMode = false)
             }
             PlayerIntent.TogglePipMode -> local.update {
                 val next = !it.pipMode
-                it.copy(pipMode = next, miniPlayer = false, alwaysOnTop = if (next) true else it.alwaysOnTop)
+                it.copy(pipMode = next, miniPlayer = false)
             }
             PlayerIntent.ToggleAudioOnlyMode -> {
                 val next = !local.value.audioOnlyMode
@@ -623,10 +631,10 @@ internal class PlayerViewModel(
 
     /** Engine reports confirm (or keep holding) the timeline's seek target; a new file drops any hold. */
     private suspend fun followSeeks() {
-        var media: String? = null
+        var session: Long? = null
         engine.state.collect { playback ->
-            if (playback.media?.uri != media) {
-                media = playback.media?.uri
+            if (playback.sessionId != session) {
+                session = playback.sessionId
                 seek.reset()
             }
             seek.onEngineReport(

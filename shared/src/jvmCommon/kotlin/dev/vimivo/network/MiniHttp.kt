@@ -7,6 +7,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URI
 import java.util.Base64
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /**
@@ -37,7 +38,11 @@ object MiniHttp {
             socket.connect(InetSocketAddress(uri.host, port), timeoutMillis)
             socket.soTimeout = timeoutMillis
             val connected = if (secure) {
-                (SSLSocketFactory.getDefault() as SSLSocketFactory).createSocket(socket, uri.host, port, true)
+                val factory = SSLSocketFactory.getDefault() as SSLSocketFactory
+                (factory.createSocket(socket, uri.host, port, true) as SSLSocket).apply {
+                    sslParameters = sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+                    startHandshake()
+                }
             } else {
                 socket
             }
@@ -85,8 +90,8 @@ object MiniHttp {
         val buffer = ByteArrayOutputStream()
         while (buffer.size() < MAX_LINE) {
             val b = input.read()
-            if (b < 0) return if (buffer.size() == 0) null else buffer.toString(Charsets.ISO_8859_1)
-            if (b == '\n'.code) return buffer.toString(Charsets.ISO_8859_1).trimEnd('\r')
+            if (b < 0) return if (buffer.size() == 0) null else buffer.toString(Charsets.ISO_8859_1.name())
+            if (b == '\n'.code) return buffer.toString(Charsets.ISO_8859_1.name()).trimEnd('\r')
             buffer.write(b)
         }
         throw IOException("Header line too long")

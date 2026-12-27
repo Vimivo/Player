@@ -30,6 +30,8 @@ import java.nio.CharBuffer
 import java.nio.charset.CodingErrorAction
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.ConcurrentHashMap
+import android.os.Build
+import androidx.annotation.RequiresApi
 import java.util.concurrent.atomic.AtomicBoolean
 
 // This is a helper for safely working with byte buffers returned from the Rust code.
@@ -922,6 +924,100 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -941,6 +1037,24 @@ internal interface UniffiLib : Library {
         }
     }
 
+    fun uniffi_vimivo_ffi_fn_clone_ffiabloop(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_vimivo_ffi_fn_free_ffiabloop(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_vimivo_ffi_fn_constructor_ffiabloop_new(uniffi_out_err: UniffiRustCallStatus,
+    ): Pointer
+    fun uniffi_vimivo_ffi_fn_method_ffiabloop_button_label(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_method_ffiabloop_check_loop(`ptr`: Pointer,`currentPosMs`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_method_ffiabloop_clear(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_vimivo_ffi_fn_method_ffiabloop_is_active(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+    fun uniffi_vimivo_ffi_fn_method_ffiabloop_set_range(`ptr`: Pointer,`aMs`: Long,`bMs`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+    fun uniffi_vimivo_ffi_fn_method_ffiabloop_step(`ptr`: Pointer,`currentPosMs`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_clone_ffibassboost(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
     fun uniffi_vimivo_ffi_fn_free_ffibassboost(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -985,9 +1099,13 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_method_ffidatabase_get_lyrics(`ptr`: Pointer,`mediaId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_method_ffidatabase_get_lyrics_record(`ptr`: Pointer,`mediaId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_method_ffidatabase_get_playback_position(`ptr`: Pointer,`mediaId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_method_ffidatabase_get_playlists(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_method_ffidatabase_get_resume_state(`ptr`: Pointer,`mediaId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_method_ffidatabase_is_favorite(`ptr`: Pointer,`mediaId`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
@@ -1033,22 +1151,44 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_vimivo_ffi_fn_constructor_ffiplayqueue_new(uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
+    fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_append(`ptr`: Pointer,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_cycle_repeat(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_get_current_id(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_get_current_index(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Int
     fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_get_ids(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_get_repeat_mode(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_insert_next(`ptr`: Pointer,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
+    fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_is_shuffled(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+    fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_jump_to(`ptr`: Pointer,`index`: Int,uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+    fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_jump_to_id(`ptr`: Pointer,`id`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
+    fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_move_item(`ptr`: Pointer,`from`: Int,`to`: Int,uniffi_out_err: UniffiRustCallStatus,
+    ): Unit
     fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_next(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_previous(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_remove(`ptr`: Pointer,`index`: Int,uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
     fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_replace(`ptr`: Pointer,`ids`: RustBuffer.ByValue,`startIndex`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_set_repeat_mode(`ptr`: Pointer,`mode`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_set_shuffled(`ptr`: Pointer,`shuffled`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_size(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Int
+    fun uniffi_vimivo_ffi_fn_method_ffiplayqueue_toggle_shuffle(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
     fun uniffi_vimivo_ffi_fn_clone_ffisoftlimiter(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
     ): Pointer
     fun uniffi_vimivo_ffi_fn_free_ffisoftlimiter(`ptr`: Pointer,uniffi_out_err: UniffiRustCallStatus, 
@@ -1113,6 +1253,10 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_calculate_brightness_swipe(`current`: Float,`deltaY`: Float,`screenHeight`: Float,uniffi_out_err: UniffiRustCallStatus, 
     ): Float
+    fun uniffi_vimivo_ffi_fn_func_calculate_crop_centered(`sourceWidth`: Int,`sourceHeight`: Int,`ratio`: Double,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_calculate_crop_from_content(`sourceWidth`: Int,`sourceHeight`: Int,`content`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_calculate_double_tap_seek(`currentPositionMs`: Long,`totalDurationMs`: Long,`isRightSide`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     fun uniffi_vimivo_ffi_fn_func_calculate_intro_skip_target(`positionMillis`: Long,`chapters`: RustBuffer.ByValue,`durationMillis`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1121,13 +1265,21 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_calculate_replay_gain_linear(`gainDb`: RustBuffer.ByValue,`peak`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Float
+    fun uniffi_vimivo_ffi_fn_func_calculate_replay_gain_mode_linear(`mode`: RustBuffer.ByValue,`trackGainDb`: RustBuffer.ByValue,`albumGainDb`: RustBuffer.ByValue,`trackPeak`: RustBuffer.ByValue,`albumPeak`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Float
+    fun uniffi_vimivo_ffi_fn_func_calculate_resume_start_position(`kind`: RustBuffer.ByValue,`savedPositionMillis`: Long,`durationMillis`: RustBuffer.ByValue,`completed`: Byte,`includeShortAudio`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    ): Long
     fun uniffi_vimivo_ffi_fn_func_calculate_seek_swipe(`currentPositionMs`: Long,`totalDurationMs`: Long,`deltaX`: Float,`screenWidth`: Float,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_calculate_sleep_fade_volume(`elapsedMillis`: Long,`fadeMillis`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): Float
     fun uniffi_vimivo_ffi_fn_func_calculate_subtitle_drag_delay(`currentDelayMs`: Long,`deltaXPixels`: Float,uniffi_out_err: UniffiRustCallStatus, 
     ): Long
     fun uniffi_vimivo_ffi_fn_func_calculate_subtitle_drag_position(`currentPercent`: Float,`deltaYPixels`: Float,`screenHeightPixels`: Float,uniffi_out_err: UniffiRustCallStatus, 
     ): Float
     fun uniffi_vimivo_ffi_fn_func_calculate_subtitle_pinch_font_scale(`baseScale`: Float,`pinchFactor`: Float,uniffi_out_err: UniffiRustCallStatus, 
+    ): Float
+    fun uniffi_vimivo_ffi_fn_func_calculate_video_rotation_fit_scale(`rot`: RustBuffer.ByValue,`containerWidth`: Float,`containerHeight`: Float,`videoAspect`: Float,uniffi_out_err: UniffiRustCallStatus,
     ): Float
     fun uniffi_vimivo_ffi_fn_func_calculate_volume_swipe(`current`: Float,`deltaY`: Float,`screenHeight`: Float,uniffi_out_err: UniffiRustCallStatus, 
     ): Float
@@ -1137,11 +1289,21 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_decode_subtitle_bytes(`bytes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_detect_black_bar_bounds(`width`: Int,`height`: Int,`luma`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_detect_media_mime_type(`filename`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_fallback_decoder_mode(`current`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_format_diagnostics_audio(`diag`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_format_diagnostics_dropped_frames(`diag`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_format_diagnostics_video(`diag`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_format_rename_template(`template`: RustBuffer.ByValue,`item`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_format_sleep_timer_label(`minutes`: Int,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_generate_audio_extraction_ffmpeg_args(`videoPath`: RustBuffer.ByValue,`outPath`: RustBuffer.ByValue,`format`: RustBuffer.ByValue,`bitrate`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1149,23 +1311,53 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_generate_batch_sequential_rename(`items`: RustBuffer.ByValue,`prefix`: RustBuffer.ByValue,`startIndex`: Int,`padDigits`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_generate_snapshot_file_name(`title`: RustBuffer.ByValue,`positionMillis`: Long,`timestampMillis`: Long,`isJpeg`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_get_equalizer_preset_gains(`preset`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_get_long_press_playback_speed(`isPressed`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Float
     fun uniffi_vimivo_ffi_fn_func_get_mpv_hwdec_arg(`mode`: RustBuffer.ByValue,`os`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_get_next_video_rotation(`rot`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_get_video_rotation_degrees(`rot`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): Int
     fun uniffi_vimivo_ffi_fn_func_is_new_media_item(`addedAtSec`: Long,`lastPlayedMs`: RustBuffer.ByValue,`currentTimeSec`: Long,`thresholdDays`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Byte
+    fun uniffi_vimivo_ffi_fn_func_mpv_aspect_ratio_property(`ratio`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_mpv_delay_property(`delayMs`: Long,`isSubtitle`: Byte,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_mpv_load_file_command(`uri`: RustBuffer.ByValue,`startPositionMillis`: Long,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_mpv_speed_property(`speed`: Float,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_mpv_volume_property(`volume`: Float,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_parse_custom_sleep_timer_minutes(`hours`: RustBuffer.ByValue,`minutes`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_parse_http_range_header(`header`: RustBuffer.ByValue,`totalSize`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_parse_lrc_lyrics(`content`: RustBuffer.ByValue,`sourceUri`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_parse_playlist_file(`fileName`: RustBuffer.ByValue,`content`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_parse_replay_gain_db(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_parse_replay_gain_peak(`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_parse_subtitle_content(`content`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_playback_speed_presets(uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_render_wifi_transfer_html(`deviceName`: RustBuffer.ByValue,`files`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_resolve_equalizer_gains(`preset`: RustBuffer.ByValue,`customGains`: RustBuffer.ByValue,`bassStrength`: Float,`trebleGainDb`: Float,uniffi_out_err: UniffiRustCallStatus,
+    ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_sanitize_transfer_filename(`filename`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    ): RustBuffer.ByValue
+    fun uniffi_vimivo_ffi_fn_func_union_crop_bounds(`bounds`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus,
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_func_validate_stream_url(`url`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1285,6 +1477,10 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_calculate_brightness_swipe(
     ): Short
+    fun uniffi_vimivo_ffi_checksum_func_calculate_crop_centered(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_calculate_crop_from_content(
+    ): Short
     fun uniffi_vimivo_ffi_checksum_func_calculate_double_tap_seek(
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_calculate_intro_skip_target(
@@ -1293,13 +1489,21 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_calculate_replay_gain_linear(
     ): Short
+    fun uniffi_vimivo_ffi_checksum_func_calculate_replay_gain_mode_linear(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_calculate_resume_start_position(
+    ): Short
     fun uniffi_vimivo_ffi_checksum_func_calculate_seek_swipe(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_calculate_sleep_fade_volume(
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_calculate_subtitle_drag_delay(
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_calculate_subtitle_drag_position(
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_calculate_subtitle_pinch_font_scale(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_calculate_video_rotation_fit_scale(
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_calculate_volume_swipe(
     ): Short
@@ -1309,11 +1513,21 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_decode_subtitle_bytes(
     ): Short
+    fun uniffi_vimivo_ffi_checksum_func_detect_black_bar_bounds(
+    ): Short
     fun uniffi_vimivo_ffi_checksum_func_detect_media_mime_type(
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_fallback_decoder_mode(
     ): Short
+    fun uniffi_vimivo_ffi_checksum_func_format_diagnostics_audio(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_format_diagnostics_dropped_frames(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_format_diagnostics_video(
+    ): Short
     fun uniffi_vimivo_ffi_checksum_func_format_rename_template(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_format_sleep_timer_label(
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_generate_audio_extraction_ffmpeg_args(
     ): Short
@@ -1321,11 +1535,31 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_generate_batch_sequential_rename(
     ): Short
+    fun uniffi_vimivo_ffi_checksum_func_generate_snapshot_file_name(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_get_equalizer_preset_gains(
+    ): Short
     fun uniffi_vimivo_ffi_checksum_func_get_long_press_playback_speed(
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_get_mpv_hwdec_arg(
     ): Short
+    fun uniffi_vimivo_ffi_checksum_func_get_next_video_rotation(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_get_video_rotation_degrees(
+    ): Short
     fun uniffi_vimivo_ffi_checksum_func_is_new_media_item(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_mpv_aspect_ratio_property(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_mpv_delay_property(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_mpv_load_file_command(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_mpv_speed_property(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_mpv_volume_property(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_parse_custom_sleep_timer_minutes(
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_parse_http_range_header(
     ): Short
@@ -1333,13 +1567,35 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_parse_playlist_file(
     ): Short
+    fun uniffi_vimivo_ffi_checksum_func_parse_replay_gain_db(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_parse_replay_gain_peak(
+    ): Short
     fun uniffi_vimivo_ffi_checksum_func_parse_subtitle_content(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_func_playback_speed_presets(
     ): Short
     fun uniffi_vimivo_ffi_checksum_func_render_wifi_transfer_html(
     ): Short
+    fun uniffi_vimivo_ffi_checksum_func_resolve_equalizer_gains(
+    ): Short
     fun uniffi_vimivo_ffi_checksum_func_sanitize_transfer_filename(
     ): Short
+    fun uniffi_vimivo_ffi_checksum_func_union_crop_bounds(
+    ): Short
     fun uniffi_vimivo_ffi_checksum_func_validate_stream_url(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiabloop_button_label(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiabloop_check_loop(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiabloop_clear(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiabloop_is_active(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiabloop_set_range(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiabloop_step(
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffibassboost_gain_db(
     ): Short
@@ -1371,9 +1627,13 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffidatabase_get_lyrics(
     ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffidatabase_get_lyrics_record(
+    ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffidatabase_get_playback_position(
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffidatabase_get_playlists(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffidatabase_get_resume_state(
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffidatabase_is_favorite(
     ): Short
@@ -1407,21 +1667,43 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffidualsubtitlecoordinator_set_secondary_cues(
     ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_append(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_cycle_repeat(
+    ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_get_current_id(
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_get_current_index(
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_get_ids(
     ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_get_repeat_mode(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_insert_next(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_is_shuffled(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_jump_to(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_jump_to_id(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_move_item(
+    ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_next(
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_previous(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_remove(
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_replace(
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_set_repeat_mode(
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_set_shuffled(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_size(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffiplayqueue_toggle_shuffle(
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffisoftlimiter_process(
     ): Short
@@ -1452,6 +1734,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vimivo_ffi_checksum_method_ffivoiceclarity_process(
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffivoiceclarity_set_enabled(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_constructor_ffiabloop_new(
     ): Short
     fun uniffi_vimivo_ffi_checksum_constructor_ffibassboost_new(
     ): Short
@@ -1496,6 +1780,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vimivo_ffi_checksum_func_calculate_brightness_swipe() != 16389.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vimivo_ffi_checksum_func_calculate_crop_centered() != 26359.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_calculate_crop_from_content() != 39813.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vimivo_ffi_checksum_func_calculate_double_tap_seek() != 41566.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1508,7 +1798,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vimivo_ffi_checksum_func_calculate_replay_gain_linear() != 3107.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vimivo_ffi_checksum_func_calculate_replay_gain_mode_linear() != 59043.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_calculate_resume_start_position() != 27511.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vimivo_ffi_checksum_func_calculate_seek_swipe() != 4617.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_calculate_sleep_fade_volume() != 15856.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_func_calculate_subtitle_drag_delay() != 39566.toShort()) {
@@ -1518,6 +1817,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_func_calculate_subtitle_pinch_font_scale() != 44123.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_calculate_video_rotation_fit_scale() != 43210.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_func_calculate_volume_swipe() != 13479.toShort()) {
@@ -1532,13 +1834,28 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vimivo_ffi_checksum_func_decode_subtitle_bytes() != 40105.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vimivo_ffi_checksum_func_detect_black_bar_bounds() != 48156.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vimivo_ffi_checksum_func_detect_media_mime_type() != 33546.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_func_fallback_decoder_mode() != 26164.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vimivo_ffi_checksum_func_format_diagnostics_audio() != 8807.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_format_diagnostics_dropped_frames() != 7309.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_format_diagnostics_video() != 19372.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vimivo_ffi_checksum_func_format_rename_template() != 64066.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_format_sleep_timer_label() != 50265.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_func_generate_audio_extraction_ffmpeg_args() != 60441.toShort()) {
@@ -1550,13 +1867,43 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vimivo_ffi_checksum_func_generate_batch_sequential_rename() != 37358.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vimivo_ffi_checksum_func_generate_snapshot_file_name() != 61293.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_get_equalizer_preset_gains() != 50258.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vimivo_ffi_checksum_func_get_long_press_playback_speed() != 18344.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_func_get_mpv_hwdec_arg() != 42760.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vimivo_ffi_checksum_func_get_next_video_rotation() != 51171.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_get_video_rotation_degrees() != 54428.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vimivo_ffi_checksum_func_is_new_media_item() != 43230.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_mpv_aspect_ratio_property() != 53737.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_mpv_delay_property() != 52375.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_mpv_load_file_command() != 15775.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_mpv_speed_property() != 32207.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_mpv_volume_property() != 32937.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_parse_custom_sleep_timer_minutes() != 31212.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_func_parse_http_range_header() != 24222.toShort()) {
@@ -1568,16 +1915,49 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vimivo_ffi_checksum_func_parse_playlist_file() != 40967.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vimivo_ffi_checksum_func_parse_replay_gain_db() != 62257.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_parse_replay_gain_peak() != 59067.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vimivo_ffi_checksum_func_parse_subtitle_content() != 56810.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_func_playback_speed_presets() != 2548.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_func_render_wifi_transfer_html() != 6474.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vimivo_ffi_checksum_func_resolve_equalizer_gains() != 29057.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vimivo_ffi_checksum_func_sanitize_transfer_filename() != 64653.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vimivo_ffi_checksum_func_union_crop_bounds() != 9587.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vimivo_ffi_checksum_func_validate_stream_url() != 39085.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiabloop_button_label() != 12173.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiabloop_check_loop() != 28654.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiabloop_clear() != 49126.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiabloop_is_active() != 5374.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiabloop_set_range() != 21379.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiabloop_step() != 57263.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_method_ffibassboost_gain_db() != 49689.toShort()) {
@@ -1625,10 +2005,16 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vimivo_ffi_checksum_method_ffidatabase_get_lyrics() != 3828.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffidatabase_get_lyrics_record() != 39344.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vimivo_ffi_checksum_method_ffidatabase_get_playback_position() != 34339.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_method_ffidatabase_get_playlists() != 54192.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffidatabase_get_resume_state() != 43859.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_method_ffidatabase_is_favorite() != 53356.toShort()) {
@@ -1679,6 +2065,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vimivo_ffi_checksum_method_ffidualsubtitlecoordinator_set_secondary_cues() != 57384.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_append() != 17565.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_cycle_repeat() != 7280.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_get_current_id() != 20368.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -1688,10 +2080,31 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_get_ids() != 2458.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_get_repeat_mode() != 4512.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_insert_next() != 32617.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_is_shuffled() != 15291.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_jump_to() != 34645.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_jump_to_id() != 8684.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_move_item() != 46232.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_next() != 65501.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_previous() != 49015.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_remove() != 23673.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_replace() != 14689.toShort()) {
@@ -1701,6 +2114,12 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_set_shuffled() != 60536.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_size() != 30652.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffiplayqueue_toggle_shuffle() != 2443.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_method_ffisoftlimiter_process() != 39451.toShort()) {
@@ -1746,6 +2165,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_method_ffivoiceclarity_set_enabled() != 30778.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_constructor_ffiabloop_new() != 52416.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_constructor_ffibassboost_new() != 54592.toShort()) {
@@ -2222,31 +2644,342 @@ private class UniffiJnaCleanable(
 // using Android or not.
 // There are further runtime checks to chose the correct implementation
 // of the cleaner.
+
+
 private fun UniffiCleaner.Companion.create(): UniffiCleaner =
-    try {
-        // For safety's sake: if the library hasn't been run in android_cleaner = true
-        // mode, but is being run on Android, then we still need to think about
-        // Android API versions.
-        // So we check if java.lang.ref.Cleaner is there, and use that…
-        java.lang.Class.forName("java.lang.ref.Cleaner")
-        JavaLangRefCleaner()
-    } catch (e: ClassNotFoundException) {
-        // … otherwise, fallback to the JNA cleaner.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        AndroidSystemCleaner()
+    } else {
         UniffiJnaCleaner()
     }
 
-private class JavaLangRefCleaner : UniffiCleaner {
-    val cleaner = java.lang.ref.Cleaner.create()
+// The SystemCleaner, available from API Level 33.
+// Some API Level 33 OSes do not support using it, so we require API Level 34.
+@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+private class AndroidSystemCleaner : UniffiCleaner {
+    val cleaner = android.system.SystemCleaner.cleaner()
 
     override fun register(value: Any, cleanUpTask: Runnable): UniffiCleaner.Cleanable =
-        JavaLangRefCleanable(cleaner.register(value, cleanUpTask))
+        AndroidSystemCleanable(cleaner.register(value, cleanUpTask))
 }
 
-private class JavaLangRefCleanable(
-    val cleanable: java.lang.ref.Cleaner.Cleanable
+@RequiresApi(Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+private class AndroidSystemCleanable(
+    private val cleanable: java.lang.ref.Cleaner.Cleanable,
 ) : UniffiCleaner.Cleanable {
     override fun clean() = cleanable.clean()
 }
+public interface FfiAbLoopInterface {
+
+    fun `buttonLabel`(): kotlin.String
+
+    fun `checkLoop`(`currentPosMs`: kotlin.Long): kotlin.Long?
+
+    fun `clear`()
+
+    fun `isActive`(): kotlin.Boolean
+
+    fun `setRange`(`aMs`: kotlin.Long, `bMs`: kotlin.Long): kotlin.Boolean
+
+    fun `step`(`currentPosMs`: kotlin.Long): FfiAbLoopState
+
+    companion object
+}
+
+open class FfiAbLoop: Disposable, AutoCloseable, FfiAbLoopInterface {
+
+    constructor(pointer: Pointer) {
+        this.pointer = pointer
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+
+    /**
+     * This constructor can be used to instantiate a fake object. Only used for tests. Any
+     * attempt to actually use an object constructed this way will fail as there is no
+     * connected Rust object.
+     */
+    @Suppress("UNUSED_PARAMETER")
+    constructor(noPointer: NoPointer) {
+        this.pointer = null
+        this.cleanable = UniffiLib.CLEANER.register(this, UniffiCleanAction(pointer))
+    }
+    constructor() :
+        this(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_constructor_ffiabloop_new(
+        _status)
+}
+    )
+
+    protected val pointer: Pointer?
+    protected val cleanable: UniffiCleaner.Cleanable
+
+    private val wasDestroyed = AtomicBoolean(false)
+    private val callCounter = AtomicLong(1)
+
+    override fun destroy() {
+        // Only allow a single call to this method.
+        // TODO: maybe we should log a warning if called more than once?
+        if (this.wasDestroyed.compareAndSet(false, true)) {
+            // This decrement always matches the initial count of 1 given at creation time.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        this.destroy()
+    }
+
+    internal inline fun <R> callWithPointer(block: (ptr: Pointer) -> R): R {
+        // Check and increment the call counter, to keep the object alive.
+        // This needs a compare-and-set retry loop in case of concurrent updates.
+        do {
+            val c = this.callCounter.get()
+            if (c == 0L) {
+                throw IllegalStateException("${this.javaClass.simpleName} object has already been destroyed")
+            }
+            if (c == Long.MAX_VALUE) {
+                throw IllegalStateException("${this.javaClass.simpleName} call counter would overflow")
+            }
+        } while (! this.callCounter.compareAndSet(c, c + 1L))
+        // Now we can safely do the method call without the pointer being freed concurrently.
+        try {
+            return block(this.uniffiClonePointer())
+        } finally {
+            // This decrement always matches the increment we performed above.
+            if (this.callCounter.decrementAndGet() == 0L) {
+                cleanable.clean()
+            }
+        }
+    }
+
+    // Use a static inner class instead of a closure so as not to accidentally
+    // capture `this` as part of the cleanable's action.
+    private class UniffiCleanAction(private val pointer: Pointer?) : Runnable {
+        override fun run() {
+            pointer?.let { ptr ->
+                uniffiRustCall { status ->
+                    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_free_ffiabloop(ptr, status)
+                }
+            }
+        }
+    }
+
+    fun uniffiClonePointer(): Pointer {
+        return uniffiRustCall() { status ->
+            UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_clone_ffiabloop(pointer!!, status)
+        }
+    }
+
+    override fun `buttonLabel`(): kotlin.String {
+            return FfiConverterString.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiabloop_button_label(
+        it, _status)
+}
+    }
+    )
+    }
+
+
+    override fun `checkLoop`(`currentPosMs`: kotlin.Long): kotlin.Long? {
+            return FfiConverterOptionalLong.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiabloop_check_loop(
+        it, FfiConverterLong.lower(`currentPosMs`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `clear`()
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiabloop_clear(
+        it, _status)
+}
+    }
+
+
+
+    override fun `isActive`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiabloop_is_active(
+        it, _status)
+}
+    }
+    )
+    }
+
+
+    override fun `setRange`(`aMs`: kotlin.Long, `bMs`: kotlin.Long): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiabloop_set_range(
+        it, FfiConverterLong.lower(`aMs`),FfiConverterLong.lower(`bMs`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `step`(`currentPosMs`: kotlin.Long): FfiAbLoopState {
+            return FfiConverterTypeFfiAbLoopState.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiabloop_step(
+        it, FfiConverterLong.lower(`currentPosMs`),_status)
+}
+    }
+    )
+    }
+
+
+
+
+
+
+    companion object
+
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiAbLoop: FfiConverter<FfiAbLoop, Pointer> {
+
+    override fun lower(value: FfiAbLoop): Pointer {
+        return value.uniffiClonePointer()
+    }
+
+    override fun lift(value: Pointer): FfiAbLoop {
+        return FfiAbLoop(value)
+    }
+
+    override fun read(buf: ByteBuffer): FfiAbLoop {
+        // The Rust code always writes pointers as 8 bytes, and will
+        // fail to compile if they don't fit.
+        return lift(Pointer(buf.getLong()))
+    }
+
+    override fun allocationSize(value: FfiAbLoop) = 8UL
+
+    override fun write(value: FfiAbLoop, buf: ByteBuffer) {
+        // The Rust code always expects pointers written as 8 bytes,
+        // and will fail to compile if they don't fit.
+        buf.putLong(Pointer.nativeValue(lower(value)))
+    }
+}
+
+
+// This template implements a class for working with a Rust struct via a Pointer/Arc<T>
+// to the live Rust struct on the other side of the FFI.
+//
+// Each instance implements core operations for working with the Rust `Arc<T>` and the
+// Kotlin Pointer to work with the live Rust struct on the other side of the FFI.
+//
+// There's some subtlety here, because we have to be careful not to operate on a Rust
+// struct after it has been dropped, and because we must expose a public API for freeing
+// theq Kotlin wrapper object in lieu of reliable finalizers. The core requirements are:
+//
+//   * Each instance holds an opaque pointer to the underlying Rust struct.
+//     Method calls need to read this pointer from the object's state and pass it in to
+//     the Rust FFI.
+//
+//   * When an instance is no longer needed, its pointer should be passed to a
+//     special destructor function provided by the Rust FFI, which will drop the
+//     underlying Rust struct.
+//
+//   * Given an instance, calling code is expected to call the special
+//     `destroy` method in order to free it after use, either by calling it explicitly
+//     or by using a higher-level helper like the `use` method. Failing to do so risks
+//     leaking the underlying Rust struct.
+//
+//   * We can't assume that calling code will do the right thing, and must be prepared
+//     to handle Kotlin method calls executing concurrently with or even after a call to
+//     `destroy`, and to handle multiple (possibly concurrent!) calls to `destroy`.
+//
+//   * We must never allow Rust code to operate on the underlying Rust struct after
+//     the destructor has been called, and must never call the destructor more than once.
+//     Doing so may trigger memory unsafety.
+//
+//   * To mitigate many of the risks of leaking memory and use-after-free unsafety, a `Cleaner`
+//     is implemented to call the destructor when the Kotlin object becomes unreachable.
+//     This is done in a background thread. This is not a panacea, and client code should be aware that
+//      1. the thread may starve if some there are objects that have poorly performing
+//     `drop` methods or do significant work in their `drop` methods.
+//      2. the thread is shared across the whole library. This can be tuned by using `android_cleaner = true`,
+//         or `android = true` in the [`kotlin` section of the `uniffi.toml` file](https://mozilla.github.io/uniffi-rs/kotlin/configuration.html).
+//
+// If we try to implement this with mutual exclusion on access to the pointer, there is the
+// possibility of a race between a method call and a concurrent call to `destroy`:
+//
+//    * Thread A starts a method call, reads the value of the pointer, but is interrupted
+//      before it can pass the pointer over the FFI to Rust.
+//    * Thread B calls `destroy` and frees the underlying Rust struct.
+//    * Thread A resumes, passing the already-read pointer value to Rust and triggering
+//      a use-after-free.
+//
+// One possible solution would be to use a `ReadWriteLock`, with each method call taking
+// a read lock (and thus allowed to run concurrently) and the special `destroy` method
+// taking a write lock (and thus blocking on live method calls). However, we aim not to
+// generate methods with any hidden blocking semantics, and a `destroy` method that might
+// block if called incorrectly seems to meet that bar.
+//
+// So, we achieve our goals by giving each instance an associated `AtomicLong` counter to track
+// the number of in-flight method calls, and an `AtomicBoolean` flag to indicate whether `destroy`
+// has been called. These are updated according to the following rules:
+//
+//    * The initial value of the counter is 1, indicating a live object with no in-flight calls.
+//      The initial value for the flag is false.
+//
+//    * At the start of each method call, we atomically check the counter.
+//      If it is 0 then the underlying Rust struct has already been destroyed and the call is aborted.
+//      If it is nonzero them we atomically increment it by 1 and proceed with the method call.
+//
+//    * At the end of each method call, we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+//    * When `destroy` is called, we atomically flip the flag from false to true.
+//      If the flag was already true we silently fail.
+//      Otherwise we atomically decrement and check the counter.
+//      If it has reached zero then we destroy the underlying Rust struct.
+//
+// Astute readers may observe that this all sounds very similar to the way that Rust's `Arc<T>` works,
+// and indeed it is, with the addition of a flag to guard against multiple calls to `destroy`.
+//
+// The overall effect is that the underlying Rust struct is destroyed only when `destroy` has been
+// called *and* all in-flight method calls have completed, avoiding violating any of the expectations
+// of the underlying Rust code.
+//
+// This makes a cleaner a better alternative to _not_ calling `destroy()` as
+// and when the object is finished with, but the abstraction is not perfect: if the Rust object's `drop`
+// method is slow, and/or there are many objects to cleanup, and it's on a low end Android device, then the cleaner
+// thread may be starved, and the app will leak memory.
+//
+// In this case, `destroy`ing manually may be a better solution.
+//
+// The cleaner can live side by side with the manual calling of `destroy`. In the order of responsiveness, uniffi objects
+// with Rust peers are reclaimed:
+//
+// 1. By calling the `destroy` method of the object, which calls `rustObject.free()`. If that doesn't happen:
+// 2. When the object becomes unreachable, AND the Cleaner thread gets to call `rustObject.free()`. If the thread is starved then:
+// 3. The memory is reclaimed when the process terminates.
+//
+// [1] https://stackoverflow.com/questions/24376768/can-java-finalize-an-object-when-it-is-still-in-scope/24380219
+//
+
+
 public interface FfiBassBoostInterface {
     
     fun `gainDb`(): kotlin.Float
@@ -2398,22 +3131,22 @@ open class FfiBassBoost: Disposable, AutoCloseable, FfiBassBoostInterface {
     
 
     override fun `setGainDb`(`gainDb`: kotlin.Float)
-        = 
+        =
     callWithPointer {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffibassboost_set_gain_db(
         it, FfiConverterFloat.lower(`gainDb`),_status)
 }
     }
-    
-    
 
     
 
     
-    
+
+
+
     companion object
-    
+
 }
 
 /**
@@ -2544,57 +3277,61 @@ public object FfiConverterTypeFfiBassBoost: FfiConverter<FfiBassBoost, Pointer> 
 
 
 public interface FfiDatabaseInterface {
-    
+
     fun `addBookmark`(`bookmark`: FfiBookmark)
-    
+
     fun `deleteBookmark`(`id`: kotlin.String)
-    
+
     fun `deleteItem`(`id`: kotlin.String)
-    
+
     fun `deletePlaylist`(`id`: kotlin.String)
-    
+
     fun `getAllItems`(): List<FfiMediaItem>
-    
+
     fun `getBookmarks`(`mediaId`: kotlin.String): List<FfiBookmark>
-    
+
     fun `getFavorites`(): List<kotlin.String>
-    
+
     fun `getHistory`(): List<FfiHistory>
-    
+
     fun `getItem`(`id`: kotlin.String): FfiMediaItem?
-    
+
     fun `getLyrics`(`mediaId`: kotlin.String): kotlin.String?
-    
+
+    fun `getLyricsRecord`(`mediaId`: kotlin.String): FfiStoredLyrics?
+
     fun `getPlaybackPosition`(`mediaId`: kotlin.String): kotlin.Long?
-    
+
     fun `getPlaylists`(): List<FfiPlaylist>
-    
+
+    fun `getResumeState`(`mediaId`: kotlin.String): FfiResumeState?
+
     fun `isFavorite`(`mediaId`: kotlin.String): kotlin.Boolean
-    
+
     fun `loadQueue`(): FfiQueueState
-    
+
     fun `queryItems`(`searchText`: kotlin.String): List<FfiMediaItem>
-    
+
     fun `recordPlayStart`(`mediaId`: kotlin.String, `playedAtMillis`: kotlin.Long)
-    
+
     fun `saveLyrics`(`mediaId`: kotlin.String, `source`: kotlin.String, `text`: kotlin.String)
-    
+
     fun `savePlaylist`(`playlist`: FfiPlaylist)
-    
+
     fun `savePosition`(`mediaId`: kotlin.String, `positionMillis`: kotlin.Long, `completed`: kotlin.Boolean, `updatedAtMillis`: kotlin.Long)
-    
+
     fun `saveQueue`(`mediaIds`: List<kotlin.String>, `currentIndex`: kotlin.Int)
-    
+
     fun `setFavorite`(`mediaId`: kotlin.String, `isFav`: kotlin.Boolean)
-    
+
     fun `updateMediaUri`(`id`: kotlin.String, `uri`: kotlin.String)
-    
+
     fun `updatePlaybackPosition`(`mediaId`: kotlin.String, `positionMs`: kotlin.Long, `durationMs`: kotlin.Long?)
-    
+
     fun `updateVideoMetadata`(`id`: kotlin.String, `width`: kotlin.Int?, `height`: kotlin.Int?, `sizeBytes`: kotlin.Long?)
-    
+
     fun `upsertItem`(`item`: FfiMediaItem)
-    
+
     companion object
 }
 
@@ -2679,55 +3416,55 @@ open class FfiDatabase: Disposable, AutoCloseable, FfiDatabaseInterface {
         }
     }
 
-    
+
     @Throws(VimivoFfiException::class)override fun `addBookmark`(`bookmark`: FfiBookmark)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(VimivoFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffidatabase_add_bookmark(
         it, FfiConverterTypeFfiBookmark.lower(`bookmark`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(VimivoFfiException::class)override fun `deleteBookmark`(`id`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(VimivoFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffidatabase_delete_bookmark(
         it, FfiConverterString.lower(`id`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(VimivoFfiException::class)override fun `deleteItem`(`id`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(VimivoFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffidatabase_delete_item(
         it, FfiConverterString.lower(`id`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(VimivoFfiException::class)override fun `deletePlaylist`(`id`: kotlin.String)
-        = 
+        =
     callWithPointer {
     uniffiRustCallWithError(VimivoFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffidatabase_delete_playlist(
         it, FfiConverterString.lower(`id`),_status)
 }
     }
-    
-    
 
-    
+
+
+
     @Throws(VimivoFfiException::class)override fun `getAllItems`(): List<FfiMediaItem> {
             return FfiConverterSequenceTypeFfiMediaItem.lift(
     callWithPointer {
@@ -2738,9 +3475,9 @@ open class FfiDatabase: Disposable, AutoCloseable, FfiDatabaseInterface {
     }
     )
     }
-    
 
-    
+
+
     @Throws(VimivoFfiException::class)override fun `getBookmarks`(`mediaId`: kotlin.String): List<FfiBookmark> {
             return FfiConverterSequenceTypeFfiBookmark.lift(
     callWithPointer {
@@ -2803,9 +3540,22 @@ open class FfiDatabase: Disposable, AutoCloseable, FfiDatabaseInterface {
     }
     )
     }
-    
 
-    
+
+
+    @Throws(VimivoFfiException::class)override fun `getLyricsRecord`(`mediaId`: kotlin.String): FfiStoredLyrics? {
+            return FfiConverterOptionalTypeFfiStoredLyrics.lift(
+    callWithPointer {
+    uniffiRustCallWithError(VimivoFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffidatabase_get_lyrics_record(
+        it, FfiConverterString.lower(`mediaId`),_status)
+}
+    }
+    )
+    }
+
+
+
     @Throws(VimivoFfiException::class)override fun `getPlaybackPosition`(`mediaId`: kotlin.String): kotlin.Long? {
             return FfiConverterOptionalLong.lift(
     callWithPointer {
@@ -2825,6 +3575,19 @@ open class FfiDatabase: Disposable, AutoCloseable, FfiDatabaseInterface {
     uniffiRustCallWithError(VimivoFfiException) { _status ->
     UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffidatabase_get_playlists(
         it, _status)
+}
+    }
+    )
+    }
+
+
+
+    @Throws(VimivoFfiException::class)override fun `getResumeState`(`mediaId`: kotlin.String): FfiResumeState? {
+            return FfiConverterOptionalTypeFfiResumeState.lift(
+    callWithPointer {
+    uniffiRustCallWithError(VimivoFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffidatabase_get_resume_state(
+        it, FfiConverterString.lower(`mediaId`),_status)
 }
     }
     )
@@ -3418,21 +4181,43 @@ public object FfiConverterTypeFfiDualSubtitleCoordinator: FfiConverter<FfiDualSu
 
 public interface FfiPlayQueueInterface {
     
+    fun `append`(`id`: kotlin.String)
+
+    fun `cycleRepeat`(): FfiQueueRepeatMode
+
     fun `getCurrentId`(): kotlin.String?
     
     fun `getCurrentIndex`(): kotlin.UInt
     
     fun `getIds`(): List<kotlin.String>
     
+    fun `getRepeatMode`(): FfiQueueRepeatMode
+
+    fun `insertNext`(`id`: kotlin.String)
+
+    fun `isShuffled`(): kotlin.Boolean
+
+    fun `jumpTo`(`index`: kotlin.UInt): kotlin.Boolean
+
+    fun `jumpToId`(`id`: kotlin.String): kotlin.Boolean
+
+    fun `moveItem`(`from`: kotlin.UInt, `to`: kotlin.UInt)
+
     fun `next`(): kotlin.String?
     
     fun `previous`(): kotlin.String?
+
+    fun `remove`(`index`: kotlin.UInt): kotlin.Boolean
     
     fun `replace`(`ids`: List<kotlin.String>, `startIndex`: kotlin.UInt)
     
     fun `setRepeatMode`(`mode`: FfiQueueRepeatMode)
     
     fun `setShuffled`(`shuffled`: kotlin.Boolean)
+
+    fun `size`(): kotlin.UInt
+
+    fun `toggleShuffle`(): kotlin.Boolean
     
     companion object
 }
@@ -3525,6 +4310,29 @@ open class FfiPlayQueue: Disposable, AutoCloseable, FfiPlayQueueInterface {
         }
     }
 
+    override fun `append`(`id`: kotlin.String)
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiplayqueue_append(
+        it, FfiConverterString.lower(`id`),_status)
+}
+    }
+
+
+
+    override fun `cycleRepeat`(): FfiQueueRepeatMode {
+            return FfiConverterTypeFfiQueueRepeatMode.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiplayqueue_cycle_repeat(
+        it, _status)
+}
+    }
+    )
+    }
+
+
     override fun `getCurrentId`(): kotlin.String? {
             return FfiConverterOptionalString.lift(
     callWithPointer {
@@ -3561,6 +4369,76 @@ open class FfiPlayQueue: Disposable, AutoCloseable, FfiPlayQueueInterface {
     }
     
 
+    override fun `getRepeatMode`(): FfiQueueRepeatMode {
+            return FfiConverterTypeFfiQueueRepeatMode.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiplayqueue_get_repeat_mode(
+        it, _status)
+}
+    }
+    )
+    }
+
+
+    override fun `insertNext`(`id`: kotlin.String)
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiplayqueue_insert_next(
+        it, FfiConverterString.lower(`id`),_status)
+}
+    }
+
+
+
+    override fun `isShuffled`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiplayqueue_is_shuffled(
+        it, _status)
+}
+    }
+    )
+    }
+
+
+    override fun `jumpTo`(`index`: kotlin.UInt): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiplayqueue_jump_to(
+        it, FfiConverterUInt.lower(`index`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `jumpToId`(`id`: kotlin.String): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiplayqueue_jump_to_id(
+        it, FfiConverterString.lower(`id`),_status)
+}
+    }
+    )
+    }
+
+
+    override fun `moveItem`(`from`: kotlin.UInt, `to`: kotlin.UInt)
+        =
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiplayqueue_move_item(
+        it, FfiConverterUInt.lower(`from`),FfiConverterUInt.lower(`to`),_status)
+}
+    }
+
+
+
     override fun `next`(): kotlin.String? {
             return FfiConverterOptionalString.lift(
     callWithPointer {
@@ -3579,6 +4457,18 @@ open class FfiPlayQueue: Disposable, AutoCloseable, FfiPlayQueueInterface {
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiplayqueue_previous(
         it, _status)
+}
+    }
+    )
+    }
+
+
+    override fun `remove`(`index`: kotlin.UInt): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiplayqueue_remove(
+        it, FfiConverterUInt.lower(`index`),_status)
 }
     }
     )
@@ -3616,6 +4506,30 @@ open class FfiPlayQueue: Disposable, AutoCloseable, FfiPlayQueueInterface {
 }
     }
     
+
+
+    override fun `size`(): kotlin.UInt {
+            return FfiConverterUInt.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiplayqueue_size(
+        it, _status)
+}
+    }
+    )
+    }
+
+
+    override fun `toggleShuffle`(): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffiplayqueue_toggle_shuffle(
+        it, _status)
+}
+    }
+    )
+    }
     
 
     
@@ -5195,6 +6109,46 @@ public object FfiConverterTypeFfiCleanTitle: FfiConverterRustBuffer<FfiCleanTitl
 
 
 
+data class FfiCropRect (
+    var `x`: kotlin.Int,
+    var `y`: kotlin.Int,
+    var `width`: kotlin.Int,
+    var `height`: kotlin.Int
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiCropRect: FfiConverterRustBuffer<FfiCropRect> {
+    override fun read(buf: ByteBuffer): FfiCropRect {
+        return FfiCropRect(
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+            FfiConverterInt.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiCropRect) = (
+            FfiConverterInt.allocationSize(value.`x`) +
+            FfiConverterInt.allocationSize(value.`y`) +
+            FfiConverterInt.allocationSize(value.`width`) +
+            FfiConverterInt.allocationSize(value.`height`)
+    )
+
+    override fun write(value: FfiCropRect, buf: ByteBuffer) {
+            FfiConverterInt.write(value.`x`, buf)
+            FfiConverterInt.write(value.`y`, buf)
+            FfiConverterInt.write(value.`width`, buf)
+            FfiConverterInt.write(value.`height`, buf)
+    }
+}
+
+
+
 data class FfiFolderSummary (
     var `folderPath`: kotlin.String, 
     var `folderName`: kotlin.String, 
@@ -5391,6 +6345,74 @@ public object FfiConverterTypeFfiLyricsDocument: FfiConverterRustBuffer<FfiLyric
 
 
 
+data class FfiMediaDiagnostics (
+    var `fileName`: kotlin.String,
+    var `resolution`: kotlin.String,
+    var `videoCodec`: kotlin.String,
+    var `audioCodec`: kotlin.String,
+    var `audioChannels`: kotlin.UShort,
+    var `sampleRateHz`: kotlin.UInt,
+    var `decoderMode`: kotlin.String,
+    var `currentBitrateKbps`: kotlin.UInt,
+    var `droppedFrames`: kotlin.ULong,
+    var `totalFrames`: kotlin.ULong,
+    var `bufferHealthSec`: kotlin.Float
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiMediaDiagnostics: FfiConverterRustBuffer<FfiMediaDiagnostics> {
+    override fun read(buf: ByteBuffer): FfiMediaDiagnostics {
+        return FfiMediaDiagnostics(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUShort.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterString.read(buf),
+            FfiConverterUInt.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterULong.read(buf),
+            FfiConverterFloat.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiMediaDiagnostics) = (
+            FfiConverterString.allocationSize(value.`fileName`) +
+            FfiConverterString.allocationSize(value.`resolution`) +
+            FfiConverterString.allocationSize(value.`videoCodec`) +
+            FfiConverterString.allocationSize(value.`audioCodec`) +
+            FfiConverterUShort.allocationSize(value.`audioChannels`) +
+            FfiConverterUInt.allocationSize(value.`sampleRateHz`) +
+            FfiConverterString.allocationSize(value.`decoderMode`) +
+            FfiConverterUInt.allocationSize(value.`currentBitrateKbps`) +
+            FfiConverterULong.allocationSize(value.`droppedFrames`) +
+            FfiConverterULong.allocationSize(value.`totalFrames`) +
+            FfiConverterFloat.allocationSize(value.`bufferHealthSec`)
+    )
+
+    override fun write(value: FfiMediaDiagnostics, buf: ByteBuffer) {
+            FfiConverterString.write(value.`fileName`, buf)
+            FfiConverterString.write(value.`resolution`, buf)
+            FfiConverterString.write(value.`videoCodec`, buf)
+            FfiConverterString.write(value.`audioCodec`, buf)
+            FfiConverterUShort.write(value.`audioChannels`, buf)
+            FfiConverterUInt.write(value.`sampleRateHz`, buf)
+            FfiConverterString.write(value.`decoderMode`, buf)
+            FfiConverterUInt.write(value.`currentBitrateKbps`, buf)
+            FfiConverterULong.write(value.`droppedFrames`, buf)
+            FfiConverterULong.write(value.`totalFrames`, buf)
+            FfiConverterFloat.write(value.`bufferHealthSec`, buf)
+    }
+}
+
+
+
 data class FfiMediaItem (
     var `id`: kotlin.String, 
     var `uri`: kotlin.String, 
@@ -5400,9 +6422,12 @@ data class FfiMediaItem (
     var `artist`: kotlin.String?, 
     var `album`: kotlin.String?, 
     var `artworkUri`: kotlin.String?, 
+    var `albumArtist`: kotlin.String?,
+    var `bookmarkData`: kotlin.ByteArray?,
     var `width`: kotlin.Int?, 
     var `height`: kotlin.Int?, 
-    var `sizeBytes`: kotlin.Long?
+    var `sizeBytes`: kotlin.Long?,
+    var `dateAddedMillis`: kotlin.Long?
 ) {
     
     companion object
@@ -5422,8 +6447,11 @@ public object FfiConverterTypeFfiMediaItem: FfiConverterRustBuffer<FfiMediaItem>
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
             FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalString.read(buf),
+            FfiConverterOptionalByteArray.read(buf),
             FfiConverterOptionalInt.read(buf),
             FfiConverterOptionalInt.read(buf),
+            FfiConverterOptionalLong.read(buf),
             FfiConverterOptionalLong.read(buf),
         )
     }
@@ -5437,9 +6465,12 @@ public object FfiConverterTypeFfiMediaItem: FfiConverterRustBuffer<FfiMediaItem>
             FfiConverterOptionalString.allocationSize(value.`artist`) +
             FfiConverterOptionalString.allocationSize(value.`album`) +
             FfiConverterOptionalString.allocationSize(value.`artworkUri`) +
+            FfiConverterOptionalString.allocationSize(value.`albumArtist`) +
+            FfiConverterOptionalByteArray.allocationSize(value.`bookmarkData`) +
             FfiConverterOptionalInt.allocationSize(value.`width`) +
             FfiConverterOptionalInt.allocationSize(value.`height`) +
-            FfiConverterOptionalLong.allocationSize(value.`sizeBytes`)
+            FfiConverterOptionalLong.allocationSize(value.`sizeBytes`) +
+            FfiConverterOptionalLong.allocationSize(value.`dateAddedMillis`)
     )
 
     override fun write(value: FfiMediaItem, buf: ByteBuffer) {
@@ -5451,9 +6482,44 @@ public object FfiConverterTypeFfiMediaItem: FfiConverterRustBuffer<FfiMediaItem>
             FfiConverterOptionalString.write(value.`artist`, buf)
             FfiConverterOptionalString.write(value.`album`, buf)
             FfiConverterOptionalString.write(value.`artworkUri`, buf)
+            FfiConverterOptionalString.write(value.`albumArtist`, buf)
+            FfiConverterOptionalByteArray.write(value.`bookmarkData`, buf)
             FfiConverterOptionalInt.write(value.`width`, buf)
             FfiConverterOptionalInt.write(value.`height`, buf)
             FfiConverterOptionalLong.write(value.`sizeBytes`, buf)
+            FfiConverterOptionalLong.write(value.`dateAddedMillis`, buf)
+    }
+}
+
+
+
+data class FfiMpvProperty (
+    var `name`: kotlin.String,
+    var `value`: kotlin.String
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiMpvProperty: FfiConverterRustBuffer<FfiMpvProperty> {
+    override fun read(buf: ByteBuffer): FfiMpvProperty {
+        return FfiMpvProperty(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiMpvProperty) = (
+            FfiConverterString.allocationSize(value.`name`) +
+            FfiConverterString.allocationSize(value.`value`)
+    )
+
+    override fun write(value: FfiMpvProperty, buf: ByteBuffer) {
+            FfiConverterString.write(value.`name`, buf)
+            FfiConverterString.write(value.`value`, buf)
     }
 }
 
@@ -5683,6 +6749,38 @@ public object FfiConverterTypeFfiQueueState: FfiConverterRustBuffer<FfiQueueStat
 
 
 
+data class FfiResumeState (
+    var `positionMillis`: kotlin.Long,
+    var `completed`: kotlin.Boolean
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiResumeState: FfiConverterRustBuffer<FfiResumeState> {
+    override fun read(buf: ByteBuffer): FfiResumeState {
+        return FfiResumeState(
+            FfiConverterLong.read(buf),
+            FfiConverterBoolean.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiResumeState) = (
+            FfiConverterLong.allocationSize(value.`positionMillis`) +
+            FfiConverterBoolean.allocationSize(value.`completed`)
+    )
+
+    override fun write(value: FfiResumeState, buf: ByteBuffer) {
+            FfiConverterLong.write(value.`positionMillis`, buf)
+            FfiConverterBoolean.write(value.`completed`, buf)
+    }
+}
+
+
+
 data class FfiSeekGestureResult (
     var `targetPositionMs`: kotlin.Long, 
     var `deltaSeconds`: kotlin.Int, 
@@ -5750,6 +6848,38 @@ public object FfiConverterTypeFfiSharedFileInfo: FfiConverterRustBuffer<FfiShare
             FfiConverterString.write(value.`name`, buf)
             FfiConverterULong.write(value.`sizeBytes`, buf)
             FfiConverterString.write(value.`mimeType`, buf)
+    }
+}
+
+
+
+data class FfiStoredLyrics (
+    var `source`: kotlin.String,
+    var `text`: kotlin.String
+) {
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiStoredLyrics: FfiConverterRustBuffer<FfiStoredLyrics> {
+    override fun read(buf: ByteBuffer): FfiStoredLyrics {
+        return FfiStoredLyrics(
+            FfiConverterString.read(buf),
+            FfiConverterString.read(buf),
+        )
+    }
+
+    override fun allocationSize(value: FfiStoredLyrics) = (
+            FfiConverterString.allocationSize(value.`source`) +
+            FfiConverterString.allocationSize(value.`text`)
+    )
+
+    override fun write(value: FfiStoredLyrics, buf: ByteBuffer) {
+            FfiConverterString.write(value.`source`, buf)
+            FfiConverterString.write(value.`text`, buf)
     }
 }
 
@@ -5895,6 +7025,94 @@ public object FfiConverterTypeFfiSubtitleStyle: FfiConverterRustBuffer<FfiSubtit
 
 
 
+sealed class FfiAbLoopState {
+
+    object None : FfiAbLoopState()
+
+
+    data class PointASet(
+        val `aMs`: kotlin.Long) : FfiAbLoopState() {
+        companion object
+    }
+
+    data class Active(
+        val `aMs`: kotlin.Long,
+        val `bMs`: kotlin.Long) : FfiAbLoopState() {
+        companion object
+    }
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiAbLoopState : FfiConverterRustBuffer<FfiAbLoopState>{
+    override fun read(buf: ByteBuffer): FfiAbLoopState {
+        return when(buf.getInt()) {
+            1 -> FfiAbLoopState.None
+            2 -> FfiAbLoopState.PointASet(
+                FfiConverterLong.read(buf),
+                )
+            3 -> FfiAbLoopState.Active(
+                FfiConverterLong.read(buf),
+                FfiConverterLong.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: FfiAbLoopState) = when(value) {
+        is FfiAbLoopState.None -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is FfiAbLoopState.PointASet -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`aMs`)
+            )
+        }
+        is FfiAbLoopState.Active -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterLong.allocationSize(value.`aMs`)
+                + FfiConverterLong.allocationSize(value.`bMs`)
+            )
+        }
+    }
+
+    override fun write(value: FfiAbLoopState, buf: ByteBuffer) {
+        when(value) {
+            is FfiAbLoopState.None -> {
+                buf.putInt(1)
+                Unit
+            }
+            is FfiAbLoopState.PointASet -> {
+                buf.putInt(2)
+                FfiConverterLong.write(value.`aMs`, buf)
+                Unit
+            }
+            is FfiAbLoopState.Active -> {
+                buf.putInt(3)
+                FfiConverterLong.write(value.`aMs`, buf)
+                FfiConverterLong.write(value.`bMs`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
 
 enum class FfiAudioExtractBitrate {
     
@@ -5929,7 +7147,7 @@ public object FfiConverterTypeFfiAudioExtractBitrate: FfiConverterRustBuffer<Ffi
 
 
 enum class FfiAudioExtractFormat {
-    
+
     MP3,
     FLAC,
     AAC,
@@ -5961,8 +7179,42 @@ public object FfiConverterTypeFfiAudioExtractFormat: FfiConverterRustBuffer<FfiA
 
 
 
+enum class FfiCropPreset {
+
+    NONE,
+    AUTO,
+    RATIO16_9,
+    RATIO21_9,
+    RATIO4_3,
+    RATIO1_1;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiCropPreset: FfiConverterRustBuffer<FfiCropPreset> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiCropPreset.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiCropPreset) = 4UL
+
+    override fun write(value: FfiCropPreset, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 enum class FfiDecoderMode {
-    
+
     HARDWARE,
     HARDWARE_PLUS,
     SOFTWARE;
@@ -5992,8 +7244,48 @@ public object FfiConverterTypeFfiDecoderMode: FfiConverterRustBuffer<FfiDecoderM
 
 
 
+enum class FfiEqualizerPreset {
+
+    FLAT,
+    ROCK,
+    POP,
+    CLASSICAL,
+    JAZZ,
+    VOCAL,
+    BASS_BOOST,
+    TREBLE_BOOST,
+    ACOUSTIC,
+    ELECTRONIC,
+    PODCAST,
+    CUSTOM;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiEqualizerPreset: FfiConverterRustBuffer<FfiEqualizerPreset> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiEqualizerPreset.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiEqualizerPreset) = 4UL
+
+    override fun write(value: FfiEqualizerPreset, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
 enum class FfiMediaKind {
-    
+
     AUDIO,
     VIDEO,
     STREAM;
@@ -6024,7 +7316,7 @@ public object FfiConverterTypeFfiMediaKind: FfiConverterRustBuffer<FfiMediaKind>
 
 
 enum class FfiNetworkProtocol {
-    
+
     SMB,
     SFTP,
     FTP,
@@ -6055,6 +7347,126 @@ public object FfiConverterTypeFfiNetworkProtocol: FfiConverterRustBuffer<FfiNetw
 
 
 
+sealed class FfiPlaybackStatus {
+
+    object Idle : FfiPlaybackStatus()
+
+
+    object Preparing : FfiPlaybackStatus()
+
+
+    object Playing : FfiPlaybackStatus()
+
+
+    object Paused : FfiPlaybackStatus()
+
+
+    object Completed : FfiPlaybackStatus()
+
+
+    data class Error(
+        val `message`: kotlin.String) : FfiPlaybackStatus() {
+        companion object
+    }
+
+
+
+    companion object
+}
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiPlaybackStatus : FfiConverterRustBuffer<FfiPlaybackStatus>{
+    override fun read(buf: ByteBuffer): FfiPlaybackStatus {
+        return when(buf.getInt()) {
+            1 -> FfiPlaybackStatus.Idle
+            2 -> FfiPlaybackStatus.Preparing
+            3 -> FfiPlaybackStatus.Playing
+            4 -> FfiPlaybackStatus.Paused
+            5 -> FfiPlaybackStatus.Completed
+            6 -> FfiPlaybackStatus.Error(
+                FfiConverterString.read(buf),
+                )
+            else -> throw RuntimeException("invalid enum value, something is very wrong!!")
+        }
+    }
+
+    override fun allocationSize(value: FfiPlaybackStatus) = when(value) {
+        is FfiPlaybackStatus.Idle -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is FfiPlaybackStatus.Preparing -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is FfiPlaybackStatus.Playing -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is FfiPlaybackStatus.Paused -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is FfiPlaybackStatus.Completed -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+            )
+        }
+        is FfiPlaybackStatus.Error -> {
+            // Add the size for the Int that specifies the variant plus the size needed for all fields
+            (
+                4UL
+                + FfiConverterString.allocationSize(value.`message`)
+            )
+        }
+    }
+
+    override fun write(value: FfiPlaybackStatus, buf: ByteBuffer) {
+        when(value) {
+            is FfiPlaybackStatus.Idle -> {
+                buf.putInt(1)
+                Unit
+            }
+            is FfiPlaybackStatus.Preparing -> {
+                buf.putInt(2)
+                Unit
+            }
+            is FfiPlaybackStatus.Playing -> {
+                buf.putInt(3)
+                Unit
+            }
+            is FfiPlaybackStatus.Paused -> {
+                buf.putInt(4)
+                Unit
+            }
+            is FfiPlaybackStatus.Completed -> {
+                buf.putInt(5)
+                Unit
+            }
+            is FfiPlaybackStatus.Error -> {
+                buf.putInt(6)
+                FfiConverterString.write(value.`message`, buf)
+                Unit
+            }
+        }.let { /* this makes the `when` an expression, which ensures it is exhaustive */ }
+    }
+}
+
+
+
+
+
 
 enum class FfiQueueRepeatMode {
     
@@ -6078,6 +7490,103 @@ public object FfiConverterTypeFfiQueueRepeatMode: FfiConverterRustBuffer<FfiQueu
     override fun allocationSize(value: FfiQueueRepeatMode) = 4UL
 
     override fun write(value: FfiQueueRepeatMode, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class FfiReplayGainMode {
+
+    OFF,
+    TRACK,
+    ALBUM;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiReplayGainMode: FfiConverterRustBuffer<FfiReplayGainMode> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiReplayGainMode.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiReplayGainMode) = 4UL
+
+    override fun write(value: FfiReplayGainMode, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class FfiVideoAspectRatio {
+
+    ORIGINAL,
+    FIT,
+    FILL,
+    RATIO16X9,
+    RATIO4X3,
+    RATIO21X9;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiVideoAspectRatio: FfiConverterRustBuffer<FfiVideoAspectRatio> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiVideoAspectRatio.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiVideoAspectRatio) = 4UL
+
+    override fun write(value: FfiVideoAspectRatio, buf: ByteBuffer) {
+        buf.putInt(value.ordinal + 1)
+    }
+}
+
+
+
+
+
+
+enum class FfiVideoRotation {
+
+    NONE,
+    CLOCKWISE90,
+    CLOCKWISE180,
+    CLOCKWISE270;
+    companion object
+}
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterTypeFfiVideoRotation: FfiConverterRustBuffer<FfiVideoRotation> {
+    override fun read(buf: ByteBuffer) = try {
+        FfiVideoRotation.values()[buf.getInt() - 1]
+    } catch (e: IndexOutOfBoundsException) {
+        throw RuntimeException("invalid enum value, something is very wrong!!", e)
+    }
+
+    override fun allocationSize(value: FfiVideoRotation) = 4UL
+
+    override fun write(value: FfiVideoRotation, buf: ByteBuffer) {
         buf.putInt(value.ordinal + 1)
     }
 }
@@ -6319,6 +7828,70 @@ public object FfiConverterOptionalString: FfiConverterRustBuffer<kotlin.String?>
 /**
  * @suppress
  */
+public object FfiConverterOptionalByteArray: FfiConverterRustBuffer<kotlin.ByteArray?> {
+    override fun read(buf: ByteBuffer): kotlin.ByteArray? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterByteArray.read(buf)
+    }
+
+    override fun allocationSize(value: kotlin.ByteArray?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterByteArray.allocationSize(value)
+        }
+    }
+
+    override fun write(value: kotlin.ByteArray?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterByteArray.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeFfiCropRect: FfiConverterRustBuffer<FfiCropRect?> {
+    override fun read(buf: ByteBuffer): FfiCropRect? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiCropRect.read(buf)
+    }
+
+    override fun allocationSize(value: FfiCropRect?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiCropRect.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiCropRect?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiCropRect.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeFfiHttpRange: FfiConverterRustBuffer<FfiHttpRange?> {
     override fun read(buf: ByteBuffer): FfiHttpRange? {
         if (buf.get().toInt() == 0) {
@@ -6415,6 +7988,70 @@ public object FfiConverterOptionalTypeFfiParsedPlaylist: FfiConverterRustBuffer<
 /**
  * @suppress
  */
+public object FfiConverterOptionalTypeFfiResumeState: FfiConverterRustBuffer<FfiResumeState?> {
+    override fun read(buf: ByteBuffer): FfiResumeState? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiResumeState.read(buf)
+    }
+
+    override fun allocationSize(value: FfiResumeState?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiResumeState.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiResumeState?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiResumeState.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalTypeFfiStoredLyrics: FfiConverterRustBuffer<FfiStoredLyrics?> {
+    override fun read(buf: ByteBuffer): FfiStoredLyrics? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterTypeFfiStoredLyrics.read(buf)
+    }
+
+    override fun allocationSize(value: FfiStoredLyrics?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterTypeFfiStoredLyrics.allocationSize(value)
+        }
+    }
+
+    override fun write(value: FfiStoredLyrics?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterTypeFfiStoredLyrics.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
 public object FfiConverterOptionalTypeFfiDecoderMode: FfiConverterRustBuffer<FfiDecoderMode?> {
     override fun read(buf: ByteBuffer): FfiDecoderMode? {
         if (buf.get().toInt() == 0) {
@@ -6437,6 +8074,38 @@ public object FfiConverterOptionalTypeFfiDecoderMode: FfiConverterRustBuffer<Ffi
         } else {
             buf.put(1)
             FfiConverterTypeFfiDecoderMode.write(value, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterOptionalSequenceFloat: FfiConverterRustBuffer<List<kotlin.Float>?> {
+    override fun read(buf: ByteBuffer): List<kotlin.Float>? {
+        if (buf.get().toInt() == 0) {
+            return null
+        }
+        return FfiConverterSequenceFloat.read(buf)
+    }
+
+    override fun allocationSize(value: List<kotlin.Float>?): ULong {
+        if (value == null) {
+            return 1UL
+        } else {
+            return 1UL + FfiConverterSequenceFloat.allocationSize(value)
+        }
+    }
+
+    override fun write(value: List<kotlin.Float>?, buf: ByteBuffer) {
+        if (value == null) {
+            buf.put(0)
+        } else {
+            buf.put(1)
+            FfiConverterSequenceFloat.write(value, buf)
         }
     }
 }
@@ -6577,6 +8246,34 @@ public object FfiConverterSequenceTypeFfiChapterInfo: FfiConverterRustBuffer<Lis
         buf.putInt(value.size)
         value.iterator().forEach {
             FfiConverterTypeFfiChapterInfo.write(it, buf)
+        }
+    }
+}
+
+
+
+
+/**
+ * @suppress
+ */
+public object FfiConverterSequenceTypeFfiCropRect: FfiConverterRustBuffer<List<FfiCropRect>> {
+    override fun read(buf: ByteBuffer): List<FfiCropRect> {
+        val len = buf.getInt()
+        return List<FfiCropRect>(len) {
+            FfiConverterTypeFfiCropRect.read(buf)
+        }
+    }
+
+    override fun allocationSize(value: List<FfiCropRect>): ULong {
+        val sizeForLength = 4UL
+        val sizeForItems = value.map { FfiConverterTypeFfiCropRect.allocationSize(it) }.sum()
+        return sizeForLength + sizeForItems
+    }
+
+    override fun write(value: List<FfiCropRect>, buf: ByteBuffer) {
+        buf.putInt(value.size)
+        value.iterator().forEach {
+            FfiConverterTypeFfiCropRect.write(it, buf)
         }
     }
 }
@@ -6793,6 +8490,24 @@ public object FfiConverterSequenceTypeFfiSubtitleCue: FfiConverterRustBuffer<Lis
     )
     }
     
+ fun `calculateCropCentered`(`sourceWidth`: kotlin.Int, `sourceHeight`: kotlin.Int, `ratio`: kotlin.Double): FfiCropRect? {
+            return FfiConverterOptionalTypeFfiCropRect.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_calculate_crop_centered(
+        FfiConverterInt.lower(`sourceWidth`),FfiConverterInt.lower(`sourceHeight`),FfiConverterDouble.lower(`ratio`),_status)
+}
+    )
+    }
+
+ fun `calculateCropFromContent`(`sourceWidth`: kotlin.Int, `sourceHeight`: kotlin.Int, `content`: FfiCropRect): FfiCropRect? {
+            return FfiConverterOptionalTypeFfiCropRect.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_calculate_crop_from_content(
+        FfiConverterInt.lower(`sourceWidth`),FfiConverterInt.lower(`sourceHeight`),FfiConverterTypeFfiCropRect.lower(`content`),_status)
+}
+    )
+    }
+
  fun `calculateDoubleTapSeek`(`currentPositionMs`: kotlin.Long, `totalDurationMs`: kotlin.Long, `isRightSide`: kotlin.Boolean): kotlin.Long {
             return FfiConverterLong.lift(
     uniffiRustCall() { _status ->
@@ -6829,11 +8544,38 @@ public object FfiConverterSequenceTypeFfiSubtitleCue: FfiConverterRustBuffer<Lis
     )
     }
     
+ fun `calculateReplayGainModeLinear`(`mode`: FfiReplayGainMode, `trackGainDb`: kotlin.Float?, `albumGainDb`: kotlin.Float?, `trackPeak`: kotlin.Float?, `albumPeak`: kotlin.Float?): kotlin.Float {
+            return FfiConverterFloat.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_calculate_replay_gain_mode_linear(
+        FfiConverterTypeFfiReplayGainMode.lower(`mode`),FfiConverterOptionalFloat.lower(`trackGainDb`),FfiConverterOptionalFloat.lower(`albumGainDb`),FfiConverterOptionalFloat.lower(`trackPeak`),FfiConverterOptionalFloat.lower(`albumPeak`),_status)
+}
+    )
+    }
+
+ fun `calculateResumeStartPosition`(`kind`: FfiMediaKind, `savedPositionMillis`: kotlin.Long, `durationMillis`: kotlin.Long?, `completed`: kotlin.Boolean, `includeShortAudio`: kotlin.Boolean): kotlin.Long {
+            return FfiConverterLong.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_calculate_resume_start_position(
+        FfiConverterTypeFfiMediaKind.lower(`kind`),FfiConverterLong.lower(`savedPositionMillis`),FfiConverterOptionalLong.lower(`durationMillis`),FfiConverterBoolean.lower(`completed`),FfiConverterBoolean.lower(`includeShortAudio`),_status)
+}
+    )
+    }
+
  fun `calculateSeekSwipe`(`currentPositionMs`: kotlin.Long, `totalDurationMs`: kotlin.Long, `deltaX`: kotlin.Float, `screenWidth`: kotlin.Float): FfiSeekGestureResult {
             return FfiConverterTypeFfiSeekGestureResult.lift(
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_calculate_seek_swipe(
         FfiConverterLong.lower(`currentPositionMs`),FfiConverterLong.lower(`totalDurationMs`),FfiConverterFloat.lower(`deltaX`),FfiConverterFloat.lower(`screenWidth`),_status)
+}
+    )
+    }
+
+ fun `calculateSleepFadeVolume`(`elapsedMillis`: kotlin.Long, `fadeMillis`: kotlin.Long): kotlin.Float {
+            return FfiConverterFloat.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_calculate_sleep_fade_volume(
+        FfiConverterLong.lower(`elapsedMillis`),FfiConverterLong.lower(`fadeMillis`),_status)
 }
     )
     }
@@ -6861,6 +8603,15 @@ public object FfiConverterSequenceTypeFfiSubtitleCue: FfiConverterRustBuffer<Lis
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_calculate_subtitle_pinch_font_scale(
         FfiConverterFloat.lower(`baseScale`),FfiConverterFloat.lower(`pinchFactor`),_status)
+}
+    )
+    }
+
+ fun `calculateVideoRotationFitScale`(`rot`: FfiVideoRotation, `containerWidth`: kotlin.Float, `containerHeight`: kotlin.Float, `videoAspect`: kotlin.Float): kotlin.Float {
+            return FfiConverterFloat.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_calculate_video_rotation_fit_scale(
+        FfiConverterTypeFfiVideoRotation.lower(`rot`),FfiConverterFloat.lower(`containerWidth`),FfiConverterFloat.lower(`containerHeight`),FfiConverterFloat.lower(`videoAspect`),_status)
 }
     )
     }
@@ -6901,6 +8652,15 @@ public object FfiConverterSequenceTypeFfiSubtitleCue: FfiConverterRustBuffer<Lis
     )
     }
     
+ fun `detectBlackBarBounds`(`width`: kotlin.Int, `height`: kotlin.Int, `luma`: kotlin.ByteArray): FfiCropRect? {
+            return FfiConverterOptionalTypeFfiCropRect.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_detect_black_bar_bounds(
+        FfiConverterInt.lower(`width`),FfiConverterInt.lower(`height`),FfiConverterByteArray.lower(`luma`),_status)
+}
+    )
+    }
+
  fun `detectMediaMimeType`(`filename`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
@@ -6919,11 +8679,47 @@ public object FfiConverterSequenceTypeFfiSubtitleCue: FfiConverterRustBuffer<Lis
     )
     }
     
+ fun `formatDiagnosticsAudio`(`diag`: FfiMediaDiagnostics): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_format_diagnostics_audio(
+        FfiConverterTypeFfiMediaDiagnostics.lower(`diag`),_status)
+}
+    )
+    }
+
+ fun `formatDiagnosticsDroppedFrames`(`diag`: FfiMediaDiagnostics): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_format_diagnostics_dropped_frames(
+        FfiConverterTypeFfiMediaDiagnostics.lower(`diag`),_status)
+}
+    )
+    }
+
+ fun `formatDiagnosticsVideo`(`diag`: FfiMediaDiagnostics): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_format_diagnostics_video(
+        FfiConverterTypeFfiMediaDiagnostics.lower(`diag`),_status)
+}
+    )
+    }
+
  fun `formatRenameTemplate`(`template`: kotlin.String, `item`: FfiMediaItem): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_format_rename_template(
         FfiConverterString.lower(`template`),FfiConverterTypeFfiMediaItem.lower(`item`),_status)
+}
+    )
+    }
+
+ fun `formatSleepTimerLabel`(`minutes`: kotlin.Int): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_format_sleep_timer_label(
+        FfiConverterInt.lower(`minutes`),_status)
 }
     )
     }
@@ -6955,6 +8751,24 @@ public object FfiConverterSequenceTypeFfiSubtitleCue: FfiConverterRustBuffer<Lis
     )
     }
     
+ fun `generateSnapshotFileName`(`title`: kotlin.String?, `positionMillis`: kotlin.Long, `timestampMillis`: kotlin.Long, `isJpeg`: kotlin.Boolean): kotlin.String {
+            return FfiConverterString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_generate_snapshot_file_name(
+        FfiConverterOptionalString.lower(`title`),FfiConverterLong.lower(`positionMillis`),FfiConverterLong.lower(`timestampMillis`),FfiConverterBoolean.lower(`isJpeg`),_status)
+}
+    )
+    }
+
+ fun `getEqualizerPresetGains`(`preset`: FfiEqualizerPreset): List<kotlin.Float> {
+            return FfiConverterSequenceFloat.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_get_equalizer_preset_gains(
+        FfiConverterTypeFfiEqualizerPreset.lower(`preset`),_status)
+}
+    )
+    }
+
  fun `getLongPressPlaybackSpeed`(`isPressed`: kotlin.Boolean): kotlin.Float {
             return FfiConverterFloat.lift(
     uniffiRustCall() { _status ->
@@ -6973,11 +8787,83 @@ public object FfiConverterSequenceTypeFfiSubtitleCue: FfiConverterRustBuffer<Lis
     )
     }
     
+ fun `getNextVideoRotation`(`rot`: FfiVideoRotation): FfiVideoRotation {
+            return FfiConverterTypeFfiVideoRotation.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_get_next_video_rotation(
+        FfiConverterTypeFfiVideoRotation.lower(`rot`),_status)
+}
+    )
+    }
+
+ fun `getVideoRotationDegrees`(`rot`: FfiVideoRotation): kotlin.Int {
+            return FfiConverterInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_get_video_rotation_degrees(
+        FfiConverterTypeFfiVideoRotation.lower(`rot`),_status)
+}
+    )
+    }
+
  fun `isNewMediaItem`(`addedAtSec`: kotlin.Long, `lastPlayedMs`: kotlin.Long?, `currentTimeSec`: kotlin.Long, `thresholdDays`: kotlin.UInt): kotlin.Boolean {
             return FfiConverterBoolean.lift(
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_is_new_media_item(
         FfiConverterLong.lower(`addedAtSec`),FfiConverterOptionalLong.lower(`lastPlayedMs`),FfiConverterLong.lower(`currentTimeSec`),FfiConverterUInt.lower(`thresholdDays`),_status)
+}
+    )
+    }
+
+ fun `mpvAspectRatioProperty`(`ratio`: FfiVideoAspectRatio): FfiMpvProperty {
+            return FfiConverterTypeFfiMpvProperty.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_mpv_aspect_ratio_property(
+        FfiConverterTypeFfiVideoAspectRatio.lower(`ratio`),_status)
+}
+    )
+    }
+
+ fun `mpvDelayProperty`(`delayMs`: kotlin.Long, `isSubtitle`: kotlin.Boolean): FfiMpvProperty {
+            return FfiConverterTypeFfiMpvProperty.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_mpv_delay_property(
+        FfiConverterLong.lower(`delayMs`),FfiConverterBoolean.lower(`isSubtitle`),_status)
+}
+    )
+    }
+
+ fun `mpvLoadFileCommand`(`uri`: kotlin.String, `startPositionMillis`: kotlin.Long): List<kotlin.String> {
+            return FfiConverterSequenceString.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_mpv_load_file_command(
+        FfiConverterString.lower(`uri`),FfiConverterLong.lower(`startPositionMillis`),_status)
+}
+    )
+    }
+
+ fun `mpvSpeedProperty`(`speed`: kotlin.Float): FfiMpvProperty {
+            return FfiConverterTypeFfiMpvProperty.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_mpv_speed_property(
+        FfiConverterFloat.lower(`speed`),_status)
+}
+    )
+    }
+
+ fun `mpvVolumeProperty`(`volume`: kotlin.Float): FfiMpvProperty {
+            return FfiConverterTypeFfiMpvProperty.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_mpv_volume_property(
+        FfiConverterFloat.lower(`volume`),_status)
+}
+    )
+    }
+
+ fun `parseCustomSleepTimerMinutes`(`hours`: kotlin.String, `minutes`: kotlin.String): kotlin.Int? {
+            return FfiConverterOptionalInt.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_parse_custom_sleep_timer_minutes(
+        FfiConverterString.lower(`hours`),FfiConverterString.lower(`minutes`),_status)
 }
     )
     }
@@ -7009,11 +8895,38 @@ public object FfiConverterSequenceTypeFfiSubtitleCue: FfiConverterRustBuffer<Lis
     )
     }
     
+ fun `parseReplayGainDb`(`text`: kotlin.String?): kotlin.Float? {
+            return FfiConverterOptionalFloat.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_parse_replay_gain_db(
+        FfiConverterOptionalString.lower(`text`),_status)
+}
+    )
+    }
+
+ fun `parseReplayGainPeak`(`text`: kotlin.String?): kotlin.Float? {
+            return FfiConverterOptionalFloat.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_parse_replay_gain_peak(
+        FfiConverterOptionalString.lower(`text`),_status)
+}
+    )
+    }
+
  fun `parseSubtitleContent`(`content`: kotlin.String): List<FfiSubtitleCue> {
             return FfiConverterSequenceTypeFfiSubtitleCue.lift(
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_parse_subtitle_content(
         FfiConverterString.lower(`content`),_status)
+}
+    )
+    }
+
+ fun `playbackSpeedPresets`(): List<kotlin.Float> {
+            return FfiConverterSequenceFloat.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_playback_speed_presets(
+        _status)
 }
     )
     }
@@ -7027,11 +8940,29 @@ public object FfiConverterSequenceTypeFfiSubtitleCue: FfiConverterRustBuffer<Lis
     )
     }
     
+ fun `resolveEqualizerGains`(`preset`: FfiEqualizerPreset, `customGains`: List<kotlin.Float>?, `bassStrength`: kotlin.Float, `trebleGainDb`: kotlin.Float): List<kotlin.Float> {
+            return FfiConverterSequenceFloat.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_resolve_equalizer_gains(
+        FfiConverterTypeFfiEqualizerPreset.lower(`preset`),FfiConverterOptionalSequenceFloat.lower(`customGains`),FfiConverterFloat.lower(`bassStrength`),FfiConverterFloat.lower(`trebleGainDb`),_status)
+}
+    )
+    }
+
  fun `sanitizeTransferFilename`(`filename`: kotlin.String): kotlin.String {
             return FfiConverterString.lift(
     uniffiRustCall() { _status ->
     UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_sanitize_transfer_filename(
         FfiConverterString.lower(`filename`),_status)
+}
+    )
+    }
+
+ fun `unionCropBounds`(`bounds`: List<FfiCropRect>): FfiCropRect? {
+            return FfiConverterOptionalTypeFfiCropRect.lift(
+    uniffiRustCall() { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_func_union_crop_bounds(
+        FfiConverterSequenceTypeFfiCropRect.lower(`bounds`),_status)
 }
     )
     }

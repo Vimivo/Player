@@ -42,8 +42,8 @@ internal fun desktopPlayerModule(isolated: Boolean): Module = module {
     single { MpvPlayerEngine() } bind PlayerEngine::class
     single { if (isolated) DesktopDatabase.inMemory() else DesktopDatabase.open() } onClose { it?.close() }
     single { DesktopPlaybackStore(get()) }
-    // Created only when the library window opens (Koin singles are lazy): opening a file never loads the library.
-    single { DesktopLibraryController(get(), get(), closeDatabase = false) } onClose { it?.close() }
+    // The player reads appearance before the library window opens. Defer catalog queries until it is visible.
+    single { DesktopLibraryController(get(), get(), closeDatabase = false, initiallyVisible = false) } onClose { it?.close() }
     single { DesktopRecentMediaRepository(persistent = !isolated) }
     // The sleep timer is shared by the settings panel and the queue ("stop after this track").
     single {

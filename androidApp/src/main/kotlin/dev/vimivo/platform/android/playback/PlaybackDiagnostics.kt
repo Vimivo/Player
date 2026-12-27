@@ -63,6 +63,10 @@ class PlaybackDiagnostics {
         ?.setAudioDelay(delayMillis)
         ?: Result.failure(IllegalStateException("Playback service is unavailable"))
 
+    fun seekTo(positionMillis: Long, exact: Boolean): Result<Unit> =
+        manager?.activeEngine?.value?.seekTo(positionMillis, exact)
+            ?: Result.failure(IllegalStateException("No active playback engine"))
+
     fun pause(): Result<Unit> = manager?.pause()
         ?: Result.failure(IllegalStateException("Playback service is unavailable"))
 

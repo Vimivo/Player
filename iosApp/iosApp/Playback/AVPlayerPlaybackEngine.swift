@@ -37,6 +37,8 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
     private var itemStatusObservation: NSKeyValueObservation?
     private var lifecycleObservers: [NSObjectProtocol] = []
     var lastCheckpointMillis: Int64 = 0
+    private var seekGeneration: UInt64 = 0
+    private var pendingSeek: (target: Int64, itemID: String, requestedAt: TimeInterval)?
     /// The A–B region being repeated, in milliseconds (V1 #6); cleared whenever another item loads.
     public internal(set) var abRepeat: ClosedRange<Int64>?
     var abBoundaryToken: Any?
@@ -216,6 +218,7 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
 
     public func stop() {
         checkpoint()
+        cancelPendingSeek()
         stopMpvIfActive()
         itemStatusObservation?.invalidate()
         itemStatusObservation = nil
@@ -237,18 +240,51 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
     }
 
     public func seek(toMillis millis: Int64) {
+        guard let media = state.currentItem else { return }
+        let target = state.durationMillis > 0 ? min(max(millis, 0), state.durationMillis) : max(millis, 0)
+        cancelPendingSeek()
+        let generation = seekGeneration
+        pendingSeek = (target, media.id, ProcessInfo.processInfo.systemUptime)
         if usingMpv {
-            mpv.seek(toSeconds: Double(millis) / 1000.0)
-            state.positionMillis = millis
-            updateNowPlaying()
+            mpv.seek(toSeconds: Double(target) / 1000)
+        } else if let item = player.currentItem {
+            let time = CMTime(value: target, timescale: 1000)
+            player.seek(to: time, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak item] finished in
+                DispatchQueue.main.async {
+                    guard let self, self.seekGeneration == generation else { return }
+                    self.pendingSeek = nil
+                    guard let item, self.player.currentItem === item, !self.usingMpv else { return }
+                    let seconds = self.player.currentTime().seconds
+                    if seconds.isFinite && seconds >= 0 {
+                        self.state.positionMillis = Int64(seconds * 1000)
+                    } else if finished {
+                        self.state.positionMillis = target
+                    }
+                    self.updateNowPlaying()
+                }
+            }
+        } else {
+            pendingSeek = nil
             return
         }
-        let seconds = Double(millis) / 1000.0
-        let targetTime = CMTime(seconds: seconds, preferredTimescale: 600)
-        player.seek(to: targetTime, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-            self?.state.positionMillis = millis
-            self?.updateNowPlaying()
+        state.positionMillis = target
+        updateNowPlaying()
+    }
+
+    private func cancelPendingSeek() {
+        seekGeneration &+= 1
+        pendingSeek = nil
+    }
+
+    private func acceptPosition(_ reported: Int64, canConfirm: Bool) -> Bool {
+        guard let pending = pendingSeek else { return true }
+        let expired = ProcessInfo.processInfo.systemUptime - pending.requestedAt >= 3
+        if pending.itemID != state.currentItem?.id || expired ||
+            (canConfirm && abs(reported - pending.target) <= 750) {
+            cancelPendingSeek()
+            return true
         }
+        return false
     }
 
     public func setPlaybackRate(_ rate: Float) {
@@ -298,6 +334,7 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
     // MARK: - Internal Loading
 
     private func loadItem(_ item: MediaItem) {
+        cancelPendingSeek()
         // Persist where the outgoing item stopped before its state is replaced.
         checkpoint()
         itemStatusObservation?.invalidate()
@@ -444,31 +481,45 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
             // Paused counts too: a frame step moves the position while nothing plays.
             guard let self = self, !self.usingMpv,
                   self.state.status == .playing || self.state.status == .paused else { return }
+            var updated = self.state
+            var changed = false
             let seconds = CMTimeGetSeconds(time)
-            if !seconds.isNaN && seconds >= 0 {
-                self.state.positionMillis = Int64(seconds * 1000)
-            }
-            if abs(self.state.positionMillis - self.lastCheckpointMillis) >= PlaybackPreferences.checkpointIntervalMillis {
-                self.checkpoint()
+            if seconds.isFinite && seconds >= 0 {
+                let position = Int64(seconds * 1000)
+                if self.acceptPosition(position, canConfirm: false), position != updated.positionMillis {
+                    updated.positionMillis = position
+                    changed = true
+                }
             }
             if let currentItem = self.player.currentItem {
                 let durSeconds = CMTimeGetSeconds(currentItem.duration)
-                if !durSeconds.isNaN && durSeconds > 0 {
-                    self.state.durationMillis = Int64(durSeconds * 1000)
+                if durSeconds.isFinite, durSeconds > 0 {
+                    let duration = Int64(durSeconds * 1000)
+                    changed = changed || duration != updated.durationMillis
+                    updated.durationMillis = duration
                 }
                 if let range = currentItem.loadedTimeRanges.last?.timeRangeValue {
                     let end = CMTimeGetSeconds(CMTimeRangeGetEnd(range))
-                    if !end.isNaN && end >= 0 {
-                        self.state.bufferedMillis = Int64(end * 1000)
+                    if end.isFinite, end >= 0 {
+                        let buffered = Int64(end * 1000)
+                        changed = changed || buffered != updated.bufferedMillis
+                        updated.bufferedMillis = buffered
                     }
                 }
                 let size = currentItem.presentationSize
                 if size.width > 0 && size.height > 0 {
-                    self.state.videoWidth = Int(size.width)
-                    self.state.videoHeight = Int(size.height)
+                    let width = Int(size.width)
+                    let height = Int(size.height)
+                    changed = changed || width != updated.videoWidth || height != updated.videoHeight
+                    updated.videoWidth = width
+                    updated.videoHeight = height
                 }
             }
-            self.updateNowPlaying()
+            if changed { self.state = updated }
+            if abs(self.state.positionMillis - self.lastCheckpointMillis) >= PlaybackPreferences.checkpointIntervalMillis {
+                self.checkpoint()
+            }
+            self.updateNowPlaying(periodic: true)
         }
     }
 
@@ -512,7 +563,7 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
         }
     }
 
-    func updateNowPlaying() {
+    func updateNowPlaying(periodic: Bool = false) {
         let posSec = Double(state.positionMillis) / 1000.0
         let durSec = Double(state.durationMillis) / 1000.0
         NowPlayingManager.shared.update(
@@ -522,7 +573,8 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
             durationSeconds: durSec,
             playbackRate: state.playbackRate,
             queueIndex: currentIndex,
-            queueCount: queue.count
+            queueCount: queue.count,
+            periodic: periodic
         )
     }
 
@@ -625,12 +677,14 @@ extension AVPlayerPlaybackEngine {
     /// Mirrors libmpv's position, length and play state into `state` while it is the active player.
     func bindMpv() {
         mpv.$positionSeconds.receive(on: DispatchQueue.main).sink { [weak self] seconds in
-            guard let self, self.usingMpv, seconds >= 0 else { return }
-            self.state.positionMillis = Int64(seconds * 1000)
+            guard let self, self.usingMpv, seconds.isFinite, seconds >= 0 else { return }
+            let position = Int64(seconds * 1000)
+            guard self.acceptPosition(position, canConfirm: true) else { return }
+            if self.state.positionMillis != position { self.state.positionMillis = position }
             if abs(self.state.positionMillis - self.lastCheckpointMillis) >= PlaybackPreferences.checkpointIntervalMillis {
                 self.checkpoint()
             }
-            self.updateNowPlaying()
+            self.updateNowPlaying(periodic: true)
         }.store(in: &mpvSubscriptions)
         mpv.$durationSeconds.receive(on: DispatchQueue.main).sink { [weak self] seconds in
             guard let self, self.usingMpv, seconds > 0 else { return }

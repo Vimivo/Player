@@ -12,81 +12,164 @@ func formatClock(millis: Int64) -> String {
     return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, seconds) : String(format: "%d:%02d", minutes, seconds)
 }
 
-/// The track's seek bar: a clean thin timeline with a thumb. Tap or drag to seek; VoiceOver sees an adjustable control either way.
+/// Keeps pointer geometry aligned with the drawn track and thumb in either layout direction.
+enum PlaybackScrubGeometry {
+    static let inset: CGFloat = 9
+
+    static func fraction(at x: CGFloat, width: CGFloat, rightToLeft: Bool) -> Double {
+        guard width > 2 * inset, x.isFinite else { return 0 }
+        let fraction = min(1, max(0, (x - inset) / (width - 2 * inset)))
+        return Double(rightToLeft ? 1 - fraction : fraction)
+    }
+
+    static func x(at fraction: Double, width: CGFloat, rightToLeft: Bool) -> CGFloat {
+        let start = min(inset, width / 2)
+        let normalized = CGFloat(fraction.isFinite ? min(1, max(0, fraction)) : 0)
+        return start + max(0, width - 2 * start) * (rightToLeft ? 1 - normalized : normalized)
+    }
+}
+
 struct WaveformSeekBar: View {
     let progress: Double
     var peaks: [Float]? = nil
     let positionMillis: Int64
     let durationMillis: Int64
+    var bufferedProgress: Double = 0
+    var tint: Color = .accentColor
+    var trackColor: Color = .primary
+    var accessibilityTitle = "Playback progress"
+    var onScrub: (Double?) -> Void = { _ in }
     let onCommit: (Double) -> Void
-    @State private var dragProgress: Double?
+    @Environment(\.layoutDirection) private var layoutDirection
+    @GestureState private var dragProgress: Double?
 
     var body: some View {
         let shown = dragProgress ?? progress
+        let rightToLeft = layoutDirection == .rightToLeft
         GeometryReader { proxy in
             Canvas { context, size in
-                drawLine(shown: shown, in: &context, size: size)
+                drawLine(shown: shown, rightToLeft: rightToLeft, in: &context, size: size)
             }
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 0)
-                    .onChanged { dragProgress = min(1, max(0, $0.location.x / proxy.size.width)) }
-                    .onEnded {
-                        onCommit(min(1, max(0, $0.location.x / proxy.size.width)))
-                        dragProgress = nil
+                    .updating($dragProgress) { event, value, _ in
+                        guard durationMillis > 0 else { return }
+                        value = PlaybackScrubGeometry.fraction(at: event.location.x, width: proxy.size.width, rightToLeft: rightToLeft)
+                    }
+                    .onEnded { event in
+                        guard durationMillis > 0 else { return }
+                        onCommit(PlaybackScrubGeometry.fraction(at: event.location.x, width: proxy.size.width, rightToLeft: rightToLeft))
                     }
             )
         }
-        .frame(height: 36)
+        .frame(height: 44)
+        .disabled(durationMillis <= 0)
+        .onChange(of: dragProgress, perform: onScrub)
         .accessibilityElement()
-        .accessibilityLabel("Playback progress")
-        .accessibilityValue("\(formatClock(millis: positionMillis)) of \(formatClock(millis: durationMillis))")
+        .accessibilityLabel(accessibilityTitle)
+        .accessibilityValue("\(formatClock(millis: dragProgress.map { Int64($0 * Double(durationMillis)) } ?? positionMillis)) of \(formatClock(millis: durationMillis))")
         .accessibilityAdjustableAction { direction in
-            let step = 0.05
-            onCommit(min(1, max(0, progress + (direction == .increment ? step : -step))))
+            guard durationMillis > 0 else { return }
+            let step = min(1, 10_000 / Double(durationMillis))
+            switch direction {
+            case .increment: onCommit(min(1, progress + step))
+            case .decrement: onCommit(max(0, progress - step))
+            @unknown default: break
+            }
         }
     }
 
-    private func drawLine(shown: Double, in context: inout GraphicsContext, size: CGSize) {
-        let thickness: CGFloat = 4
+    private func drawLine(shown: Double, rightToLeft: Bool, in context: inout GraphicsContext, size: CGSize) {
         let y = size.height / 2
-        let track = CGRect(x: 0, y: y - thickness / 2, width: size.width, height: thickness)
-        context.fill(Path(roundedRect: track, cornerRadius: thickness / 2), with: .color(Color.primary.opacity(0.22)))
-        let done = CGRect(x: 0, y: y - thickness / 2, width: size.width * CGFloat(shown), height: thickness)
-        context.fill(Path(roundedRect: done, cornerRadius: thickness / 2), with: .color(.accentColor))
-        let thumb = CGRect(x: size.width * CGFloat(shown) - 7, y: y - 7, width: 14, height: 14)
-        context.fill(Path(ellipseIn: thumb), with: .color(.accentColor))
+        let start = PlaybackScrubGeometry.x(at: 0, width: size.width, rightToLeft: rightToLeft)
+        func span(to fraction: Double, color: Color) {
+            let end = PlaybackScrubGeometry.x(at: fraction, width: size.width, rightToLeft: rightToLeft)
+            let rect = CGRect(x: min(start, end), y: y - 2, width: abs(end - start), height: 4)
+            context.fill(Path(roundedRect: rect, cornerRadius: 2), with: .color(color))
+        }
+        span(to: 1, color: trackColor.opacity(0.22))
+        span(to: bufferedProgress, color: trackColor.opacity(0.40))
+        span(to: shown, color: tint)
+        let x = PlaybackScrubGeometry.x(at: shown, width: size.width, rightToLeft: rightToLeft)
+        let radius: CGFloat = dragProgress == nil ? 6 : 8
+        context.fill(Path(ellipseIn: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2)), with: .color(tint))
     }
+}
+
+struct PlaybackGlass: ViewModifier {
+    var onVideo = false
+    @Environment(\.accessibilityReduceTransparency) private var opaque
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        content
+            .background {
+                if onVideo {
+                    shape.fill(Color(red: 0.106, green: 0.133, blue: 0.188)
+                        .opacity(opaque || contrast == .increased ? 1 : 0.89))
+                } else if opaque || contrast == .increased {
+                    shape.fill(Color(.secondarySystemBackground))
+                } else {
+                    shape.fill(.regularMaterial)
+                }
+            }
+            .overlay { shape.strokeBorder((onVideo ? Color.white : Color.primary).opacity(contrast == .increased ? 0.4 : 0.16)).allowsHitTesting(false) }
+    }
+}
+
+struct PlaybackPressStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.72 : 1)
+            .scaleEffect(configuration.isPressed && !reducedMotion ? 0.96 : 1)
+            .animation(reducedMotion ? nil : .easeOut(duration: 0.13), value: configuration.isPressed)
+    }
+}
+
+func playbackAccent(_ scheme: ColorScheme) -> Color {
+    scheme == .dark ? .accentColor : Color(red: 0, green: 0.37, blue: 0.42)
 }
 
 /// A small pill with the file format, such as FLAC or MP3.
 struct FormatBadge: View {
     let text: String
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
         Text(text)
             .font(.caption.weight(.semibold))
-            .foregroundColor(.accentColor)
+            .foregroundColor(playbackAccent(scheme))
             .padding(.horizontal, 8)
             .padding(.vertical, 2)
-            .background(Color.accentColor.opacity(0.2), in: RoundedRectangle(cornerRadius: 6))
+            .background(playbackAccent(scheme).opacity(0.16), in: RoundedRectangle(cornerRadius: 6))
     }
 }
 
-/// Play/pause inside an accent ring.
-struct RingPlayButton: View {
+/// The primary playback action. A neutral backplate keeps video controls readable over the picture.
+struct MobilePlayButton: View {
     let isPlaying: Bool
+    var onVideo = false
     let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
+
     var body: some View {
+        let fill = onVideo ? Color(red: 0.078, green: 0.102, blue: 0.137).opacity(0.87)
+            : playbackAccent(scheme)
+        let foreground = onVideo || scheme == .light ? Color.white : Color(red: 0.03, green: 0.12, blue: 0.16)
         Button(action: action) {
-            ZStack {
-                Circle().fill(Color.accentColor.opacity(0.16))
-                Circle().stroke(Color.accentColor, lineWidth: 2)
-                Image(systemName: isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 30))
-                    .foregroundColor(.primary)
-            }
-            .frame(width: 76, height: 76)
+            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: 29, weight: .semibold))
+                .foregroundColor(foreground)
+                .frame(width: 64, height: 64)
+                .background(fill, in: Circle())
+                .overlay { if onVideo { Circle().strokeBorder(Color.white.opacity(0.24)).allowsHitTesting(false) } }
+                .contentShape(Circle())
         }
+        .buttonStyle(PlaybackPressStyle())
         .accessibilityLabel(isPlaying ? "Pause" : "Play")
     }
 }
@@ -98,6 +181,7 @@ struct PlayerShortcut: View {
     var active = false
     var badge: String?
     let action: () -> Void
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         Button(action: action) {
@@ -105,15 +189,16 @@ struct PlayerShortcut: View {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: systemImage).font(.system(size: 20))
                     if let badge {
-                        Text(badge).font(.caption2.weight(.bold)).foregroundColor(.white)
-                            .padding(.horizontal, 5).background(Color.accentColor, in: Capsule()).offset(x: 12, y: -8)
+                        Text(badge).font(.caption2.weight(.bold)).foregroundColor(scheme == .dark ? .black : .white)
+                            .padding(.horizontal, 5).background(playbackAccent(scheme), in: Capsule()).offset(x: 12, y: -8)
                     }
                 }
                 Text(title).font(.caption2)
             }
-            .foregroundColor(active ? .accentColor : .secondary)
+            .foregroundColor(active ? playbackAccent(scheme) : .secondary)
             .frame(minWidth: 64, minHeight: 44)
         }
+        .buttonStyle(PlaybackPressStyle())
         .accessibilityLabel(title)
     }
 }
@@ -322,6 +407,12 @@ public enum SubtitleLocator {
 // MARK: - M3U Parser & Exporter
 
 public enum M3UPlaylistManager {
+    static func readText(from url: URL) throws -> String {
+        let data = try Data(contentsOf: url)
+        return String(data: data, encoding: .utf8)
+            ?? String(decoding: data.map(UInt16.init), as: UTF16.self)
+    }
+
     public static func exportM3U(name: String, items: [MediaItem]) -> String {
         var lines: [String] = ["#EXTM3U", "#PLAYLIST:\(name)"]
         for item in items {
@@ -351,7 +442,7 @@ public enum M3UPlaylistManager {
                     let durStr = String(info[..<commaIdx]).trimmingCharacters(in: .whitespaces)
                     let titleStr = String(info[info.index(after: commaIdx)...]).trimmingCharacters(in: .whitespaces)
                     if let seconds = Double(durStr), seconds > 0 {
-                        nextDuration = Int64(seconds * 1000)
+                        nextDuration = Int64(exactly: (seconds * 1000).rounded(.towardZero))
                     }
                     nextTitle = titleStr
                 }

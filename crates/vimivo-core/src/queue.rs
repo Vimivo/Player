@@ -1,13 +1,13 @@
 //! Pure Logic Playback Queue.
 
 use crate::model::QueueRepeatMode;
-use rand::seq::SliceRandom;
-use rand::thread_rng;
+use rand::{thread_rng, Rng};
 
 #[derive(Debug, Clone)]
 pub struct PlayQueue {
     items: Vec<String>,
-    original_order: Option<Vec<String>>,
+    // Each rank moves with its occurrence, even when media IDs repeat.
+    original_ranks: Option<Vec<usize>>,
     current_index: usize,
     shuffled: bool,
     repeat: QueueRepeatMode,
@@ -23,7 +23,7 @@ impl PlayQueue {
     pub fn new() -> Self {
         Self {
             items: Vec::new(),
-            original_order: None,
+            original_ranks: None,
             current_index: 0,
             shuffled: false,
             repeat: QueueRepeatMode::Off,
@@ -64,7 +64,7 @@ impl PlayQueue {
 
     pub fn replace(&mut self, ids: Vec<String>, start_index: usize) {
         self.items = ids;
-        self.original_order = None;
+        self.original_ranks = None;
         if self.items.is_empty() {
             self.current_index = 0;
         } else {
@@ -94,10 +94,7 @@ impl PlayQueue {
     }
 
     pub fn append(&mut self, id: String) {
-        if let Some(orig) = &mut self.original_order {
-            orig.push(id.clone());
-        }
-        self.items.push(id);
+        self.insert(self.items.len(), id);
     }
 
     pub fn insert_next(&mut self, id: String) {
@@ -106,9 +103,13 @@ impl PlayQueue {
         } else {
             (self.current_index + 1).min(self.items.len())
         };
-        self.items.insert(insert_at, id.clone());
-        if let Some(orig) = &mut self.original_order {
-            orig.push(id);
+        self.insert(insert_at, id);
+    }
+
+    fn insert(&mut self, index: usize, id: String) {
+        self.items.insert(index, id);
+        if let Some(ranks) = &mut self.original_ranks {
+            ranks.insert(index, ranks.len());
         }
     }
 
@@ -116,9 +117,13 @@ impl PlayQueue {
         if index >= self.items.len() {
             return false;
         }
-        let removed = self.items.remove(index);
-        if let Some(orig) = &mut self.original_order {
-            orig.retain(|id| id != &removed);
+        self.items.remove(index);
+        if let Some(ranks) = &mut self.original_ranks {
+            let removed_rank = ranks.remove(index);
+            // Keep ranks a dense permutation so restoring order can swap entries in place.
+            for rank in ranks {
+                *rank -= usize::from(*rank > removed_rank);
+            }
         }
         let was_current = index == self.current_index;
         if index < self.current_index {
@@ -133,12 +138,18 @@ impl PlayQueue {
         if from >= self.items.len() || to >= self.items.len() || from == to {
             return;
         }
-        let current_id = self.current_id().map(|s| s.to_string());
         let item = self.items.remove(from);
         self.items.insert(to, item);
-        if let Some(id) = current_id {
-            self.current_index = self.items.iter().position(|x| x == &id).unwrap_or(0);
+        if let Some(ranks) = &mut self.original_ranks {
+            let rank = ranks.remove(from);
+            ranks.insert(to, rank);
         }
+        self.current_index = match self.current_index {
+            index if index == from => to,
+            index if from < index && index <= to => index - 1,
+            index if to <= index && index < from => index + 1,
+            index => index,
+        };
     }
 
     pub fn set_shuffled(&mut self, shuffled: bool) {
@@ -148,37 +159,32 @@ impl PlayQueue {
         self.shuffled = shuffled;
         if shuffled {
             self.shuffle_behind_current();
-        } else if let Some(orig) = self.original_order.take() {
-            let current_id = self.current_id().map(|s| s.to_string());
-            self.items = orig;
-            if let Some(id) = current_id {
-                self.current_index = self.items.iter().position(|x| x == &id).unwrap_or(0);
+        } else if let Some(mut ranks) = self.original_ranks.take() {
+            self.current_index = ranks.get(self.current_index).copied().unwrap_or(0);
+            for index in 0..ranks.len() {
+                while ranks[index] != index {
+                    let target = ranks[index];
+                    self.items.swap(index, target);
+                    ranks.swap(index, target);
+                }
             }
         }
     }
 
     fn shuffle_behind_current(&mut self) {
-        if self.items.len() <= 1 {
-            return;
+        let len = self.items.len();
+        let mut ranks: Vec<_> = (0..len).collect();
+        if len > 1 {
+            self.items.swap(0, self.current_index);
+            ranks.swap(0, self.current_index);
+            let mut rng = thread_rng();
+            for index in (2..len).rev() {
+                let other = rng.gen_range(1..=index);
+                self.items.swap(index, other);
+                ranks.swap(index, other);
+            }
         }
-        if self.original_order.is_none() {
-            self.original_order = Some(self.items.clone());
-        }
-        let current_id = self.items[self.current_index].clone();
-        let mut rest: Vec<String> = self
-            .items
-            .iter()
-            .enumerate()
-            .filter(|(i, _)| *i != self.current_index)
-            .map(|(_, id)| id.clone())
-            .collect();
-
-        let mut rng = thread_rng();
-        rest.shuffle(&mut rng);
-
-        self.items.clear();
-        self.items.push(current_id);
-        self.items.extend(rest);
+        self.original_ranks = Some(ranks);
         self.current_index = 0;
     }
 
@@ -261,5 +267,21 @@ mod tests {
         q.jump_to(1); // On B
         assert!(q.remove(1)); // Remove current
         assert_eq!(q.current_id(), Some("C"));
+    }
+
+    #[test]
+    fn shuffle_restores_duplicate_occurrences_without_resurrecting_removed_entries() {
+        let mut q = PlayQueue::new();
+        q.replace(vec!["A".into(), "B".into(), "A".into(), "C".into()], 2);
+        q.set_shuffled(true);
+        q.move_item(0, 2);
+        assert_eq!(q.current_index(), 2);
+        let first_a = q.ids().iter().enumerate().find(|(i, id)| *i != 2 && *id == "A").unwrap().0;
+        assert!(!q.remove(first_a));
+        q.insert_next("A".into());
+        q.append("D".into());
+        q.set_shuffled(false);
+        assert_eq!(q.ids(), &["B", "A", "C", "A", "D"]);
+        assert_eq!(q.current_index(), 1);
     }
 }

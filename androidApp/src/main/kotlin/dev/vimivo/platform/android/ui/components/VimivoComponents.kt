@@ -14,6 +14,7 @@ package dev.vimivo.platform.android.ui.components
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -70,6 +71,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -80,6 +83,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeState
 import dev.vimivo.platform.android.ui.theme.LocalLargeTouchTargets
@@ -310,8 +314,13 @@ private fun MiniPlayerProgressBar(progress: Float, reducedMotion: Boolean) {
         animationSpec = if (reducedMotion) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(),
         label = "playback progress",
     )
-    Box(Modifier.fillMaxWidth().height(2.dp).background(MaterialTheme.colorScheme.surfaceVariant)) {
-        Box(Modifier.fillMaxWidth(animatedProgress).height(2.dp).background(MaterialTheme.colorScheme.primary))
+    val track = MaterialTheme.colorScheme.surfaceVariant
+    val played = MaterialTheme.colorScheme.primary
+    Canvas(Modifier.fillMaxWidth().height(2.dp)) {
+        val width = size.width * animatedProgress
+        val start = if (layoutDirection == LayoutDirection.Rtl) size.width - width else 0f
+        drawRect(track)
+        drawRect(played, topLeft = Offset(start, 0f), size = Size(width, size.height))
     }
 }
 
@@ -375,15 +384,22 @@ fun BottomSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 }
 
 @Composable
-fun SettingsRow(icon: ImageVector, title: String, detail: String? = null, checked: Boolean? = null, onClick: () -> Unit) {
+fun SettingsRow(icon: ImageVector, title: String, detail: String? = null, checked: Boolean? = null, onClick: (() -> Unit)? = null) {
+    val action = if (onClick != null) {
+        Modifier.clickable(role = if (checked != null) Role.Switch else Role.Button, onClick = onClick)
+    } else {
+        Modifier
+    }
     ListItem(
-        modifier = Modifier
-            .heightIn(min = if (LocalLargeTouchTargets.current) 64.dp else 48.dp)
-            .clickable(role = if (checked != null) Role.Switch else Role.Button, onClick = onClick),
+        modifier = Modifier.heightIn(min = if (LocalLargeTouchTargets.current) 64.dp else 48.dp).then(action),
         leadingContent = { Icon(icon, null) },
         headlineContent = { Text(title) },
         supportingContent = detail?.let { { Text(it) } },
-        trailingContent = if (checked != null) ({ Switch(checked, onCheckedChange = null) }) else ({ Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null) }),
+        trailingContent = when {
+            checked != null -> ({ Switch(checked, onCheckedChange = null) })
+            onClick != null -> ({ Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null) })
+            else -> null
+        },
     )
     HorizontalDivider(Modifier.padding(start = 56.dp))
 }

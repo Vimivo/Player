@@ -96,4 +96,6 @@
     <string name="component_source">Source</string>
     <string name="lgpl_text">GNU LGPL 2.1 text</string>
     <string name="close_notices">Close</string>
+    <string name="no_matching_songs">No matching songs in your library</string>
+    <string name="media_search_unavailable">Could not search the library</string>
 </resources>

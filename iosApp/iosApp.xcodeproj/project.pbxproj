@@ -52,10 +52,10 @@
 		1031 /* WidgetPlaybackIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2032 /* WidgetPlaybackIntents.swift */; };
 		1201 /* VimivoWidgets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2201 /* VimivoWidgets.swift */; };
 		1202 /* WidgetPlaybackIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2032 /* WidgetPlaybackIntents.swift */; };
-		1203 /* VimivoWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 0003 /* VimivoWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		1203 /* VimivoWidgets.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 0003 /* VimivoWidgets.appex */; platformFilter = ios; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 
 /* Begin PBXCopyFilesBuildPhase section */
-		7007 /* Embed App Extensions */ = {
+		7008 /* Embed App Extensions */ = {
 			isa = PBXCopyFilesBuildPhase;
 			buildActionMask = 2147483647;
 			dstPath = "";
@@ -445,7 +445,7 @@
 				3001 /* Frameworks */,
 				7003 /* Resources */,
 				7010 /* Embed VimivoMedia (libmpv) */,
-				7007 /* Embed App Extensions */,
+				7008 /* Embed App Extensions */,
 			);
 			buildRules = (
 			);
@@ -598,6 +598,7 @@
 
 /* Begin PBXShellScriptBuildPhase section */
 		7010 /* Embed VimivoMedia */ = {
+			alwaysOutOfDate = 1;
 			isa = PBXShellScriptBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -710,6 +711,7 @@
 		};
 		5102 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
+			platformFilter = ios;
 			target = 5003 /* VimivoWidgets */;
 			targetProxy = 5202 /* PBXContainerItemProxy */;
 		};
@@ -777,18 +779,17 @@
 				);
 				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = (
 					"$(inherited)",
+					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
 					"$(SRCROOT)/Frameworks/VimivoMedia.xcframework/ios-arm64",
 				);
 				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = (
 					"$(inherited)",
+					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
 					"$(SRCROOT)/Frameworks/VimivoMedia.xcframework/ios-arm64-simulator",
 				);
 				"FRAMEWORK_SEARCH_PATHS[sdk=macosx*]" = (
 					"$(inherited)",
 					"$(SRCROOT)/Frameworks/VimivoMedia.xcframework/macos-arm64",
-				);
-				OTHER_LDFLAGS = (
-					"$(inherited)",
 				);
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = iosApp/Info.plist;
@@ -822,18 +823,17 @@
 				);
 				"FRAMEWORK_SEARCH_PATHS[sdk=iphoneos*]" = (
 					"$(inherited)",
+					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
 					"$(SRCROOT)/Frameworks/VimivoMedia.xcframework/ios-arm64",
 				);
 				"FRAMEWORK_SEARCH_PATHS[sdk=iphonesimulator*]" = (
 					"$(inherited)",
+					"$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)",
 					"$(SRCROOT)/Frameworks/VimivoMedia.xcframework/ios-arm64-simulator",
 				);
 				"FRAMEWORK_SEARCH_PATHS[sdk=macosx*]" = (
 					"$(inherited)",
 					"$(SRCROOT)/Frameworks/VimivoMedia.xcframework/macos-arm64",
-				);
-				OTHER_LDFLAGS = (
-					"$(inherited)",
 				);
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = iosApp/Info.plist;

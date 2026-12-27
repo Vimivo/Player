@@ -11,26 +11,41 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 
+internal data class ArtworkPlaceholderColors(val background: Color, val foreground: Color)
+
 @Composable
-internal fun DesktopArtwork(uri: String?, title: String, size: Dp = 48.dp, contentDescription: String? = null) {
+internal fun DesktopArtwork(
+    uri: String?,
+    title: String,
+    size: Dp = 48.dp,
+    contentDescription: String? = null,
+    placeholder: ArtworkPlaceholderColors = ArtworkPlaceholderColors(
+        MaterialTheme.colorScheme.surfaceContainerHighest,
+        MaterialTheme.colorScheme.onSurface,
+    ),
+) {
     val shape = remember(size) { RoundedCornerShape(size / 6) }
     val fallbackLetter = remember(title) { title.trim().firstOrNull()?.uppercase() ?: "♪" }
     Box(
         modifier = Modifier
             .size(size)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            .background(placeholder.background),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             fallbackLetter,
+            color = placeholder.foreground,
             style = MaterialTheme.typography.titleMedium,
+            fontSize = (size.value / 4).coerceIn(16f, 56f).sp,
             modifier = Modifier.clearAndSetSemantics {},
         )
         if (uri != null) {

@@ -1,8 +1,9 @@
 import AVFoundation
 import XCTest
+@testable import iosApp
 
 /// Which containers and codecs AVFoundation plays on iOS, measured on real files, and what happens with damaged ones.
-/// The formats it cannot open (for example Matroska) are the reason the libmpv fallback engine is planned (ADR-005).
+/// The optional LGPL media package provides the libmpv fallback for containers such as Matroska (ADR-005).
 final class FormatSupportTests: XCTestCase {
     private func bundled(_ name: String) throws -> URL {
         let parts = name.split(separator: ".", maxSplits: 1).map(String.init)
@@ -44,6 +45,23 @@ final class FormatSupportTests: XCTestCase {
     func testMatroskaIsNotPlayableWithoutTheFallbackEngine() async throws {
         let info = await describe(try bundled("video_sample.mkv"))
         XCTAssertFalse(info.playable)
+    }
+
+    @MainActor
+    func testMatroskaAdvancesUsingMpv() async throws {
+        try XCTSkipUnless(MpvBackend.isAvailable, "VimivoMedia is required")
+        let url = try bundled("video_sample.mkv")
+        let engine = AVPlayerPlaybackEngine()
+        defer { engine.stop() }
+        engine.play(item: MediaItem(uri: url.absoluteString, title: url.lastPathComponent, kind: .video))
+
+        let deadline = Date().addingTimeInterval(10)
+        while engine.state.positionMillis < 500 && Date() < deadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+
+        XCTAssertTrue(engine.usingMpv)
+        XCTAssertGreaterThanOrEqual(engine.state.positionMillis, 500)
     }
 
     func testDamagedFilesFailCleanlyInsteadOfCrashing() async throws {

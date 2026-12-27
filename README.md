@@ -8,7 +8,7 @@
 [![CI Linux](https://github.com/Vimivo/Player/actions/workflows/linux.yml/badge.svg)](https://github.com/Vimivo/Player/actions/workflows/linux.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Vimivo is a free, privacy-first, ad-free, login-free, offline universal music and video player built with Kotlin Multiplatform and Compose Multiplatform for **Android**, **iOS / iPadOS**, **macOS**, **Windows**, and **Linux**.
+Vimivo is a free, privacy-first, ad-free, login-free, offline music and video player for **Android**, **iOS / iPadOS**, **macOS**, **Windows**, and **Linux**. The current apps use Kotlin/Compose on Android and desktop and SwiftUI on iOS. See the [Rust core migration](docs/RUST_CORE_ARCHITECTURE.md) for platform status.
 
 ---
 
@@ -56,6 +56,7 @@ Vimivo is a free, privacy-first, ad-free, login-free, offline universal music an
 - **JDK 17** (Eclipse Temurin recommended)
 - **Android SDK Platform 36** (with build-tools `36.0.0`)
 - **Xcode 15+** (for macOS native bridge compilation and iOS simulator/device builds)
+- **Rust** with the [Android targets and cargo-ndk](docs/DEVELOPMENT.md#android) for Android builds and the [Apple targets](docs/ios-setup.md#3-build-the-rust-xcframework) for iOS builds
 
 ### One-Command Verification
 Run the complete developer quality gate:

@@ -1,5 +1,6 @@
 package dev.vimivo.cast
 
+import dev.vimivo.io.readUpTo
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -68,7 +69,7 @@ object DlnaDiscovery {
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
                 null
             } else {
-                val bytes = connection.inputStream.use { it.readNBytes(MAX_DESCRIPTION_BYTES) }
+                val bytes = connection.inputStream.use { it.readUpTo(MAX_DESCRIPTION_BYTES) }
                 DlnaDescription.parse(String(bytes, Charsets.UTF_8), location)
             }
         } finally {

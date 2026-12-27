@@ -12,11 +12,10 @@ These rules apply to the entire repository.
 ## Architecture
 
 - Preserve the dependency direction: UI -> domain contracts <- platform/data implementations.
-- Put media, playlist, settings, and playback contracts and business logic in `shared/commonMain`.
+- Put portable media, playlist, settings, and playback business logic in `crates/vimivo-core`. Keep the existing Kotlin contracts and adapters in `shared/commonMain` while their callers migrate. Export only the APIs needed by the platform shells through `crates/vimivo-ffi`.
 - Keep Android APIs (MediaStore, permissions, services, notifications, DataStore, Media3, and the libmpv JNI bridge) in `androidApp`.
-- Keep macOS/JVM desktop APIs, JNA, libmpv, file dialogs, and packaging in `desktopApp`; common code must remain platform-neutral.
-- iOS keeps a native SwiftUI UI in `iosApp`; all non-UI logic (indexing, persistence and migrations, playlists, queue, resume, preferences, search, stats) belongs in `shared` and is consumed through the `VimivoShared` framework. Keep AVFoundation, UIKit, and other Apple APIs in `iosApp` or `iosMain`.
-- Xcode links `VimivoShared` from `shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)`; never point the iOS app at a fixed simulator or debug framework path.
+- Android uses Kotlin and Compose for its UI. iOS and the planned native macOS app use SwiftUI. Windows and Linux target a Rust UI. The Compose Desktop app in `desktopApp` supplies current desktop releases until the native apps pass the playback, migration, and packaging gates.
+- Keep platform services and playback adapters next to the corresponding app. On iOS, Xcode links the SDK-specific Rust slice through the `VimivoCoreRust` Swift package. Keep AVFoundation, UIKit, and other Apple APIs outside the portable Rust core.
 - Select desktop platform adapters at runtime or through Gradle packaging configuration; never execute macOS native integrations on Windows or Windows native integrations on macOS.
 - Do not expose Android `Uri`, `Context`, Media3, or libmpv types through shared interfaces.
 - Use immutable UI state exposed as `StateFlow`; keep mutable flows private.

@@ -57,6 +57,26 @@ jobs:
         run: |
           mkdir verify && tar -xJf out/*.tar.xz -C verify
           python3 scripts/build_media/verify.py verify/* --report out/verify-ios.json
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios-sim,aarch64-apple-ios,aarch64-apple-ios-macabi
+      - name: Verify Matroska playback through the generated framework
+        run: |
+          bash scripts/build_rust_apple.sh
+          cp -R verify/*/VimivoMedia.xcframework iosApp/Frameworks/
+          sim_id=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next((device["udid"] for runtime, entries in devices.items() if ".iOS-" in runtime
+                      for device in entries if device["name"].startswith("iPhone ")), ""))
+          ')
+          test -n "$sim_id"
+          result="$RUNNER_TEMP/vimivo-mpv-tests.xcresult"
+          xcodebuild test -project iosApp/iosApp.xcodeproj -scheme iosApp \
+            -destination "platform=iOS Simulator,id=$sim_id" -parallel-testing-enabled NO \
+            -resultBundlePath "$result" CODE_SIGNING_ALLOWED=NO \
+            -only-testing:iosAppTests/FormatSupportTests/testMatroskaAdvancesUsingMpv
+          xcrun xcresulttool get test-results summary --path "$result" | jq -e '.passedTests == 1 and .failedTests == 0'
       - uses: actions/upload-artifact@v4
         with:
           name: media-ios

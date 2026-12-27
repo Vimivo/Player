@@ -11,7 +11,10 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
+import androidx.media3.common.MediaItem
 import dev.vimivo.app.MainActivity
+import dev.vimivo.platform.android.library.ui.queueOccurrenceKeys
+import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
@@ -40,6 +43,12 @@ class AppNavigationTest {
             tab(destination).performClick()
             tab(destination).assertIsSelected()
         }
+    }
+
+    @Test
+    fun multipleQueueEntriesForTheSameTrackKeepDistinctKeys() {
+        val queue = listOf("same", "other", "same", "same").map { MediaItem.Builder().setMediaId(it).build() }
+        assertEquals(listOf("same#1", "other#1", "same#2", "same#3"), queueOccurrenceKeys(queue))
     }
 
     @Test

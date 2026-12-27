@@ -9,6 +9,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -56,12 +57,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
 import dev.vimivo.desktop.player.ui.DesktopAudioVisualizer
+import dev.vimivo.desktop.player.ui.DesktopToolbarConfig
 import dev.vimivo.desktop.player.ui.DesktopMiniPlayerView
 import dev.vimivo.desktop.player.ui.DesktopPipOverlay
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -74,16 +77,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.vimivo.core.model.MediaItem
+import dev.vimivo.desktop.ArtworkPlaceholderColors
 import dev.vimivo.desktop.DesktopArtwork
+import dev.vimivo.desktop.platform.DesktopPlatform
 import dev.vimivo.desktop.playback.DesktopPlayerCommand
 import dev.vimivo.desktop.playback.DesktopPlayerCommandExecutor
 import dev.vimivo.desktop.playback.MpvPlayerEngine
+import dev.vimivo.desktop.player.ui.PlayerAppearance
 import dev.vimivo.desktop.player.ui.PlayerIconButton
 import dev.vimivo.desktop.player.ui.PlayerPalette
 import dev.vimivo.desktop.player.ui.PlayerSidePanel
 import dev.vimivo.desktop.player.ui.PlayerVolumeControl
 import dev.vimivo.desktop.player.ui.VimivoTimeline
 import dev.vimivo.desktop.player.ui.playerClock
+import dev.vimivo.desktop.player.ui.playerControlSurface
+import dev.vimivo.desktop.player.ui.verticalWheelRotation
+import dev.vimivo.desktop.player.ui.wheelAdjustment
+import dev.vimivo.desktop.player.ui.LocalSeekController
 import dev.vimivo.desktop.player.ui.rememberPointerAwake
 import dev.vimivo.desktop.resources.Res
 import dev.vimivo.desktop.resources.player_controls
@@ -101,6 +111,8 @@ import dev.vimivo.desktop.resources.player_time_toggle
 import dev.vimivo.desktop.resources.player_unknown_time
 import dev.vimivo.desktop.resources.player_volume
 import dev.vimivo.playback.PlaybackStatus
+import dev.vimivo.playback.PlaybackControlPolicy
+import androidx.compose.runtime.collectAsState
 import org.jetbrains.compose.resources.stringResource
 import java.awt.Component
 
@@ -113,6 +125,7 @@ import java.awt.Component
 @Composable
 internal fun PlayerWindowContent(
     state: PlayerState,
+    appearance: PlayerAppearance,
     /** Hosts the native video surface; always composed, collapsed to 1 dp when no video shows. */
     videoSurface: @Composable (Modifier) -> Unit,
     engine: MpvPlayerEngine,
@@ -122,6 +135,7 @@ internal fun PlayerWindowContent(
     preview: (suspend (Long) -> ImageBitmap?)? = null,
     /** The native video component: mouse movement over it brings auto-hidden controls back. */
     videoComponent: Component? = null,
+    adjustVolume: (Float) -> Unit,
 ) {
     if (state.miniPlayer) {
         DesktopMiniPlayerView(state, onIntent)
@@ -129,141 +143,145 @@ internal fun PlayerWindowContent(
     }
 
     if (state.pipMode) {
-        Box(Modifier.fillMaxSize()) {
-            videoSurface(Modifier.fillMaxSize())
+        Column(Modifier.fillMaxSize().background(Color.Black)) {
+            videoSurface(Modifier.fillMaxWidth().weight(1f))
             DesktopPipOverlay(state, onIntent)
         }
         return
     }
 
     val media = state.playback.media
+    val showsAudio = (state.presentation == PlayerPresentation.AUDIO || state.audioOnlyMode) && media != null
     val showsVideo = state.presentation == PlayerPresentation.VIDEO && state.loadingTitle == null && !state.audioOnlyMode
     val barInteraction = remember { MutableInteractionSource() }
     val barHovered by barInteraction.collectIsHoveredAsState()
     val paused = state.playback.status != PlaybackStatus.Playing
+    val seekState by LocalSeekController.current.state.collectAsState()
     // Optional (View ▸ Auto-hide Controls, off by default): windowed video hides the bar while the pointer rests.
     val controlsAwake = videoComponent?.takeIf { state.autoHidesControls(showsVideo) }
-        ?.let { rememberPointerAwake(it, hold = barHovered || paused) } ?: true
+        ?.let { rememberPointerAwake(it, hold = barHovered || paused || seekState.scrubMillis != null) } ?: true
     val panel = state.panel?.takeUnless { state.fullscreen }
     // Black stage with light content: text never falls back to the default dark content colour.
     Surface(Modifier.fillMaxSize(), color = Color.Black, contentColor = Color.White) {
-        Column(Modifier.fillMaxSize()) {
+        val backdrop = if (showsAudio && !appearance.amoled) {
+            Modifier.background(PlayerPalette.audioStage)
+        } else {
+            Modifier
+        }
+        Column(Modifier.fillMaxSize().then(backdrop)) {
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
                     when {
                         state.loadingTitle != null -> PlayerLoadingCard(state.loadingTitle, Modifier.fillMaxSize())
                         (state.presentation == PlayerPresentation.AUDIO || state.audioOnlyMode) && media != null -> {
-                            AudioStage(media, state.playback.status == PlaybackStatus.Playing)
+                            AudioStage(media, !paused, appearance.highContrast, adjustVolume)
                         }
                     }
                     videoSurface(
                         if (showsVideo) Modifier.fillMaxSize() else Modifier.size(1.dp).align(Alignment.TopStart),
                     )
-                    var introDismissed by remember(media?.uri) { mutableStateOf(false) }
-                    if (showsVideo && state.playback.status == PlaybackStatus.Playing &&
-                        state.playback.positionMillis in 1_000L..120_000L && !introDismissed
-                    ) {
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = Color.Black.copy(alpha = 0.80f),
-                            shadowElevation = 8.dp,
-                            modifier = Modifier.align(Alignment.BottomStart).padding(start = 24.dp, bottom = 20.dp),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .clickable { onIntent(PlayerIntent.SkipIntro) }
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                            ) {
-                                Icon(
-                                    Icons.Outlined.FastForward,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    "Skip Intro (+85s)",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                IconButton(
-                                    onClick = { introDismissed = true },
-                                    modifier = Modifier.size(18.dp),
-                                ) {
-                                    Icon(
-                                        Icons.Outlined.Close,
-                                        contentDescription = "Dismiss",
-                                        tint = Color.LightGray,
-                                        modifier = Modifier.size(12.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    if (state.statsHudVisible) {
-                        dev.vimivo.desktop.player.ui.DesktopStatsOverlay(
-                            engine = engine,
-                            onDismiss = { onIntent(PlayerIntent.ToggleStatsHud) },
-                            modifier = Modifier.align(Alignment.TopStart),
-                        )
-                    }
                 }
                 if (panel != null) PlayerSidePanel(state, panel, engine, commands, onIntent)
+                if (state.statsHudVisible && panel == null) {
+                    dev.vimivo.desktop.player.ui.DesktopStatsOverlay(
+                        engine = engine,
+                        onDismiss = { onIntent(PlayerIntent.ToggleStatsHud) },
+                    )
+                }
+            }
+            var introDismissed by remember(media?.uri) { mutableStateOf(false) }
+            if (showsVideo && !state.fullscreen && controlsAwake && !paused &&
+                state.playback.positionMillis in 1_000L..120_000L && !introDismissed
+            ) {
+                Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = {
+                        introDismissed = true
+                        onIntent(PlayerIntent.SkipIntro)
+                    }) {
+                        Icon(Icons.Outlined.FastForward, null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Skip intro")
+                    }
+                    IconButton(onClick = { introDismissed = true }) {
+                        Icon(Icons.Outlined.Close, "Dismiss skip intro")
+                    }
+                }
             }
             PlayerMessages(state, onIntent)
             if (state.showsControlBar() && controlsAwake) {
-                PlayerControlBar(state, onIntent, preview, Modifier.hoverable(barInteraction))
+                PlayerControlBar(state, appearance, onIntent, adjustVolume, preview, Modifier.hoverable(barInteraction))
             }
         }
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-private fun AudioStage(media: MediaItem, isPlaying: Boolean) {
+private fun AudioStage(media: MediaItem, isPlaying: Boolean, highContrast: Boolean, adjustVolume: (Float) -> Unit) {
     var showVisualizer by remember { mutableStateOf(false) }
-
-    Column(
-        Modifier.fillMaxSize().padding(horizontal = 32.dp, vertical = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .onPointerEvent(PointerEventType.Scroll) { event ->
+                val change = event.changes.firstOrNull() ?: return@onPointerEvent
+                val delta = wheelAdjustment(event.verticalWheelRotation(), PlaybackControlPolicy.DEFAULT_VOLUME_STEP)
+                if (delta != 0f && !change.isConsumed) {
+                    adjustVolume(delta)
+                    change.consume()
+                }
+            }
+            .padding(horizontal = 28.dp, vertical = 16.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        if (showVisualizer) {
-            DesktopAudioVisualizer(
-                isPlaying = isPlaying,
-                modifier = Modifier.fillMaxWidth().weight(1f),
-            )
-        } else {
-            DesktopArtwork(uri = media.artworkUri, title = media.title, size = 220.dp)
-        }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            media.title,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        listOfNotNull(media.artist, media.album).joinToString(" · ").takeIf(String::isNotBlank)?.let {
+        val artworkSize = minOf(maxWidth, maxHeight - 128.dp).coerceIn(80.dp, 256.dp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (showVisualizer) {
+                DesktopAudioVisualizer(
+                    isPlaying = isPlaying,
+                    modifier = Modifier.fillMaxWidth().height(artworkSize),
+                )
+            } else {
+                DesktopArtwork(
+                    uri = media.artworkUri,
+                    title = media.title,
+                    size = artworkSize,
+                    placeholder = ArtworkPlaceholderColors(
+                        background = PlayerPalette.artworkPlaceholder,
+                        foreground = if (highContrast) Color.White else PlayerPalette.artworkLetter,
+                    ),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
             Text(
-                it,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                media.title,
+                color = Color.White,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-        }
-        Spacer(Modifier.height(8.dp))
-        OutlinedButton(onClick = { showVisualizer = !showVisualizer }) {
-            Icon(
-                if (showVisualizer) Icons.Outlined.GraphicEq else Icons.AutoMirrored.Outlined.ShowChart,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(if (showVisualizer) "Show Artwork" else "Visualizer")
+            val subtitle = remember(media.artist, media.album) {
+                listOfNotNull(media.artist, media.album).filter(String::isNotBlank).joinToString(" · ")
+            }
+            if (subtitle.isNotEmpty()) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (highContrast) Color.White else PlayerPalette.content,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = { showVisualizer = !showVisualizer }) {
+                Icon(
+                    if (showVisualizer) Icons.Outlined.GraphicEq else Icons.AutoMirrored.Outlined.ShowChart,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(if (showVisualizer) "Show Artwork" else "Visualizer", color = Color.White)
+            }
         }
     }
 }
@@ -293,127 +311,152 @@ private fun PlayerMessages(state: PlayerState, onIntent: (PlayerIntent) -> Unit)
     }
 }
 
-/**
- * The windowed control bar (spec §2.1): 48 dp, #141416 at 92 % with a 6 % hairline on top, one row:
- * ⏮ ⏯ ⏭ ■ ≡ · timeline · time · volume · ⚙ · ⛶.
- */
 @Composable
 private fun PlayerControlBar(
     state: PlayerState,
+    appearance: PlayerAppearance,
     onIntent: (PlayerIntent) -> Unit,
+    adjustVolume: (Float) -> Unit,
     preview: (suspend (Long) -> ImageBitmap?)?,
     modifier: Modifier = Modifier,
 ) {
     val playback = state.playback
-    val playing = playback.status == PlaybackStatus.Playing
     val controlsLabel = stringResource(Res.string.player_controls)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .height(BAR_HEIGHT)
-            .background(PlayerPalette.bar)
-            .drawBehind { drawLine(PlayerPalette.hairline, Offset(0f, 0f), Offset(size.width, 0f), 1f) }
-            .padding(horizontal = 8.dp)
+    Column(
+        modifier.fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .playerControlSurface(appearance)
+            .padding(horizontal = 14.dp, vertical = 4.dp)
             .semantics { contentDescription = controlsLabel },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        PlayerIconButton(
-            Icons.Outlined.SkipPrevious,
-            stringResource(Res.string.player_previous)
-        ) { onIntent(PlayerIntent.Previous) }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            VimivoTimeline(
+                playback = playback,
+                label = stringResource(Res.string.player_seek),
+                bookmarks = state.bookmarks,
+                onAbChange = { onIntent(PlayerIntent.SetAbRepeat(it)) },
+                modifier = Modifier.weight(1f),
+                preview = preview,
+            )
+            TimeReadout(state, onIntent)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                PlayerVolumeControl(
+                    volume = playback.volume,
+                    maxVolume = state.maxVolume,
+                    muteIcon = Icons.AutoMirrored.Outlined.VolumeOff,
+                    volumeIcon = Icons.AutoMirrored.Outlined.VolumeUp,
+                    label = stringResource(Res.string.player_volume),
+                    onVolume = { onIntent(PlayerIntent.SetVolume(it)) },
+                    onToggleMute = { onIntent(PlayerIntent.Command(DesktopPlayerCommand.TOGGLE_MUTE)) },
+                    onRelativeVolume = adjustVolume,
+                )
+                Spacer(Modifier.width(10.dp))
+                QuickSpeedPill(playback.speed, onSetSpeed = { onIntent(PlayerIntent.SetSpeed(it)) })
+                Spacer(Modifier.width(8.dp))
+                PlayerIconButton(Icons.Outlined.Stop, stringResource(Res.string.player_stop)) { onIntent(PlayerIntent.Stop) }
+            }
+            PlayerTransport(playback.status == PlaybackStatus.Playing, onIntent)
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                PlayerTools(
+                    config = state.toolbarConfig,
+                    video = state.presentation == PlayerPresentation.VIDEO,
+                    audioOnly = state.audioOnlyMode,
+                    recording = state.isRecording,
+                    panelOpen = state.panel != null,
+                    fullscreen = state.fullscreen,
+                    onIntent = onIntent,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerTransport(playing: Boolean, onIntent: (PlayerIntent) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        PlayerIconButton(Icons.Outlined.SkipPrevious, stringResource(Res.string.player_previous)) {
+            onIntent(PlayerIntent.Previous)
+        }
         PlayerIconButton(
             if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
             stringResource(if (playing) Res.string.player_pause else Res.string.player_play),
+            size = 40.dp,
+            iconSize = 23.dp,
+            emphasized = true,
         ) { onIntent(PlayerIntent.TogglePlayback) }
-        PlayerIconButton(
-            Icons.Outlined.SkipNext,
-            stringResource(Res.string.player_next)
-        ) { onIntent(PlayerIntent.Next) }
-        PlayerIconButton(Icons.Outlined.Stop, stringResource(Res.string.player_stop)) { onIntent(PlayerIntent.Stop) }
-        PlayerIconButton(Icons.AutoMirrored.Outlined.QueueMusic, stringResource(Res.string.player_playlist)) {
-            onIntent(PlayerIntent.ShowLibrary)
+        PlayerIconButton(Icons.Outlined.SkipNext, stringResource(Res.string.player_next)) {
+            onIntent(PlayerIntent.Next)
         }
-        Spacer(Modifier.width(8.dp))
-        VimivoTimeline(
-            playback = playback,
-            label = stringResource(Res.string.player_seek),
-            bookmarks = state.bookmarks,
-            onAbChange = { onIntent(PlayerIntent.SetAbRepeat(it)) },
-            modifier = Modifier.weight(1f),
-            preview = preview,
-        )
-        Spacer(Modifier.width(8.dp))
-        TimeReadout(state, onIntent)
-        Spacer(Modifier.width(6.dp))
-        QuickSpeedPill(playback.speed, onSetSpeed = { onIntent(PlayerIntent.SetSpeed(it)) })
-        Spacer(Modifier.width(8.dp))
-        PlayerVolumeControl(
-            volume = playback.volume,
-            maxVolume = state.maxVolume,
-            muteIcon = Icons.AutoMirrored.Outlined.VolumeOff,
-            volumeIcon = Icons.AutoMirrored.Outlined.VolumeUp,
-            label = stringResource(Res.string.player_volume),
-            onVolume = { onIntent(PlayerIntent.SetVolume(it)) },
-            onToggleMute = { onIntent(PlayerIntent.Command(DesktopPlayerCommand.TOGGLE_MUTE)) },
-        )
+    }
+}
+
+@Composable
+private fun PlayerTools(
+    config: DesktopToolbarConfig,
+    video: Boolean,
+    audioOnly: Boolean,
+    recording: Boolean,
+    panelOpen: Boolean,
+    fullscreen: Boolean,
+    onIntent: (PlayerIntent) -> Unit,
+) {
+    PlayerIconButton(Icons.AutoMirrored.Outlined.QueueMusic, stringResource(Res.string.player_playlist)) {
+        onIntent(PlayerIntent.ShowLibrary)
+    }
+    val paletteShortcut = remember { if (DesktopPlatform.detect() == DesktopPlatform.MACOS) "⌘K" else "Ctrl+K" }
+    PlayerIconButton(Icons.Outlined.Search, "Command Palette ($paletteShortcut)") {
+        onIntent(PlayerIntent.ToggleCommandPalette)
+    }
+    if (config.showAudioOnly && video) {
         PlayerIconButton(
-            Icons.Outlined.Search,
-            "Command Palette (${if (dev.vimivo.desktop.platform.DesktopPlatform.detect() == dev.vimivo.desktop.platform.DesktopPlatform.MACOS) "⌘K" else "Ctrl+K"})",
+            Icons.Outlined.Audiotrack,
+            if (audioOnly) "Disable Audio-only Mode" else "Audio-only Mode",
+            selected = audioOnly,
         ) {
-            onIntent(PlayerIntent.ToggleCommandPalette)
+            onIntent(PlayerIntent.ToggleAudioOnlyMode)
         }
-        if (state.toolbarConfig.showAudioOnly && state.presentation == PlayerPresentation.VIDEO) {
-            PlayerIconButton(
-                Icons.Outlined.Audiotrack,
-                if (state.audioOnlyMode) "Disable Audio-only Mode" else "Audio-only Mode",
-                selected = state.audioOnlyMode,
-            ) {
-                onIntent(PlayerIntent.ToggleAudioOnlyMode)
-            }
+    }
+    if (config.showPip) {
+        PlayerIconButton(
+            Icons.Outlined.PictureInPicture,
+            "Picture-in-Picture",
+        ) {
+            onIntent(PlayerIntent.TogglePipMode)
         }
-        if (state.toolbarConfig.showPip) {
-            PlayerIconButton(
-                Icons.Outlined.PictureInPicture,
-                "Picture-in-Picture",
-                selected = state.pipMode,
-            ) {
-                onIntent(PlayerIntent.TogglePipMode)
-            }
+    }
+    if (config.showMiniPlayer) {
+        PlayerIconButton(
+            Icons.Outlined.Headphones,
+            "Mini Player (M)",
+        ) {
+            onIntent(PlayerIntent.ToggleMiniPlayer)
         }
-        if (state.toolbarConfig.showMiniPlayer) {
-            PlayerIconButton(
-                Icons.Outlined.Headphones,
-                "Mini Player (M)",
-                selected = state.miniPlayer,
-            ) {
-                onIntent(PlayerIntent.ToggleMiniPlayer)
-            }
+    }
+    if (config.showRecord) {
+        PlayerIconButton(
+            Icons.Outlined.FiberManualRecord,
+            if (recording) "Recording Stream… (Click to Stop)" else "Record Stream to File",
+            selected = recording,
+        ) {
+            onIntent(PlayerIntent.ToggleRecording)
         }
-        if (state.toolbarConfig.showRecord) {
-            PlayerIconButton(
-                Icons.Outlined.FiberManualRecord,
-                if (state.isRecording) "Recording Stream… (Click to Stop)" else "Record Stream to File",
-                selected = state.isRecording,
-            ) {
-                onIntent(PlayerIntent.ToggleRecording)
-            }
+    }
+    if (config.showSettings) {
+        PlayerIconButton(
+            Icons.Outlined.Settings,
+            stringResource(Res.string.player_panel),
+            selected = panelOpen,
+        ) {
+            onIntent(PlayerIntent.ShowPanel(if (!panelOpen) PlayerPanel.VIDEO else null))
         }
-        if (state.toolbarConfig.showSettings) {
-            PlayerIconButton(
-                Icons.Outlined.Settings,
-                stringResource(Res.string.player_panel),
-                selected = state.panel != null,
-            ) {
-                onIntent(PlayerIntent.ShowPanel(if (state.panel == null) PlayerPanel.VIDEO else null))
-            }
-        }
-        if (state.toolbarConfig.showFullscreen) {
-            PlayerIconButton(
-                if (state.fullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
-                stringResource(if (state.fullscreen) Res.string.player_exit_fullscreen else Res.string.player_fullscreen),
-            ) { onIntent(PlayerIntent.SetFullscreen(!state.fullscreen)) }
-        }
+    }
+    if (config.showFullscreen) {
+        PlayerIconButton(
+            if (fullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
+            stringResource(if (fullscreen) Res.string.player_exit_fullscreen else Res.string.player_fullscreen),
+        ) { onIntent(PlayerIntent.SetFullscreen(!fullscreen)) }
     }
 }
 
@@ -423,10 +466,12 @@ internal fun TimeReadout(state: PlayerState, onIntent: (PlayerIntent) -> Unit, m
     val playback = state.playback
     val duration = playback.durationMillis?.takeIf { it > 0 }
     val unknown = stringResource(Res.string.player_unknown_time)
+    val seekState by LocalSeekController.current.state.collectAsState()
+    val shownPosition = seekState.overrideMillis ?: playback.positionMillis
     val shown = if (state.showRemainingTime && duration != null) {
-        "-" + playerClock(duration - playback.positionMillis)
+        "-" + playerClock((duration - shownPosition).coerceAtLeast(0L))
     } else {
-        playerClock(playback.positionMillis)
+        playerClock(shownPosition)
     }
     val label = stringResource(Res.string.player_time_toggle)
     Text(
@@ -442,7 +487,6 @@ internal fun TimeReadout(state: PlayerState, onIntent: (PlayerIntent) -> Unit, m
     )
 }
 
-private val BAR_HEIGHT = 48.dp
 private val TIME_TEXT = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum")
 
 @Composable

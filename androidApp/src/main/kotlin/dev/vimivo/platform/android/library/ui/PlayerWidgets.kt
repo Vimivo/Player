@@ -19,9 +19,9 @@ package dev.vimivo.platform.android.library.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +51,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -122,7 +123,7 @@ internal fun VimivoTimeline(
     var widthPx by remember { mutableFloatStateOf(1f) }
     val trackWidthPx = (widthPx - 2 * thumbRadiusPx).coerceAtLeast(1f)
     fun millisAt(x: Float): Long? = duration?.let { dev.vimivo.playback.TimelineGeometry.millisAt(x, thumbRadiusPx, trackWidthPx, it, rtl) }
-    val enabled = duration != null && seekController.canSeek
+    val enabled = duration != null && seekState.canSeek
 
     val remainingColor = Color.White.copy(alpha = 0.18f)
     val bufferedColor = Color.White.copy(alpha = 0.35f)
@@ -148,7 +149,7 @@ internal fun VimivoTimeline(
                 }
                 .pointerInput(enabled, duration, thumbRadiusPx, trackWidthPx, rtl) {
                     if (!enabled) return@pointerInput
-                    detectDragGestures(
+                    detectHorizontalDragGestures(
                         onDragStart = { offset ->
                             millisAt(offset.x)?.let {
                                 seekController.dragStart(it, android.os.SystemClock.elapsedRealtime())
@@ -170,7 +171,7 @@ internal fun VimivoTimeline(
                 .semantics {
                     contentDescription = "Playback seekbar"
                     stateDescription = "${formatClock(displayedMillis)} of ${formatClock(durationMillis)}"
-                    if (duration != null) {
+                    if (duration != null && enabled) {
                         progressBarRangeInfo = ProgressBarRangeInfo(
                             displayedMillis.coerceIn(0, duration).toFloat(),
                             0f..duration.toFloat(),
@@ -229,12 +230,48 @@ internal fun VimivoTimeline(
     }
 }
 
-/** The elapsed and remaining time under a seek bar. */
+/** Timeline endpoints with a visible toggle between total and remaining time. */
 @Composable
-internal fun TimeLabels(positionMillis: Long, durationMillis: Long) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(formatClock(positionMillis), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(formatClock(durationMillis), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun AudioTimeLabels(positionMillis: Long, durationMillis: Long) {
+    var remaining by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
+    val color = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(formatClock(positionMillis), style = style, color = color)
+        androidx.compose.material3.TextButton(
+            onClick = { remaining = !remaining },
+            enabled = durationMillis > 0,
+            modifier = Modifier.semantics { contentDescription = "Toggle remaining time" },
+        ) {
+            val time = when {
+                durationMillis <= 0 -> "—"
+                remaining -> "−" + formatClock((durationMillis - positionMillis).coerceAtLeast(0))
+                else -> formatClock(durationMillis)
+            }
+            Text(time, style = style, color = color)
+        }
+    }
+}
+
+@Composable
+internal fun MobilePlayButton(isPlaying: Boolean, onClick: () -> Unit, onVideo: Boolean = false) {
+    val background = if (onVideo) Color(0xDD141A23) else MaterialTheme.colorScheme.primary
+    val foreground = if (onVideo) Color.White else MaterialTheme.colorScheme.onPrimary
+    androidx.compose.material3.Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = background,
+        contentColor = foreground,
+        border = if (onVideo) androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)) else null,
+        modifier = Modifier.size(64.dp),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                if (isPlaying) "Pause" else "Play",
+                Modifier.size(32.dp),
+            )
+        }
     }
 }
 
@@ -257,19 +294,9 @@ internal fun TransportRow(
         IconButton(onShuffle, Modifier.size(48.dp)) {
             Icon(Icons.Rounded.Shuffle, if (shuffle) "Disable shuffle" else "Enable shuffle", tint = if (shuffle) primary else idle.copy(alpha = 0.8f))
         }
-        IconButton(onPrevious, Modifier.size(56.dp)) { Icon(Icons.Rounded.SkipPrevious, "Previous track", Modifier.size(34.dp)) }
-        Box(
-            Modifier.size(76.dp).clip(CircleShape).background(primary.copy(alpha = 0.16f)).border(2.dp, primary, CircleShape)
-                .clickable(onClickLabel = if (isPlaying) "Pause" else "Play", onClick = onToggle),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                if (isPlaying) "Pause" else "Play",
-                Modifier.size(40.dp),
-            )
-        }
-        IconButton(onNext, Modifier.size(56.dp)) { Icon(Icons.Rounded.SkipNext, "Next track", Modifier.size(34.dp)) }
+        IconButton(onPrevious, Modifier.size(48.dp)) { Icon(Icons.Rounded.SkipPrevious, "Previous track", Modifier.size(26.dp)) }
+        MobilePlayButton(isPlaying, onToggle)
+        IconButton(onNext, Modifier.size(48.dp)) { Icon(Icons.Rounded.SkipNext, "Next track", Modifier.size(26.dp)) }
         IconButton(onRepeat, Modifier.size(48.dp)) {
             val active = repeatMode != Player.REPEAT_MODE_OFF
             Icon(
@@ -348,7 +375,7 @@ internal fun PlayerAction(
 ) {
     Column(
         modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).clickable(onClickLabel = label, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box {
@@ -362,6 +389,12 @@ internal fun PlayerAction(
                 )
             }
         }
-        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+        )
     }
 }

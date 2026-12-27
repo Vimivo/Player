@@ -4,12 +4,13 @@ package dev.vimivo.desktop.player.ui
 
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
@@ -33,7 +34,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -44,7 +44,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -64,6 +66,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.vimivo.core.model.Bookmark
+import dev.vimivo.core.model.MediaKind
 import dev.vimivo.desktop.player.monotonicMillis
 import dev.vimivo.playback.ABRepeatEnd
 import dev.vimivo.playback.ABRepeatRange
@@ -75,9 +78,12 @@ import dev.vimivo.playback.PlaybackStatus
 import dev.vimivo.playback.SeekController
 import dev.vimivo.playback.TimelineGeometry
 import kotlinx.coroutines.delay
+import dev.vimivo.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.isActive
 import java.awt.MouseInfo
+import java.awt.Rectangle
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 /** The ViewModel's single [SeekController]; every timeline seeks through it. */
 internal val LocalSeekController = staticCompositionLocalOf<SeekController> {
@@ -89,8 +95,8 @@ internal val LocalSeekController = staticCompositionLocalOf<SeekController> {
  * remaining), 3 dp growing to 5 dp on hover, a 12 dp thumb on hover and drag (always when [alwaysShowThumb]), chapter
  * ticks and the A–B range. No waveform.
  *
- * Smoothness: the playhead comes from a [PlaybackClock] read only in the draw phase; a frame loop runs only while
- * playing and invalidates drawing, so the bar moves every frame without recomposing the player.
+ * Smoothness: the playhead comes from a [PlaybackClock] read only in the draw phase. While playing, the timeline
+ * redraws as the playhead moves across pixels, with a capped rate that is independent of the display refresh rate.
  *
  * Input goes through the shared [SeekController]: a click is one exact seek; dragging previews with throttled keyframe
  * seeks and seeks exactly on release; the wheel seeks ±5 s. While a seek is in flight the thumb stays on the target
@@ -113,17 +119,22 @@ internal fun VimivoTimeline(
 ) {
     val duration = playback.durationMillis?.takeIf { it > 0 }
     val seekState by seek.state.collectAsState()
-    val clock = remember { PlaybackClock() }
+    val clock = remember(playback.sessionId) { PlaybackClock() }
+    val snapNextReport = remember(clock) { mutableStateOf(true) }
     val running = playback.status == PlaybackStatus.Playing && !playback.isSeeking
     val held = seekState.overrideMillis != null
+    var frameNanos by remember { mutableLongStateOf(System.nanoTime()) }
     LaunchedEffect(playback.positionMillis, running, playback.speed, duration, playback.sessionId, held) {
         // While a seek is held the engine's reports are stale; when the hold ends, restart exactly at the engine's
         // confirmed position instead of blending from the old one.
-        if (!held) clock.report(playback.positionMillis, System.nanoTime(), running, playback.speed, duration, snap = true)
-    }
-    var frameNanos by remember { mutableLongStateOf(System.nanoTime()) }
-    LaunchedEffect(running) {
-        while (running && isActive) withFrameNanos { frameNanos = System.nanoTime() }
+        if (held) {
+            snapNextReport.value = true
+        } else {
+            val now = System.nanoTime()
+            clock.report(playback.positionMillis, now, running, playback.speed, duration, snap = snapNextReport.value)
+            snapNextReport.value = false
+            frameNanos = now
+        }
     }
 
     val interaction = remember { MutableInteractionSource() }
@@ -133,17 +144,37 @@ internal fun VimivoTimeline(
     var widthPx by remember { mutableStateOf(1f) }
     var abDrag by remember { mutableStateOf<AbDrag?>(null) }
     val abChange by rememberUpdatedState(onAbChange)
+    val repeatRange by rememberUpdatedState(playback.abRepeat)
     val region = abDrag?.range ?: playback.abRepeat
     val scrubbing = seekState.scrubMillis != null
-    val track by animateDpAsState(
+    val reduceMotion = LocalReducedMotion.current
+    val track = animateDpAsState(
         if (hovered || scrubbing) 5.dp else 3.dp,
-        spring(stiffness = Spring.StiffnessMedium),
+        if (reduceMotion) snap() else spring(stiffness = Spring.StiffnessMedium),
     )
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val inset = with(LocalDensity.current) { THUMB_RADIUS.toPx() }
     val trackWidth = (widthPx - 2 * inset).coerceAtLeast(1f)
+    val passiveMinimum = when {
+        hovered || scrubbing -> MIN_TIMELINE_REDRAW_MILLIS
+        playback.media?.kind == MediaKind.AUDIO -> PASSIVE_AUDIO_REDRAW_MILLIS
+        else -> PASSIVE_VIDEO_REDRAW_MILLIS
+    }
+    val redrawInterval = timelineRedrawInterval(
+        duration,
+        trackWidth / LocalDensity.current.density,
+        playback.speed,
+        minimumMillis = passiveMinimum,
+    )
+    LaunchedEffect(running, held, reduceMotion, redrawInterval) {
+        if (redrawInterval == null || reduceMotion || held) return@LaunchedEffect
+        while (running && isActive) {
+            delay(redrawInterval)
+            frameNanos = System.nanoTime()
+        }
+    }
     fun millisAt(x: Float): Long? = duration?.let { TimelineGeometry.millisAt(x, inset, trackWidth, it, rtl) }
-    val enabled = duration != null && playback.isSeekable
+    val enabled = duration != null && playback.isSeekable && seekState.canSeek
 
     Box(modifier.height(HIT_HEIGHT)) {
         Canvas(
@@ -161,95 +192,135 @@ internal fun VimivoTimeline(
                     hoverAnchor = null
                 }
                 .onPointerEvent(PointerEventType.Scroll) { event ->
-                    val delta = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
-                    if (delta != 0f && enabled) {
+                    val change = event.changes.firstOrNull() ?: return@onPointerEvent
+                    val delta = wheelAdjustment(event.verticalWheelRotation(), WHEEL_STEP_MILLIS).toLong()
+                    if (delta != 0L && enabled && !change.isConsumed) {
                         val shown = clock.positionAt(System.nanoTime()).toLong()
-                        seek.seekBy(if (delta < 0) WHEEL_STEP_MILLIS else -WHEEL_STEP_MILLIS, shown, monotonicMillis())
+                        seek.seekBy(delta, shown, monotonicMillis())
+                        change.consume()
                     }
                 }
-                .pointerInput(duration, enabled, inset, trackWidth, rtl) {
+                .pointerInput(playback.sessionId, duration, enabled, inset, trackWidth, rtl, seek) {
                     if (!enabled) return@pointerInput
-                    detectTapGestures { offset -> millisAt(offset.x)?.let { seek.seekTo(it, monotonicMillis()) } }
-                }
-                .pointerInput(duration, enabled, playback.abRepeat, inset, trackWidth, rtl) {
-                    if (!enabled) return@pointerInput
-                    detectDragGestures(
-                        onDragStart = { offset ->
+                    handleTimelinePointer(
+                        onTap = { x -> millisAt(x)?.let { seek.seekTo(it, monotonicMillis()) } },
+                        onDragStart = { x ->
+                            val current = repeatRange
                             val end = AbRegionGeometry.endAt(
-                                offset.x - inset,
-                                playback.abRepeat,
-                                trackWidth,
-                                duration,
-                                AB_HIT_RADIUS.toPx(),
+                                x - inset, current, trackWidth, duration, AB_HIT_RADIUS.toPx(), rtl,
                             )
-                            if (end != null) {
-                                abDrag = AbDrag(end, playback.abRepeat)
-                            } else {
-                                millisAt(offset.x)?.let { seek.dragStart(it, monotonicMillis()) }
+                            if (end != null) abDrag = AbDrag(end, current)
+                            else millisAt(x)?.let { seek.dragStart(it, monotonicMillis()) }
+                        },
+                        onDrag = { x ->
+                            val at = millisAt(x)
+                            if (at != null) {
+                                val dragging = abDrag
+                                if (dragging != null) {
+                                    abDrag = dragging.copy(
+                                        range = PlaybackControlPolicy.moveABPoint(dragging.range, dragging.end, at, duration),
+                                    )
+                                } else {
+                                    seek.dragTo(at, monotonicMillis())
+                                }
                             }
                         },
-                        onDragEnd = {
+                        onRelease = {
                             abDrag?.let { abChange(it.range) }
                             abDrag = null
                             seek.dragEnd(monotonicMillis())
                         },
-                        onDragCancel = {
+                        onCancel = {
                             abDrag = null
                             seek.dragCancel(monotonicMillis())
                         },
-                    ) { change, _ ->
-                        hoverX = change.position.x
-                        val at = millisAt(change.position.x) ?: return@detectDragGestures
-                        val dragging = abDrag
-                        if (dragging != null) {
-                            abDrag = dragging.copy(
-                                range = PlaybackControlPolicy.moveABPoint(dragging.range, dragging.end, at, duration),
-                            )
-                        } else {
-                            seek.dragTo(at, monotonicMillis())
-                        }
-                    }
+                    )
                 }
-                .timelineSemantics(label, playback, duration, region, seek),
+                .timelineSemantics(label, seekState.overrideMillis ?: playback.positionMillis, duration, enabled, region, seek),
         ) {
-            frameNanos // Read here so each frame only redraws.
             drawTimeline(
                 TimelineFrame(
                     playback = playback,
                     duration = duration,
                     region = region,
                     bookmarks = bookmarks,
-                    trackHeight = track.toPx(),
+                    trackHeight = track.value.toPx(),
                     trackStart = inset,
                     trackWidth = trackWidth,
                     rightToLeft = rtl,
-                    positionMillis = seekState.overrideMillis?.toDouble() ?: clock.positionAt(System.nanoTime()),
-                    showThumb = enabled && (alwaysShowThumb || hovered || scrubbing),
+                    positionMillis = seekState.overrideMillis?.toDouble() ?: clock.positionAt(frameNanos),
+                    showThumb = enabled && (alwaysShowThumb || hovered || held),
                 ),
             )
         }
         val tipX = hoverX
         val tipMillis = tipX?.let(::millisAt)
         val anchor = hoverAnchor
-        if (tipX != null && tipMillis != null && anchor != null) {
-            TimelineTooltip(anchor, tipMillis, chapterAt(playback.chapters, tipMillis), preview)
+        val showPreview = !scrubbing && abDrag == null
+        if (showPreview && tipMillis != null && anchor != null) {
+            androidx.compose.runtime.key(playback.sessionId) {
+                TimelineTooltip(anchor, tipMillis, chapterAt(playback.chapters, tipMillis), preview)
+            }
         }
+    }
+}
+
+/** Own the pointer from press to release so a seek can finish beyond either end of the track. */
+private suspend fun PointerInputScope.handleTimelinePointer(
+    onTap: (Float) -> Unit,
+    onDragStart: (Float) -> Unit,
+    onDrag: (Float) -> Unit,
+    onRelease: () -> Unit,
+    onCancel: () -> Unit,
+) = awaitEachGesture {
+    val down = awaitFirstDown()
+    if (!currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+    down.consume()
+    var dragging = false
+    try {
+        var tracking = true
+        while (tracking) {
+            val event = awaitPointerEvent()
+            val change = event.changes.firstOrNull { it.id == down.id && !it.isConsumed } ?: break
+            val x = change.position.x
+            if (!dragging && abs(x - down.position.x) >= viewConfiguration.touchSlop) {
+                dragging = true
+                onDragStart(down.position.x)
+            }
+            if (!change.pressed) {
+                change.consume()
+                if (dragging) {
+                    onDrag(x)
+                    dragging = false
+                    onRelease()
+                } else {
+                    onTap(x)
+                }
+                tracking = false
+            } else if (dragging) {
+                change.consume()
+                onDrag(x)
+            }
+        }
+    } finally {
+        if (dragging) onCancel()
     }
 }
 
 private fun Modifier.timelineSemantics(
     label: String,
-    playback: PlaybackState,
+    positionMillis: Long,
     duration: Long?,
+    enabled: Boolean,
     region: ABRepeatRange,
     seek: SeekController,
 ): Modifier = semantics {
     contentDescription = label
     val total = duration?.let(::playerClock) ?: "unknown"
-    stateDescription = "${playerClock(playback.positionMillis)} of $total" + AbRegionGeometry.describe(region)
-    if (duration != null && playback.isSeekable) {
+    stateDescription = "${playerClock(positionMillis)} of $total" + AbRegionGeometry.describe(region)
+    if (duration != null && enabled) {
         val range = 0f..duration.toFloat()
-        progressBarRangeInfo = ProgressBarRangeInfo(playback.positionMillis.toFloat(), range)
+        progressBarRangeInfo = ProgressBarRangeInfo(positionMillis.coerceIn(0L, duration).toFloat(), range)
         setProgress { target ->
             seek.seekTo(target.toLong(), monotonicMillis())
             true
@@ -345,7 +416,8 @@ internal object AbRegionGeometry {
     fun bounds(range: ABRepeatRange, x: (Long) -> Float, minWidth: Float): Bounds? {
         val start = x(range.pointA ?: return null)
         val end = range.pointB?.let(x) ?: (start + minWidth)
-        return Bounds(start, maxOf(end, start + minWidth))
+        val left = minOf(start, end)
+        return Bounds(left, maxOf(start, end, left + minWidth))
     }
 
     /** The end of a complete region within [hitRadius] px of [pointerX], the nearer one when both are. */
@@ -355,12 +427,13 @@ internal object AbRegionGeometry {
         widthPx: Float,
         durationMillis: Long,
         hitRadius: Float,
+        rightToLeft: Boolean = false,
     ): ABRepeatEnd? {
         val a = range.pointA
         val b = range.pointB
         if (a == null || b == null || !range.enabled) return null
         if (durationMillis <= 0) return null
-        fun px(millis: Long) = millis.toFloat() / durationMillis * widthPx
+        fun px(millis: Long) = TimelineGeometry.xAt(millis.toDouble(), 0f, widthPx, durationMillis, rightToLeft)
         val distanceA = abs(pointerX - px(a))
         val distanceB = abs(pointerX - px(b))
         return when {
@@ -385,16 +458,28 @@ private fun chapterAt(chapters: List<ChapterInfo>, millis: Long): ChapterInfo? =
  * Where the pointer is on screen (AWT points) and how far below the timeline's top edge it is, taken at the hover
  * event. Anchoring to the real pointer avoids mapping Compose coordinates to the screen.
  */
-internal data class TooltipAnchor(val screenX: Int, val screenY: Int, val pointerYInTimelinePx: Float) {
-    /** Top-left of a tooltip of [size]: centred on the pointer, [gap] above the timeline's top edge. */
+internal data class TooltipAnchor(
+    val screenX: Int,
+    val screenY: Int,
+    val pointerYInTimelinePx: Float,
+    val screenBounds: Rectangle,
+) {
+    /** Centred over the pointer where possible, and kept inside the current display. */
     fun tooltipPosition(size: DpSize, density: Float, gap: Dp): DpOffset {
         val timelineTop = screenY - pointerYInTimelinePx / density
-        return DpOffset((screenX - size.width.value / 2).dp, (timelineTop - size.height.value - gap.value).dp)
+        val minX = screenBounds.x.toFloat()
+        val minY = screenBounds.y.toFloat()
+        val maxX = (minX + screenBounds.width - size.width.value).coerceAtLeast(minX)
+        val maxY = (minY + screenBounds.height - size.height.value).coerceAtLeast(minY)
+        val x = (screenX - size.width.value / 2).coerceIn(minX, maxX)
+        val y = (timelineTop - size.height.value - gap.value).coerceIn(minY, maxY)
+        return DpOffset(x.dp, y.dp)
     }
 
     companion object {
-        fun fromPointer(yInTimelinePx: Float): TooltipAnchor? = MouseInfo.getPointerInfo()?.location?.let {
-            TooltipAnchor(it.x, it.y, yInTimelinePx)
+        fun fromPointer(yInTimelinePx: Float): TooltipAnchor? = MouseInfo.getPointerInfo()?.let { pointer ->
+            val bounds = pointer.device.defaultConfiguration.bounds
+            TooltipAnchor(pointer.location.x, pointer.location.y, yInTimelinePx, bounds)
         }
     }
 }
@@ -413,10 +498,10 @@ private fun TimelineTooltip(
     val window = LocalHostWindow.current ?: return
     // Previews are requested per 2 s of hover position, so moving the mouse does not flood the decoder.
     val bucket = millis / PREVIEW_BUCKET_MILLIS
-    val image by produceState<ImageBitmap?>(null, bucket, preview) {
+    val image by produceState<Pair<Long, ImageBitmap?>?>(null, bucket, preview) {
         if (preview == null) return@produceState
         delay(PREVIEW_DEBOUNCE_MILLIS)
-        value = preview(bucket * PREVIEW_BUCKET_MILLIS)
+        value = bucket to preview(bucket * PREVIEW_BUCKET_MILLIS)
     }
     val size = if (preview != null) PREVIEW_TIP_SIZE else TEXT_TIP_SIZE
     val position = anchor.tooltipPosition(size, LocalDensity.current.density, TIP_GAP)
@@ -429,7 +514,7 @@ private fun TimelineTooltip(
                     .padding(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                image?.let {
+                image?.takeIf { it.first == bucket }?.second?.let {
                     Image(
                         it,
                         contentDescription = null,
@@ -473,6 +558,23 @@ internal fun playerClock(millis: Long): String {
     }
 }
 
+/** Bounds redraws for short files while keeping pointer interaction immediate. */
+internal fun timelineRedrawInterval(
+    durationMillis: Long?,
+    trackWidth: Float,
+    speed: Float,
+    minimumMillis: Long = MIN_TIMELINE_REDRAW_MILLIS,
+): Long? {
+    if (durationMillis == null || durationMillis <= 0L) return null
+    if (trackWidth <= 1f || !speed.isFinite() || speed <= 0f) return null
+    return (durationMillis.toDouble() / (trackWidth * speed)).roundToLong()
+        .coerceIn(minimumMillis, MAX_TIMELINE_REDRAW_MILLIS)
+}
+
+private const val MIN_TIMELINE_REDRAW_MILLIS = 34L
+internal const val PASSIVE_AUDIO_REDRAW_MILLIS = 125L
+internal const val PASSIVE_VIDEO_REDRAW_MILLIS = 100L
+private const val MAX_TIMELINE_REDRAW_MILLIS = 250L
 private val HIT_HEIGHT = 24.dp
 private val AB_HIT_RADIUS = 8.dp
 private const val MIN_REGION_PX = 2f
@@ -485,6 +587,6 @@ private val THUMB_RADIUS = 6.dp
 private val PREVIEW_WIDTH = 160.dp
 private val PREVIEW_HEIGHT = 90.dp
 private val TOOLTIP_TEXT = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum")
-private const val WHEEL_STEP_MILLIS = 5_000L
+private const val WHEEL_STEP_MILLIS = 5_000f
 private const val PREVIEW_BUCKET_MILLIS = 2_000L
 private const val PREVIEW_DEBOUNCE_MILLIS = 120L

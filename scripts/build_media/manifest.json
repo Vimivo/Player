@@ -109,6 +109,9 @@
         "-Dzlib=enabled",
         "-Dtests=disabled"
       ],
+      "options_ios": [
+        "-Dhvf=disabled"
+      ],
       "license_files": [
         "LICENSE.TXT",
         "docs/FTL.TXT"
@@ -634,6 +637,7 @@
         "-Dgl=enabled",
         "-Daudiounit=enabled",
         "-Dcoreaudio=disabled",
+        "-Davfoundation=disabled",
         "-Dcocoa=disabled",
         "-Dgl-cocoa=disabled",
         "-Dvideotoolbox-gl=disabled",

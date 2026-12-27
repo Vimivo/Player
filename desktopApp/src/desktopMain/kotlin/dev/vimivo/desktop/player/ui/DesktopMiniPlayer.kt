@@ -149,72 +149,31 @@ internal fun DesktopMiniPlayerView(
 }
 
 @Composable
-internal fun DesktopPipOverlay(
-    state: PlayerState,
-    onIntent: (PlayerIntent) -> Unit,
-    modifier: Modifier = Modifier,
-) {
+internal fun DesktopPipOverlay(state: PlayerState, onIntent: (PlayerIntent) -> Unit) {
     val playing = state.playback.status == PlaybackStatus.Playing
-
-    Box(modifier = modifier.fillMaxSize()) {
-        // Exit PiP button at top right
-        Surface(
-            color = Color.Black.copy(alpha = 0.65f),
-            shape = RoundedCornerShape(18.dp),
-            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = { onIntent(PlayerIntent.TogglePipMode) },
-                    modifier = Modifier.size(28.dp),
-                ) {
-                    Icon(
-                        Icons.Outlined.OpenInFull,
-                        contentDescription = "Exit Picture-in-Picture",
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp),
-                    )
+    Surface(color = Color(0xFF171C24), contentColor = Color.White) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            VimivoTimeline(
+                playback = state.playback,
+                label = "Picture-in-Picture timeline",
+                modifier = Modifier.fillMaxWidth(),
+                alwaysShowThumb = true,
+            )
+            Box(Modifier.fillMaxWidth()) {
+                Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically) {
+                    PlayerIconButton(Icons.Outlined.SkipPrevious, "Previous") { onIntent(PlayerIntent.Previous) }
+                    PlayerIconButton(
+                        if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                        if (playing) "Pause" else "Play",
+                        emphasized = true,
+                    ) { onIntent(PlayerIntent.TogglePlayback) }
+                    PlayerIconButton(Icons.Outlined.SkipNext, "Next") { onIntent(PlayerIntent.Next) }
                 }
-            }
-        }
-
-        // Mini floating controls at bottom
-        Surface(
-            color = Color.Black.copy(alpha = 0.7f),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp),
-        ) {
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) {
-                VimivoTimeline(
-                    playback = state.playback,
-                    label = "PiP Timeline",
-                    bookmarks = emptyList(),
-                    onAbChange = {},
-                    modifier = Modifier.fillMaxWidth().height(14.dp),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = { onIntent(PlayerIntent.Previous) }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Outlined.SkipPrevious, "Previous", tint = Color.White, modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(onClick = { onIntent(PlayerIntent.TogglePlayback) }, modifier = Modifier.size(32.dp)) {
-                        Icon(
-                            if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                            if (playing) "Pause" else "Play",
-                            tint = Color.White,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                    IconButton(onClick = { onIntent(PlayerIntent.Next) }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Outlined.SkipNext, "Next", tint = Color.White, modifier = Modifier.size(18.dp))
-                    }
-                }
+                PlayerIconButton(
+                    Icons.Outlined.OpenInFull,
+                    "Exit Picture-in-Picture",
+                    modifier = Modifier.align(Alignment.CenterEnd),
+                ) { onIntent(PlayerIntent.TogglePipMode) }
             }
         }
     }

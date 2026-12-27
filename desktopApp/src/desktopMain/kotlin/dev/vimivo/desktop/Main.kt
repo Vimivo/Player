@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -39,13 +40,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -73,7 +74,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalWindowInfo
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import androidx.compose.ui.window.FrameWindowScope
@@ -125,6 +125,8 @@ import dev.vimivo.desktop.player.ResumeToast
 import dev.vimivo.desktop.player.desktopPlayerModule
 import dev.vimivo.desktop.player.text
 import dev.vimivo.desktop.player.ui.LocalHostWindow
+import dev.vimivo.desktop.player.ui.wheelAdjustment
+import dev.vimivo.desktop.player.ui.PlayerAppearance
 import dev.vimivo.desktop.ui.DesktopDestination
 import dev.vimivo.desktop.ui.DesktopHomeScreenView
 import dev.vimivo.desktop.ui.DesktopPlaybackBarView
@@ -145,6 +147,7 @@ import dev.vimivo.ui.theme.VimivoGlassVariant
 import dev.vimivo.ui.theme.VimivoMotion
 import dev.vimivo.ui.theme.VimivoShell
 import dev.vimivo.ui.theme.VimivoTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -152,6 +155,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
@@ -159,6 +163,7 @@ import java.awt.Canvas
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.imageio.ImageIO
 import kotlin.concurrent.thread
 import kotlin.system.exitProcess
@@ -262,12 +267,21 @@ private fun desktopApplication(
             }
         }.getOrNull()
     }
+    val applicationScope = rememberCoroutineScope()
+    val exiting = remember { AtomicBoolean() }
     val exitApp: () -> Unit = {
-        openFileHandler.close()
-        // libmpv must stop drawing before any window is disposed: the video surface is a native child window.
-        viewModel.close()
-        stopKoin()
-        exitApplication()
+        if (exiting.compareAndSet(false, true)) {
+            applicationScope.launch {
+                // AppKit may call back into Swing while native Now Playing and video resources are closing.
+                // Keep the event thread available and leave the native video surface alive until teardown completes.
+                withContext(Dispatchers.IO) {
+                    openFileHandler.close()
+                    viewModel.close()
+                    stopKoin()
+                }
+                exitApplication()
+            }
+        }
     }
     LaunchedEffect(Unit) {
         if (smokeTest != null || launch.files.isNotEmpty()) return@LaunchedEffect
@@ -366,26 +380,38 @@ private fun desktopApplication(
 
     val library = remember { koin.get<DesktopLibraryController>() }
     val libraryState by library.state.collectAsState()
+    LaunchedEffect(library, libraryOpen) { library.setLibraryVisible(libraryOpen) }
 
-    PlayerWindow(
-        viewModel = viewModel,
-        engine = engine,
-        queue = queue,
-        videoCanvas = videoCanvas,
-        visible = playerVisible,
-        icon = windowIcon,
-        themeMode = libraryState.themeMode,
-        sleepTimer = remember { koin.get<PlaybackSleepTimer>() },
-        menu = { VimivoMenuBar(playerState, viewModel, engine, recentEntries, menuActions) },
-        openStreamRequested = openStreamRequested && playerVisible,
-        onOpenStreamHandled = { openStreamRequested = false },
-        onOpenFiles = openFileHandler::submit,
-        preferences = remember { koin.get<dev.vimivo.desktop.platform.DesktopPreferences>() },
-        onCloseRequest = {
-            viewModel.dispatch(PlayerIntent.ClosePlayer)
-            closeWindow(libraryOpen)
-        },
-    )
+    // A library-only session does not need a second native window. Once opened, keep its video peer stable.
+    var playerWindowCreated by remember { mutableStateOf(false) }
+    if (playerVisible || playerWindowCreated || smokeTest != null) {
+        SideEffect { playerWindowCreated = true }
+        PlayerWindow(
+            viewModel = viewModel,
+            engine = engine,
+            queue = queue,
+            videoCanvas = videoCanvas,
+            visible = playerVisible,
+            icon = windowIcon,
+            themeMode = libraryState.themeMode,
+            reduceMotion = libraryState.reduceAnimations,
+            appearance = PlayerAppearance(
+                highContrast = libraryState.highContrast,
+                reduceTransparency = libraryState.reduceTransparency,
+                amoled = libraryState.themeMode == ThemeMode.AMOLED,
+            ),
+            sleepTimer = remember { koin.get<PlaybackSleepTimer>() },
+            menu = { VimivoMenuBar(playerState, viewModel, engine, recentEntries, menuActions) },
+            openStreamRequested = openStreamRequested && playerVisible,
+            onOpenStreamHandled = { openStreamRequested = false },
+            onOpenFiles = openFileHandler::submit,
+            preferences = remember { koin.get<dev.vimivo.desktop.platform.DesktopPreferences>() },
+            onCloseRequest = {
+                viewModel.dispatch(PlayerIntent.ClosePlayer)
+                closeWindow(libraryOpen)
+            },
+        )
+    }
     if (smokeTest != null) {
         // The surface is attached above, so video smoke runs exercise the real renderer.
         LaunchedEffect(smokeTest) {
@@ -409,7 +435,6 @@ private fun desktopApplication(
             }
             exit.code = if (passed) 0 else 1
             exitApp()
-            kotlin.system.exitProcess(exit.code)
         }
     }
     if (libraryOpen) {
@@ -452,7 +477,7 @@ private fun desktopApplication(
     }
 }
 
-/** Opening a file, URL or drop: the player window only. Always composed so its native video surface survives. */
+/** The player window keeps its native video surface after the first playback session. */
 @OptIn(kotlinx.coroutines.FlowPreview::class)
 @Composable
 private fun PlayerWindow(
@@ -463,6 +488,8 @@ private fun PlayerWindow(
     visible: Boolean,
     icon: BitmapPainter?,
     themeMode: ThemeMode,
+    reduceMotion: Boolean,
+    appearance: PlayerAppearance,
     sleepTimer: PlaybackSleepTimer,
     menu: @Composable FrameWindowScope.() -> Unit,
     openStreamRequested: Boolean,
@@ -588,10 +615,15 @@ private fun PlayerWindow(
         val thumbnailer = remember { MpvThumbnailer() }
         DisposableEffect(thumbnailer) { onDispose { thumbnailer.close() } }
         // Hover previews only for local video files: streams would download, audio has no pictures.
-        val previewPath = media?.takeIf { it.kind == MediaKind.VIDEO }?.uri?.takeIf { it.startsWith("file:") }
+        val previewPath = media?.takeIf { it.kind == MediaKind.VIDEO && !playerState.audioOnlyMode }?.uri?.takeIf { it.startsWith("file:") }
             ?.let { uri -> runCatching { File(java.net.URI(uri)).absolutePath }.getOrNull() }
+        LaunchedEffect(thumbnailer, previewPath) {
+            if (previewPath == null) thumbnailer.releasePreviews()
+        }
         val preview: (suspend (Long) -> androidx.compose.ui.graphics.ImageBitmap?)? =
-            previewPath?.let { path -> { position: Long -> thumbnailer.thumbnail(path, position) } }
+            remember(previewPath, thumbnailer) {
+                previewPath?.let { path -> { position: Long -> thumbnailer.thumbnail(path, position) } }
+            }
         DisposableEffect(videoCanvas) {
             val mouseAdapter = object : java.awt.event.MouseAdapter() {
                 override fun mouseClicked(event: java.awt.event.MouseEvent) {
@@ -606,15 +638,13 @@ private fun PlayerWindow(
                 }
             }
             val wheelAdapter = java.awt.event.MouseWheelListener { event ->
-                val rotation = event.wheelRotation
+                val rotation = event.preciseWheelRotation
                 if (event.isShiftDown) {
-                    val currentPos = viewModel.state.value.playback.positionMillis
-                    val delta = if (rotation < 0) 5_000L else -5_000L
-                    viewModel.dispatch(PlayerIntent.Seek((currentPos + delta).coerceAtLeast(0L)))
+                    val delta = wheelAdjustment(rotation, 5_000f).toLong()
+                    if (delta != 0L) viewModel.seekBy(delta)
                 } else {
-                    val currentVol = viewModel.state.value.playback.volume
-                    val delta = if (rotation < 0) 0.05f else -0.05f
-                    viewModel.dispatch(PlayerIntent.SetVolume((currentVol + delta).coerceIn(0f, viewModel.state.value.maxVolume)))
+                    val delta = wheelAdjustment(rotation, dev.vimivo.playback.PlaybackControlPolicy.DEFAULT_VOLUME_STEP)
+                    if (delta != 0f) viewModel.adjustVolume(delta)
                 }
             }
             videoCanvas.addMouseListener(mouseAdapter)
@@ -625,11 +655,17 @@ private fun PlayerWindow(
             }
         }
         menu()
-        VimivoTheme(mode = themeMode) {
+        VimivoTheme(
+            mode = themeMode,
+            highContrast = appearance.highContrast,
+            reduceMotion = reduceMotion,
+            reduceTransparency = appearance.reduceTransparency,
+        ) {
             CompositionLocalProvider(LocalSeekController provides viewModel.seek) {
                 CompositionLocalProvider(LocalHostWindow provides window) {
                     PlayerWindowContent(
                         state = playerState,
+                        appearance = appearance,
                         videoSurface = { modifier ->
                             SwingPanel(background = Color.Black, factory = { videoCanvas }, modifier = modifier)
                         },
@@ -638,6 +674,7 @@ private fun PlayerWindow(
                         onIntent = viewModel::dispatch,
                         preview = preview,
                         videoComponent = videoCanvas,
+                        adjustVolume = viewModel::adjustVolume,
                     )
                 }
                 var streamDialogOpen by remember { mutableStateOf(false) }
@@ -746,7 +783,7 @@ private fun PlayerWindow(
                     )
                 }
                 if (visible && playerState.fullscreen && playerState.presentation == PlayerPresentation.VIDEO) {
-                    FullscreenController(playerState, window, videoCanvas, viewModel::dispatch, preview)
+                    FullscreenController(playerState, appearance, window, videoCanvas, viewModel::dispatch, viewModel::adjustVolume, preview)
                     playerState.panel?.let { panel ->
                         FullscreenPanelWindow(playerState, panel, window, engine, viewModel.commands, viewModel::dispatch)
                     }
@@ -897,6 +934,7 @@ private fun DesktopPlayer(
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val isVeryCompact = maxWidth < 640.dp
                 val isCompact = maxWidth < 840.dp
+                val queueTakesContentSpace = queuePanelVisible && maxWidth < 1_000.dp
                 val targetSidebarWidth = when {
                     sidebarCollapsed -> VimivoShell.collapsedSidebarWidth
                     isVeryCompact -> 110.dp
@@ -935,6 +973,7 @@ private fun DesktopPlayer(
                             selected = destination,
                             onDestinationSelected = {
                                 destination = it
+                                if (queueTakesContentSpace) queuePanelVisible = false
                                 selectedAlbum = null
                                 selectedArtist = null
                             },
@@ -942,7 +981,7 @@ private fun DesktopPlayer(
                             onToggleCollapse = { sidebarCollapsed = !sidebarCollapsed },
                             modifier = Modifier.width(sidebarWidth),
                         )
-                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                        if (!queueTakesContentSpace) Column(Modifier.weight(1f).fillMaxHeight()) {
                             DesktopTopHeaderView(
                                 destination = destination,
                                 search = libraryState.search,
@@ -1333,9 +1372,9 @@ private fun DesktopPlayer(
 
                         // Right: Slide-out Queue Drawer
                         if (queuePanelVisible) {
-                            val narrowWindow = LocalWindowInfo.current.containerSize.width < NARROW_WINDOW_PX
                             Surface(
-                                modifier = Modifier.width(if (narrowWindow) 260.dp else 320.dp).fillMaxHeight(),
+                                modifier = (if (queueTakesContentSpace) Modifier.weight(1f) else Modifier.width(320.dp))
+                                    .fillMaxHeight(),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
                             ) {
@@ -1475,6 +1514,7 @@ private fun DesktopPlayer(
     }
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun DesktopLibraryPanel(
     destination: DesktopDestination,
@@ -1500,7 +1540,10 @@ private fun DesktopLibraryPanel(
     onQueueSelected: (List<MediaItem>) -> Unit,
     onEditSelectedMetadata: () -> Unit,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
         Button(onClick = onOpenFile) { Text("Open File(s)") }
         OutlinedButton(onClick = onAddFolder) { Text("Add Folder") }
         OutlinedButton(onClick = onImportPlaylist) { Text("Import Playlist…") }
@@ -1825,7 +1868,6 @@ private fun DesktopLyricsCard(lyricsDoc: dev.vimivo.core.lyrics.LyricsDocument?,
 private const val DEFAULT_WINDOW_WIDTH = 1040
 private const val DEFAULT_WINDOW_HEIGHT = 680
 private const val WINDOW_SAVE_DELAY_MILLIS = 600L
-private const val NARROW_WINDOW_PX = 1100
 
 private val DpSize.isSpecified: Boolean get() = width.value > 0f && height.value > 0f
 

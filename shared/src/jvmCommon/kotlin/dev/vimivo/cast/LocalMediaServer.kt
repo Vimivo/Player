@@ -49,7 +49,7 @@ class LocalMediaServer(
 
     /** The link for [relativePath] (slash separated, not encoded); null while the server is not running. */
     fun urlFor(relativePath: String): String? = baseUrl?.let { base ->
-        base + relativePath.split('/').joinToString("/") { URLEncoder.encode(it, Charsets.UTF_8).replace("+", "%20") }
+        base + relativePath.split('/').joinToString("/") { URLEncoder.encode(it, Charsets.UTF_8.name()).replace("+", "%20") }
     }
 
     @Volatile
@@ -188,7 +188,7 @@ class LocalMediaServer(
         private const val TOKEN_BYTES = 18
 
         private fun decode(part: String): String =
-            runCatching { java.net.URLDecoder.decode(part.replace("+", "%2B"), Charsets.UTF_8) }.getOrDefault(part)
+            runCatching { java.net.URLDecoder.decode(part.replace("+", "%2B"), Charsets.UTF_8.name()) }.getOrDefault(part)
         private const val MAX_THREADS = 4
         private const val MAX_HEAD_BYTES = 16 * 1024
         private const val READ_TIMEOUT_MILLIS = 30_000

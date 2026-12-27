@@ -76,11 +76,24 @@ tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask<*>>().con
     dependsOn(macosMpvBridge)
 }
 
+val hostOs = org.gradle.internal.os.OperatingSystem.current()
+val mpvLibraryName = when {
+    hostOs.isWindows -> "libmpv-2.dll"
+    hostOs.isMacOsX -> "libmpv.2.dylib"
+    else -> "libmpv.so.2"
+}
+val devMpvLibraryDir = providers.environmentVariable("VIMIVO_MPV_PREFIX").map { prefix ->
+    file(prefix).resolve(if (hostOs.isWindows) "bin" else "lib")
+}
+
 tasks.matching { it.name == "run" }.configureEach {
     dependsOn(macosMpvBridge)
     val exec = this as JavaExec
     // The Compose plugin replaces the run task's jvmArgs, so the bridge path must be a system property.
     exec.systemProperty("java.library.path", layout.buildDirectory.dir("native").get().asFile.absolutePath)
+    devMpvLibraryDir.orNull?.let { dir ->
+        exec.systemProperty("vimivo.mpv.library", dir.resolve(mpvLibraryName).absolutePath)
+    }
     exec.environment(System.getenv())
 }
 
@@ -432,14 +445,8 @@ dependencies { detektPlugins(libs.detekt.formatting) }
 // CI points the live libmpv tests at the pinned LGPL media package (scripts/build_media): VIMIVO_TEST_MPV_DIR is its
 // library directory (bin/ on Windows, lib/ elsewhere). Without it the tests look for a local libmpv or skip.
 tasks.withType<Test>().configureEach {
-    providers.environmentVariable("VIMIVO_TEST_MPV_DIR").orNull?.let { dir ->
-        val os = org.gradle.internal.os.OperatingSystem.current()
-        val library = when {
-            os.isWindows -> "libmpv-2.dll"
-            os.isMacOsX -> "libmpv.2.dylib"
-            else -> "libmpv.so.2"
-        }
-        systemProperty("vimivo.mpv.library", file(dir).resolve(library).absolutePath)
+    providers.environmentVariable("VIMIVO_TEST_MPV_DIR").map { file(it) }.orElse(devMpvLibraryDir).orNull?.let { dir ->
+        systemProperty("vimivo.mpv.library", dir.resolve(mpvLibraryName).absolutePath)
     }
     // A failing live test should say why in the CI log, not only that it failed.
     testLogging {

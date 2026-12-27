@@ -44,7 +44,7 @@ internal fun OverlayWindow(
     onCloseRequest: () -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val state = rememberDialogState(size = size)
+    val state = rememberDialogState(position = WindowPosition(position.x, position.y), size = size)
     LaunchedEffect(position) { state.position = WindowPosition(position.x, position.y) }
     LaunchedEffect(size) { state.size = size }
     DialogWindow(

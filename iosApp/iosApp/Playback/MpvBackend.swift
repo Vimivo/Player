@@ -66,6 +66,10 @@ final class MpvBackend: ObservableObject {
     fileprivate let renderQueue = DispatchQueue(label: "dev.vimivo.mpv.render")
     fileprivate var renderContext: OpaquePointer?
     private var attachedView: MpvVideoView?
+    private weak var renderView: MpvVideoView? // render queue only
+    private let renderRequestLock = NSLock()
+    private var renderScheduled = false
+    private var redrawRequested = false
     private var pendingStartSeconds: Double = 0
     private var videoEnabled = true
 
@@ -86,8 +90,8 @@ final class MpvBackend: ObservableObject {
             ("sub-auto", "fuzzy"), ("sub-codepage", "auto"), ("embeddedfonts", "yes"), ("sub-ass", "yes"),
             ("sub-ass-override", "no"), ("blend-subtitles", "no"), ("sub-fix-timing", "yes"),
             ("slang", "en,eng,bn,ben"), ("alang", "en,eng,bn,ben"),
-            // A modest buffer: a phone has little memory to spare.
-            ("cache", "yes"), ("demuxer-max-bytes", "50MiB"), ("demuxer-max-back-bytes", "20MiB"),
+            // Use extended buffering on slow sources while keeping ordinary local read-ahead.
+            ("cache", "auto"), ("demuxer-max-bytes", "50MiB"), ("demuxer-max-back-bytes", "20MiB"),
             ("network-timeout", "15"), ("tls-verify", "yes"), ("ytdl", "no"), ("load-scripts", "no"),
         ]
         for (name, value) in options { mpv_set_option_string(mpv, name, value) }
@@ -256,11 +260,12 @@ final class MpvBackend: ObservableObject {
         }
         renderContext = created
         guard let created else { return }
+        renderView = view
         let raw = Unmanaged.passUnretained(self).toOpaque()
         mpv_render_context_set_update_callback(created, { raw in
             guard let raw else { return }
             let backend = Unmanaged<MpvBackend>.fromOpaque(raw).takeUnretainedValue()
-            backend.renderQueue.async { backend.drawIfNeeded() }
+            backend.scheduleDraw()
         }, raw)
     }
 
@@ -270,19 +275,36 @@ final class MpvBackend: ObservableObject {
             mpv_render_context_free(context)
             renderContext = nil
         }
+        renderView = nil
     }
 
-    /// Runs on the render queue: draws a new frame when libmpv has one.
-    fileprivate func drawIfNeeded() {
-        guard let context = renderContext, let view = attachedView else { return }
+    /// Merge callbacks while one render is pending. A callback during a draw can still schedule the next frame.
+    private func scheduleDraw(redraw: Bool = false) {
+        renderRequestLock.lock()
+        redrawRequested = redrawRequested || redraw
+        let enqueue = !renderScheduled
+        renderScheduled = true
+        renderRequestLock.unlock()
+        guard enqueue else { return }
+        renderQueue.async { [weak self] in self?.drawIfNeeded() }
+    }
+
+    private func drawIfNeeded() {
+        renderRequestLock.lock()
+        let redraw = redrawRequested
+        redrawRequested = false
+        renderScheduled = false
+        renderRequestLock.unlock()
+        guard let context = renderContext, let view = renderView else { return }
         let flags = mpv_render_context_update(context)
-        guard flags & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue) != 0 else { return }
-        view.draw(with: context)
+        if redraw || flags & UInt64(MPV_RENDER_UPDATE_FRAME.rawValue) != 0 {
+            view.draw(with: context)
+        }
     }
 
     /// Called when the view changed size: draws the current frame again at the new size.
     fileprivate func redraw() {
-        renderQueue.async { [weak self] in self?.drawIfNeeded() }
+        scheduleDraw(redraw: true)
     }
 
     // MARK: - Events

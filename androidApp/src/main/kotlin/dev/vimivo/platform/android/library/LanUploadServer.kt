@@ -181,7 +181,7 @@ class LanUploadServer(
                     buffer.write(b)
                     matched = if (b == TERMINATOR[matched].code) matched + 1 else if (b == '\r'.code) 1 else 0
                     if (matched == TERMINATOR.length) {
-                        return buffer.toString(Charsets.ISO_8859_1).removeSuffix(TERMINATOR)
+                        return buffer.toString(Charsets.ISO_8859_1.name()).removeSuffix(TERMINATOR)
                     }
                 }
                 return null
@@ -256,7 +256,7 @@ class LanUploadServer(
         }
 
         private fun decode(value: String): String =
-            runCatching { URLDecoder.decode(value, Charsets.UTF_8) }.getOrDefault(value)
+            runCatching { URLDecoder.decode(value, Charsets.UTF_8.name()) }.getOrDefault(value)
 
         /** A safe base file name, or null if it is not an accepted audio/video type. */
         fun sanitizeFileName(raw: String): String? {

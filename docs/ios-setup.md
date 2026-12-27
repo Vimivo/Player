@@ -4,59 +4,22 @@ This guide documents the setup, architecture, and verification workflows for the
 
 ---
 
-## 1. Prerequisites
+## 1. Toolchain
 
-- **Host Machine**: macOS (Apple Silicon recommended)
-- **Xcode**: Xcode 16.0 or newer with iOS 17+ SDK installed
-- **JDK**: Java Development Kit 17 (Eclipse Temurin or Zulu)
-- **Kotlin Multiplatform**: Kotlin 2.3+ with CocoaPods or direct framework linking
+Use an Apple Silicon Mac with Xcode, an iOS Simulator runtime, and Rust. Vimivo deploys to iOS 16 or later.
 
----
+## 2. Architecture
 
-## 2. Architecture & Target Integration
+The iOS app uses SwiftUI and AVFoundation. The `VimivoCoreRust` Swift package links the Rust library and queue through UniFFI. See [iOS architecture](IOS_ARCHITECTURE.md).
 
-Vimivo's iOS target combines shared Kotlin Multiplatform business logic and data structures with a high-performance native iOS playback engine:
-
-```text
-┌────────────────────────────────────────────────────────┐
-│                        iosApp                          │
-│        SwiftUI 5 / NavigationStack / AVPlayer          │
-│   • Views (HomeView, MusicView, VideoView, Settings)   │
-│   • Playback (AVPlayerPlaybackEngine, AudioSession)    │
-│   • Widgets (VimivoWidgets, AppIntents)                │
-└───────────────────────────┬────────────────────────────┘
-                            │ Links
-                            ▼
-┌────────────────────────────────────────────────────────┐
-│                     VimivoShared                       │
-│      shared/build/bin/iosSimulatorArm64/debugFramework │
-│   • Domain Models (MediaItem, Playlist, Queue)         │
-│   • Concurrency (PlatformLock via NSLock)              │
-│   • Future shared Compose Multiplatform UI screens    │
-└────────────────────────────────────────────────────────┘
-```
-
----
-
-## 3. Building the Shared Framework
-
-To compile the shared framework for the iOS Simulator:
+## 3. Build the Rust XCFramework
 
 ```bash
-./gradlew :shared:linkDebugFrameworkIosSimulatorArm64
+rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-ios-macabi
+bash scripts/build_rust_apple.sh
 ```
 
-To compile for physical iOS devices (arm64):
-
-```bash
-./gradlew :shared:linkReleaseFrameworkIosArm64
-```
-
-The resulting framework is placed in:
-- `shared/build/bin/iosSimulatorArm64/debugFramework/VimivoShared.framework`
-- `shared/build/bin/iosArm64/releaseFramework/VimivoShared.framework`
-
----
+Open `iosApp/iosApp.xcodeproj` after the build. Xcode selects the SDK slice from `iosApp/Frameworks/VimivoCoreRustFFI.xcframework`.
 
 ## 4. Building & Running with Xcode
 

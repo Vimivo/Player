@@ -30,6 +30,42 @@ import kotlin.test.assertTrue
 class DesktopSettingsPersistenceTest {
 
     @Test
+    fun playbackLaunchLoadsAppearanceBeforeTheLibraryIsOpened() = runTest {
+        val mediaFolder = Files.createTempDirectory("vimivo-hidden-library")
+        try {
+            DesktopDatabase.inMemory().use { database ->
+                mediaFolder.resolve("track.mp3").writeText("audio fixture")
+                val root = DesktopLibraryRepository(database).addRoot(mediaFolder).getOrThrow()
+                DesktopMediaScanner(database).scan(root.id, mediaFolder).getOrThrow()
+                DesktopPersonalMediaRepository(database).apply {
+                    putSetting("theme_mode", ThemeMode.AMOLED.name)
+                    putSetting("high_contrast", "true")
+                    putSetting("reduce_transparency", "true")
+                    putSetting("reduce_animations", "true")
+                }
+
+                DesktopLibraryController(database, closeDatabase = false, initiallyVisible = false).use { controller ->
+                    val hidden = controller.state.first { it.themeMode == ThemeMode.AMOLED }
+                    assertTrue(hidden.loading)
+                    assertTrue(hidden.audio.isEmpty())
+                    assertTrue(hidden.highContrast)
+                    assertTrue(hidden.reduceTransparency)
+                    assertTrue(hidden.reduceAnimations)
+
+                    controller.setLibraryVisible(true)
+                    val shown = controller.state.first { !it.loading }
+                    assertEquals(1, shown.audio.size)
+                    assertEquals(ThemeMode.AMOLED, shown.themeMode)
+                    assertTrue(shown.highContrast)
+                    assertTrue(shown.reduceTransparency)
+                }
+            }
+        } finally {
+            mediaFolder.toFile().deleteRecursively()
+        }
+    }
+
+    @Test
     fun testDefaultSettingsValues() = runTest {
         val tempDir = Files.createTempDirectory("vimivo-settings-test-default")
         val dbPath = tempDir.resolve("vimivo.sqlite")

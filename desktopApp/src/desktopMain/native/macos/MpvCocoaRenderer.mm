@@ -108,7 +108,10 @@ static void observeFullscreenTransitions() {
 
 // libmpv's render context owns GL objects (FBOs, shaders) that belong to the context it was created on,
 // so Core Animation must draw with that same context rather than a fresh one per layer.
-@interface VimivoMpvLayer : CAOpenGLLayer
+@interface VimivoMpvLayer : CAOpenGLLayer {
+@public
+    std::atomic<bool> redrawPending;
+}
 @property(nonatomic) mpv_render_context *renderContext;
 @property(nonatomic) CGLPixelFormatObj sharedPixelFormat;
 @property(nonatomic) CGLContextObj sharedContext;
@@ -293,7 +296,11 @@ Java_dev_vimivo_desktop_integration_macos_MacNowPlayingService_closeNative(JNIEn
 
 static void on_mpv_update(void *context) {
     VimivoMpvLayer *layer = (__bridge VimivoMpvLayer *)context;
-    dispatch_async(dispatch_get_main_queue(), ^{ [layer setNeedsDisplay]; });
+    if (layer->redrawPending.exchange(true, std::memory_order_relaxed)) return;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        layer->redrawPending.store(false, std::memory_order_relaxed);
+        if (layer.renderContext) [layer setNeedsDisplay];
+    });
 }
 
 // Bridge-specific failures use values below libmpv's error range so Kotlin can report the exact cause.
@@ -349,6 +356,7 @@ Java_dev_vimivo_desktop_playback_MpvCocoaRenderer_attachNative(JNIEnv *env, jobj
             return;
         }
         VimivoMpvLayer *layer = [VimivoMpvLayer layer];
+        layer->redrawPending.store(false, std::memory_order_relaxed);
         layer.contentsScale = NSScreen.mainScreen.backingScaleFactor;
         // Draw again when the layer's size changes: a paused video that is resized (or leaves fullscreen) gets no new
         // frame from libmpv, and would otherwise keep the old picture or none until playback resumes.
@@ -356,6 +364,7 @@ Java_dev_vimivo_desktop_playback_MpvCocoaRenderer_attachNative(JNIEnv *env, jobj
         layer.sharedPixelFormat = pixelFormat;
         layer.sharedContext = glContext;
         layer.renderContext = renderContext;
+        if (target.layer) layer.frame = target.layer.frame;
         mpv_render_context_set_update_callback(layer.renderContext, on_mpv_update, (__bridge void *)layer);
         observeFullscreenTransitions();
         target.layer = layer;
@@ -370,7 +379,13 @@ Java_dev_vimivo_desktop_playback_MpvCocoaRenderer_detachNative(JNIEnv *, jobject
     dispatch_sync(dispatch_get_main_queue(), ^{
         // Keep the layer alive locally: clearing the host's layer drops what may be the last reference.
         VimivoMpvLayer *layer = activeLayer;
-        if (activeSurface) activeSurface.layer = nil;
+        if (layer && activeSurface.layer == layer) {
+            // OpenJDK releases its layer on a nil assignment but leaves the old pointer in the host.
+            // Replace it with an inert layer so the next attachment can safely use the same canvas.
+            CALayer *placeholder = [CALayer layer];
+            placeholder.frame = layer.frame;
+            activeSurface.layer = placeholder;
+        }
         CGLContextObj glContext = layer.sharedContext;
         if (layer.renderContext) {
             // The render context must be freed with its OpenGL context current.
@@ -382,7 +397,7 @@ Java_dev_vimivo_desktop_playback_MpvCocoaRenderer_detachNative(JNIEnv *, jobject
             mpv_render_context_set_update_callback(layer.renderContext, NULL, NULL);
             mpv_render_context_free(layer.renderContext);
             layer.renderContext = NULL;
-            CGLSetCurrentContext(previous);
+            CGLSetCurrentContext(previous == glContext ? NULL : previous);
             if (glContext) CGLUnlockContext(glContext);
         }
         if (glContext) CGLReleaseContext(glContext);

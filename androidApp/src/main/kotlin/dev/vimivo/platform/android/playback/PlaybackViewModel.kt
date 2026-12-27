@@ -36,17 +36,20 @@ import dev.vimivo.playback.TrackInfo
 import dev.vimivo.playback.VideoAdjustments
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import android.os.SystemClock
 import androidx.media3.common.C
-import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.SeekParameters
 import dev.vimivo.playback.SeekController
 import java.util.UUID
 
@@ -105,10 +108,7 @@ class PlaybackViewModel(
     val seek = SeekController(
         sink = { positionMillis, exact ->
             val p = player ?: return@SeekController
-            (p as? ExoPlayer)?.setSeekParameters(
-                if (exact) SeekParameters.EXACT else SeekParameters.CLOSEST_SYNC,
-            )
-            p.seekTo(positionMillis)
+            diagnostics.seekTo(positionMillis, exact).getOrElse { p.seekTo(positionMillis) }
         },
     )
     val state: StateFlow<PlaybackUiState> = mutableState.asStateFlow()
@@ -116,7 +116,10 @@ class PlaybackViewModel(
     val audioEnhancementState = diagnostics.audio
 
     private val listener = object : Player.Listener {
-        override fun onEvents(player: Player, events: Player.Events) = publish(player)
+        override fun onEvents(player: Player, events: Player.Events) = publish(
+            player,
+            queueChanged = events.contains(Player.EVENT_TIMELINE_CHANGED),
+        )
     }
 
     init {
@@ -125,21 +128,29 @@ class PlaybackViewModel(
                 player?.removeListener(listener)
                 player = connected
                 connected?.addListener(listener)
-                if (connected == null) mutableState.value = PlaybackUiState() else publish(connected)
+                if (connected == null) {
+                    currentMediaId = null
+                    seek.reset()
+                    mutableState.value = PlaybackUiState()
+                } else {
+                    publish(connected)
+                }
             }
         }
         viewModelScope.launch {
-            // Player.Listener does not fire for continuous position changes, so poll while playing.
-            while (true) {
-                delay(POSITION_TICK_MILLIS)
-                val current = player ?: continue
-                if (current.isPlaying) {
+            // Position does not have a player callback. Idle screens need updates only while a seek is pending.
+            val playing = mutableState.map { it.isPlaying }.distinctUntilChanged()
+            val pending = seek.state.map { it.pendingMillis != null }.distinctUntilChanged()
+            combine(playing, pending) { active, seeking -> active || seeking }.distinctUntilChanged().collectLatest { active ->
+                if (!active) return@collectLatest
+                while (isActive) {
+                    delay(POSITION_TICK_MILLIS)
+                    val current = player ?: break
+                    val position = current.currentPosition.coerceAtLeast(0)
                     mutableState.update {
-                        it.copy(
-                            positionMillis = current.currentPosition.coerceAtLeast(0),
-                            bufferedPositionMillis = current.bufferedPosition.coerceAtLeast(0),
-                        )
+                        it.copy(positionMillis = position, bufferedPositionMillis = current.bufferedPosition.coerceAtLeast(0))
                     }
+                    reportSeekPosition(current, position)
                 }
             }
         }
@@ -376,13 +387,31 @@ class PlaybackViewModel(
 
     fun seekToBookmark(bookmark: Bookmark) = seekTo(bookmark.positionMillis)
 
-    private fun publish(player: Player) {
+    private fun reportSeekPosition(player: Player, positionMillis: Long) {
+        seek.onEngineReport(
+            positionMillis = positionMillis,
+            durationMillis = player.duration.takeIf { it != C.TIME_UNSET && it > 0 },
+            isSeekable = player.isCurrentMediaItemSeekable,
+            isSeeking = player.playbackState == Player.STATE_BUFFERING,
+            nowMillis = SystemClock.elapsedRealtime(),
+        )
+    }
+
+    private fun publish(player: Player, queueChanged: Boolean = true) {
         val previous = mutableState.value
+        val current = player.currentMediaItem
+        val currentIndex = player.currentMediaItemIndex.coerceAtLeast(0)
+        val count = player.mediaItemCount
+        val queue = if (queueChanged || count != previous.queue.size || current != previous.queue.getOrNull(currentIndex)) {
+            List(count, player::getMediaItemAt)
+        } else {
+            previous.queue
+        }
         mutableState.value = PlaybackUiState(
             connected = true,
-            current = player.currentMediaItem,
-            queue = List(player.mediaItemCount, player::getMediaItemAt),
-            currentIndex = player.currentMediaItemIndex.coerceAtLeast(0),
+            current = current,
+            queue = queue,
+            currentIndex = currentIndex,
             isPlaying = player.isPlaying,
             positionMillis = player.currentPosition.coerceAtLeast(0),
             durationMillis = player.duration.takeIf { it > 0 } ?: 0,
@@ -445,14 +474,7 @@ class PlaybackViewModel(
             currentMediaId = currentId
             seek.reset()
         }
-        val isSeeking = player.playbackState == Player.STATE_BUFFERING
-        seek.onEngineReport(
-            positionMillis = player.currentPosition.coerceAtLeast(0),
-            durationMillis = player.duration.takeIf { it != C.TIME_UNSET && it > 0 },
-            isSeekable = player.isCurrentMediaItemSeekable,
-            isSeeking = isSeeking,
-            nowMillis = SystemClock.elapsedRealtime(),
-        )
+        reportSeekPosition(player, player.currentPosition.coerceAtLeast(0))
         if (id != lyricMediaId) {
             lyricMediaId = id
             val uri = player.currentMediaItem?.localConfiguration?.uri

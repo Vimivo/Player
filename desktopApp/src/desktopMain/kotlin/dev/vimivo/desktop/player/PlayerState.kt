@@ -201,8 +201,9 @@ internal fun nextPresentation(current: PlayerPresentation, playing: MediaKind?):
     else -> current
 }
 
-/** The docked control bar shows outside fullscreen; audio keeps it in fullscreen too (there is no picture). */
-internal fun PlayerState.showsControlBar(): Boolean = !fullscreen || presentation == PlayerPresentation.AUDIO
+/** The docked control bar follows the player window. Audio keeps it in fullscreen because there is no picture. */
+internal fun PlayerState.showsControlBar(): Boolean =
+    presentation != PlayerPresentation.LIBRARY && (!fullscreen || presentation == PlayerPresentation.AUDIO)
 
 /** Auto-hide applies only to windowed video, and only when the user turned it on. */
 internal fun PlayerState.autoHidesControls(showsVideo: Boolean): Boolean = autoHideControls && showsVideo && !fullscreen

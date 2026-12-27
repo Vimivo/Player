@@ -1,5 +1,6 @@
 package dev.vimivo.network
 
+import dev.vimivo.io.readUpTo
 import java.io.IOException
 import java.io.InputStream
 import java.net.URI
@@ -22,7 +23,7 @@ class WebDavFileSystem private constructor(
         ).use { response ->
             when (response.status) {
                 207 -> {
-                    val xml = response.body.readNBytes(MAX_LISTING_BYTES).toString(Charsets.UTF_8)
+                    val xml = response.body.readUpTo(MAX_LISTING_BYTES).toString(Charsets.UTF_8)
                     return WebDavMultistatus.parse(xml, URI(url).path, URI(base.toString()).path.trimEnd('/'))
                 }
                 401, 403 -> throw ShareException("The server denied access. Check the user name and password")
@@ -69,7 +70,7 @@ class WebDavFileSystem private constructor(
 
     private fun urlFor(path: String): String {
         val encoded = path.split('/').filter { it.isNotEmpty() }.joinToString("/") {
-            URLEncoder.encode(it, Charsets.UTF_8).replace("+", "%20")
+            URLEncoder.encode(it, Charsets.UTF_8.name()).replace("+", "%20")
         }
         val root = base.toString().trimEnd('/')
         return if (encoded.isEmpty()) "$root/" else "$root/$encoded"

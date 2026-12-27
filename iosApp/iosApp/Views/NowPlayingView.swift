@@ -3,6 +3,9 @@ import SwiftUI
 public struct NowPlayingView: View {
     @ObservedObject public var engine: AVPlayerPlaybackEngine
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
+    @State private var showRemaining = false
+    @State private var scrubFraction: Double?
     @State private var showQueue = false
     @State private var showEqualizer = false
     @State private var showSleep = false
@@ -19,14 +22,14 @@ public struct NowPlayingView: View {
         GeometryReader { proxy in
             ZStack {
                 LinearGradient(
-                    colors: [Color.accentColor.opacity(0.42), Color(.systemBackground).opacity(0.94), Color(.systemBackground)],
+                    colors: [Color.accentColor.opacity(0.28), Color(.systemBackground).opacity(0.94), Color(.systemBackground)],
                     startPoint: .top, endPoint: .bottom
                 )
                 .ignoresSafeArea()
                 if proxy.size.width > proxy.size.height {
-                    landscape(height: proxy.size.height)
+                    landscape(width: proxy.size.width, height: proxy.size.height)
                 } else {
-                    portrait
+                    portrait(width: proxy.size.width, height: proxy.size.height)
                 }
             }
         }
@@ -42,37 +45,54 @@ public struct NowPlayingView: View {
 
     // MARK: Layouts
 
-    private var portrait: some View {
-        VStack(spacing: 0) {
+    private func portrait(width: CGFloat, height: CGFloat) -> some View {
+        let artworkSize = max(1, min(320, width - 48, height * (height < 680 ? 0.36 : 0.42)))
+        return VStack(spacing: 0) {
             header
-            Spacer(minLength: 12)
-            artwork.padding(.horizontal, 24)
-            Spacer(minLength: 16)
-            info.padding(.horizontal, 24)
-            scrubber.padding(.horizontal, 24).padding(.top, 12)
-            transport.padding(.horizontal, 24).padding(.top, 8)
-            shortcuts.padding(.top, 8).padding(.bottom, 8)
+            Spacer(minLength: 8)
+            artwork(size: artworkSize)
+            Spacer(minLength: 8)
+            info.padding(.horizontal, 8)
+            controlsDock.padding(.top, 8)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
+        .frame(maxWidth: 544)
+    }
+
+    private func landscape(width: CGFloat, height: CGFloat) -> some View {
+        let artworkSize = max(1, min(320, width * 0.38, height - 58))
+        return VStack(spacing: 0) {
+            header
+            HStack(spacing: 16) {
+                artwork(size: artworkSize)
+                ViewThatFits(in: .vertical) {
+                    landscapeControls
+                    ScrollView { landscapeControls }
+                }
+            }
+            .frame(maxHeight: .infinity)
+        }
+        .padding(.horizontal, 16)
+    }
+
+    private var landscapeControls: some View {
+        VStack(spacing: 8) {
+            info
+            controlsDock
         }
     }
 
-    private func landscape(height: CGFloat) -> some View {
-        HStack(spacing: 24) {
-            VStack {
-                dismissButton
-                artwork.frame(maxHeight: height - 80)
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: height)
-            VStack(spacing: 12) {
-                Spacer(minLength: 0)
-                info
-                scrubber
-                transport
-                shortcuts
-                Spacer(minLength: 0)
-            }
+    private var controlsDock: some View {
+        VStack(spacing: 4) {
+            scrubber
+            transport
+            Divider().padding(.horizontal, 8)
+            shortcuts
         }
-        .padding(.horizontal, 24)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .modifier(PlaybackGlass())
     }
 
     // MARK: Pieces
@@ -82,26 +102,26 @@ public struct NowPlayingView: View {
             Image(systemName: "chevron.down").font(.system(size: 18, weight: .bold)).foregroundColor(.primary)
                 .frame(width: 44, height: 44)
         }
-        .accessibilityLabel("Dismiss now playing")
+        .buttonStyle(PlaybackPressStyle())
+        .accessibilityLabel("Close player")
     }
 
     private var header: some View {
-        HStack {
-            dismissButton
-            Spacer()
-            HStack(spacing: 6) {
-                Circle().fill(Color.accentColor).frame(width: 6, height: 6)
-                Text("Now Playing").font(.subheadline.weight(.semibold)).foregroundColor(.secondary)
+        ZStack {
+            Text("Now Playing")
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            HStack {
+                dismissButton
+                Spacer()
+                speedMenu
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            Spacer()
-            speedMenu(icon: "ellipsis")
         }
-        .padding(.horizontal, 8)
+        .frame(minHeight: 48)
     }
 
-    @ViewBuilder private var artwork: some View {
+    @ViewBuilder private func artwork(size: CGFloat) -> some View {
         if showLyrics {
             LyricsPanel(
                 lyrics: lyrics,
@@ -109,11 +129,11 @@ public struct NowPlayingView: View {
                 onSeek: { engine.seek(toMillis: $0) },
                 onLoad: { importingLyrics = true }
             )
+            .frame(width: size, height: size)
         } else if let current = engine.state.currentItem {
-            ArtworkThumbnailView(uri: current.artworkUri, kind: current.kind, size: 320)
-                .aspectRatio(1, contentMode: .fit)
+            ArtworkThumbnailView(uri: current.artworkUri, kind: current.kind, size: size)
                 .clipShape(RoundedRectangle(cornerRadius: 24))
-                .shadow(color: Color.accentColor.opacity(0.35), radius: 24, y: 10)
+                .shadow(color: .black.opacity(0.16), radius: 12, y: 6)
         }
     }
 
@@ -123,13 +143,13 @@ public struct NowPlayingView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(current.title).font(.title2.weight(.bold)).lineLimit(1)
-                        Text(current.artist ?? "Unknown artist").font(.headline).foregroundColor(.secondary).lineLimit(1)
+                        Text(current.artist ?? "Unknown artist").font(.subheadline).foregroundColor(.secondary).lineLimit(1)
                     }
                     Spacer()
                     Button(action: toggleFavorite) {
                         Image(systemName: isFavorite ? "heart.fill" : "heart")
                             .font(.system(size: 22))
-                            .foregroundColor(isFavorite ? .accentColor : .primary)
+                            .foregroundColor(isFavorite ? playbackAccent(scheme) : .primary)
                             .frame(width: 44, height: 44)
                     }
                     .accessibilityLabel(isFavorite ? "Remove favorite" : "Add favorite")
@@ -141,18 +161,35 @@ public struct NowPlayingView: View {
     }
 
     private var scrubber: some View {
-        VStack(spacing: 4) {
+        let duration = engine.state.durationMillis
+        let position = scrubFraction.map { Int64($0 * Double(duration)) } ?? engine.state.positionMillis
+        let durationLabel = duration <= 0 ? "—" : showRemaining
+            ? "−" + formatClock(millis: max(0, duration - position))
+            : formatClock(millis: duration)
+        return VStack(spacing: 4) {
             WaveformSeekBar(
                 progress: engine.state.progress,
                 positionMillis: engine.state.positionMillis,
-                durationMillis: engine.state.durationMillis
+                durationMillis: engine.state.durationMillis,
+                tint: playbackAccent(scheme),
+                onScrub: { scrubFraction = $0 }
             ) { fraction in
                 engine.seek(toMillis: Int64(fraction * Double(engine.state.durationMillis)))
             }
             HStack {
-                Text(formatClock(millis: engine.state.positionMillis))
+                Text(formatClock(millis: position))
                 Spacer()
-                Text(formatClock(millis: engine.state.durationMillis))
+                Button {
+                    showRemaining.toggle()
+                } label: {
+                    Text(durationLabel)
+                        .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PlaybackPressStyle())
+                .disabled(duration <= 0)
+                .accessibilityLabel("Toggle remaining time")
+                .accessibilityValue(durationLabel)
             }
             .font(.caption.monospacedDigit())
             .foregroundColor(.secondary)
@@ -160,54 +197,50 @@ public struct NowPlayingView: View {
     }
 
     private var transport: some View {
-        HStack {
+        HStack(spacing: 4) {
             Button(action: engine.toggleShuffle) {
                 Image(systemName: "shuffle").font(.system(size: 20))
-                    .foregroundColor(engine.state.isShuffled ? .accentColor : .secondary).frame(width: 48, height: 48)
+                    .foregroundColor(engine.state.isShuffled ? playbackAccent(scheme) : .secondary).frame(width: 44, height: 44)
             }
             .accessibilityLabel(engine.state.isShuffled ? "Shuffle on" : "Shuffle off")
-            Spacer()
+            Spacer(minLength: 0)
             Button(action: engine.playPrevious) {
-                Image(systemName: "backward.fill").font(.system(size: 28)).foregroundColor(.primary).frame(width: 56, height: 56)
+                Image(systemName: "backward.fill").font(.system(size: 24)).foregroundColor(.primary).frame(width: 46, height: 46)
             }
             .accessibilityLabel("Previous track")
-            Spacer()
-            RingPlayButton(isPlaying: engine.state.status == .playing, action: engine.togglePlayPause)
-            Spacer()
+            Spacer(minLength: 0)
+            MobilePlayButton(isPlaying: engine.state.status == .playing, action: engine.togglePlayPause)
+            Spacer(minLength: 0)
             Button(action: engine.playNext) {
-                Image(systemName: "forward.fill").font(.system(size: 28)).foregroundColor(.primary).frame(width: 56, height: 56)
+                Image(systemName: "forward.fill").font(.system(size: 24)).foregroundColor(.primary).frame(width: 46, height: 46)
             }
             .accessibilityLabel("Next track")
-            Spacer()
+            Spacer(minLength: 0)
             Button(action: engine.cycleRepeatMode) {
                 Image(systemName: engine.state.repeatMode.iconName).font(.system(size: 20))
-                    .foregroundColor(engine.state.repeatMode != .off ? .accentColor : .secondary).frame(width: 48, height: 48)
+                    .foregroundColor(engine.state.repeatMode != .off ? playbackAccent(scheme) : .secondary).frame(width: 44, height: 44)
             }
             .accessibilityLabel("Repeat mode: \(engine.state.repeatMode.rawValue)")
         }
     }
 
     private var shortcuts: some View {
-        HStack {
-            Spacer()
+        HStack(spacing: 0) {
             PlayerShortcut(
                 systemImage: "list.bullet", title: "Queue",
                 badge: engine.queue.count > 1 ? "\(engine.queue.count)" : nil
             ) { showQueue = true }
-            Spacer()
+            .frame(maxWidth: .infinity)
             PlayerShortcut(systemImage: "text.quote", title: "Lyrics", active: showLyrics) { showLyrics.toggle() }
-            Spacer()
+                .frame(maxWidth: .infinity)
             PlayerShortcut(systemImage: "slider.vertical.3", title: "Equalizer", active: engine.audioSettings.equalizerOn) { showEqualizer = true }
-            Spacer()
+                .frame(maxWidth: .infinity)
             SleepShortcut(timer: engine.sleepTimer) { showSleep = true }
-            Spacer()
-            speedMenu(icon: nil)
-            Spacer()
+                .frame(maxWidth: .infinity)
         }
     }
 
-    /// The speed choices; shown as the ellipsis in the header and as a "Speed" shortcut.
-    private func speedMenu(icon: String?) -> some View {
+    private var speedMenu: some View {
         Menu {
             ForEach(PlaybackPreferences.speedPresets.map(Double.init), id: \.self) { speed in
                 Button(action: { engine.setPlaybackRate(Float(speed)) }) {
@@ -218,15 +251,15 @@ public struct NowPlayingView: View {
                 }
             }
         } label: {
-            if let icon {
-                Image(systemName: icon).font(.system(size: 20, weight: .semibold)).foregroundColor(.primary).frame(width: 44, height: 44)
-            } else {
-                VStack(spacing: 4) {
-                    Text(String(format: "%.2gx", engine.state.playbackRate)).font(.system(size: 17, weight: .semibold))
-                    Text("Speed").font(.caption2)
-                }
-                .foregroundColor(.secondary).frame(minWidth: 64, minHeight: 44)
+            HStack(spacing: 4) {
+                Image(systemName: "speedometer").font(.system(size: 15, weight: .semibold))
+                Text(MediaFormatting.speed(engine.state.playbackRate)).font(.caption.weight(.semibold)).monospacedDigit()
             }
+            .foregroundColor(.primary)
+            .padding(.horizontal, 10)
+            .frame(minHeight: 44)
+            .background(Color(.secondarySystemBackground), in: Capsule())
+            .contentShape(Capsule())
         }
         .accessibilityLabel("Playback speed \(String(format: "%.2fx", engine.state.playbackRate))")
     }

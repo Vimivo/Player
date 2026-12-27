@@ -105,6 +105,20 @@ class SessionPlayerAdapterGaplessTest {
         assertTrue("prepared ${engine.prepared}", engine.prepared.none { it != null })
     }
 
+    @Test
+    fun theSessionRetainsItsTimelineOnPositionTicksAndClampsBoostedVolume() {
+        play("one", "two")
+        await("the first item is playing") { onMain { adapter.isPlaying } }
+        val initialTimeline = onMain { adapter.currentTimeline }
+        onMain { engine.publishPositionAndBoost() }
+        await("the session receives the position") { onMain { adapter.currentPosition } >= 2_000L }
+        onMain {
+            assertTrue("position and volume should reuse the playlist timeline", initialTimeline === adapter.currentTimeline)
+            assertEquals(1f, adapter.volume, 0f)
+            assertEquals(1.5f, engine.state.value.volume, 0f)
+        }
+    }
+
     private fun play(vararg ids: String) = onMain {
         adapter.setMediaItems(ids.map { MediaItem.Builder().setMediaId(it).setUri("file:///$it.mp3").build() })
         adapter.prepare()
@@ -155,6 +169,10 @@ class SessionPlayerAdapterGaplessTest {
 
         fun startPlaying() {
             mutableState.value = mutableState.value.copy(status = PlaybackStatus.Playing)
+        }
+
+        fun publishPositionAndBoost() {
+            mutableState.value = mutableState.value.copy(positionMillis = 2_000L, volume = 1.5f)
         }
 
         /** The engine moved on to the prepared item by itself. */

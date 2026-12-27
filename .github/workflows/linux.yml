@@ -1,9 +1,11 @@
 name: Linux Desktop Quality & Packaging
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -70,13 +72,15 @@ jobs:
           test -f desktopApp/build/compose/binaries/main/app/Vimivo/lib/media-build-info.json
 
       - name: Smoke-test the packaged app (launch + local video and audio playback)
+        shell: bash
         run: |
           # A hard limit turns a hang (e.g. a shutdown deadlock) into a failure instead of a stuck job.
           export VIMIVO_MPV_LOG_FILE="$PWD/mpv.log"
+          status=0
           timeout 240 xvfb-run -a -s "-screen 0 1280x800x24" desktopApp/build/compose/binaries/main/app/Vimivo/bin/Vimivo --smoke-test \
             "$PWD/testmedia/video_landscape.mp4" "$PWD/testmedia/video_sample.mkv" \
-            "$PWD/testmedia/track2_lunar.mp3" "$PWD/testmedia/track1_solaris.flac" 2>&1 | tee smoke.log || true
-          if [ "$(grep -c '^VIMIVO_SMOKE PASS' smoke.log)" -ne 9 ]; then
+            "$PWD/testmedia/track2_lunar.mp3" "$PWD/testmedia/track1_solaris.flac" 2>&1 | tee smoke.log || status=$?
+          if [ "$status" -ne 0 ] || [ "$(grep -c '^VIMIVO_SMOKE PASS' smoke.log)" -ne 9 ]; then
             echo "--- libmpv log (warnings and errors) ---"
             grep -E '\]\[(e|w|i)\]\[' mpv.log | head -250 || true
             exit 1
@@ -104,6 +108,12 @@ jobs:
         run: |
           distDir="desktopApp/build/compose/binaries/main"
           mkdir -p build/artifacts
+          for extension in deb rpm AppImage; do
+            if ! find "$distDir" -type f -name "*.$extension" ! -path "*/temp/*" | grep -q .; then
+              echo "Missing $extension package"
+              exit 1
+            fi
+          done
           find "$distDir" -type f \( -name "*.deb" -o -name "*.rpm" -o -name "*.AppImage" \) ! -path "*/temp/*" | while read -r pkg; do
             filename=$(basename "$pkg")
             echo "Processing $filename..."

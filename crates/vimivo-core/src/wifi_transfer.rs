@@ -2,7 +2,7 @@
 //! Range Header streaming parser, Multipart Upload parser, and Path Sanitizer.
 
 use serde::{Deserialize, Serialize};
-use std::io::{Read, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -51,8 +51,16 @@ impl WifiTransferServer {
             while running_clone.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
-                        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
-                        let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+                        // Darwin can inherit non-blocking mode from the listener. Each client uses
+                        // blocking reads with a timeout so a request can arrive in several packets.
+                        let timeout = Some(Duration::from_secs(5));
+                        if stream.set_nonblocking(false)
+                            .and_then(|_| stream.set_read_timeout(timeout))
+                            .and_then(|_| stream.set_write_timeout(timeout))
+                            .is_err()
+                        {
+                            continue;
+                        }
                         Self::handle_connection(&mut stream, &device_name, &storage_dir);
                     }
                     Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -69,13 +77,9 @@ impl WifiTransferServer {
     }
 
     fn handle_connection(stream: &mut TcpStream, device_name: &str, storage_dir: &std::path::Path) {
-        let mut buffer = [0u8; 4096];
-        let bytes_read = match stream.read(&mut buffer) {
-            Ok(n) if n > 0 => n,
-            _ => return,
+        let Some(request) = Self::read_request_headers(BufReader::new(&mut *stream)) else {
+            return;
         };
-
-        let request = String::from_utf8_lossy(&buffer[..bytes_read]);
         let first_line = request.lines().next().unwrap_or("");
         let mut parts = first_line.split_whitespace();
         let method = parts.next().unwrap_or("");
@@ -146,6 +150,21 @@ impl WifiTransferServer {
         }
     }
 
+    fn read_request_headers(reader: impl BufRead) -> Option<String> {
+        const MAX_HEADER_BYTES: u64 = 16 * 1024;
+        let mut reader = reader.take(MAX_HEADER_BYTES);
+        let mut headers = String::new();
+        loop {
+            let line_start = headers.len();
+            if reader.read_line(&mut headers).ok()? == 0 {
+                return None;
+            }
+            if &headers[line_start..] == "\r\n" {
+                return Some(headers);
+            }
+        }
+    }
+
     fn scan_storage_dir(dir: &std::path::Path) -> Vec<SharedFileInfo> {
         let mut files = Vec::new();
         if let Ok(entries) = std::fs::read_dir(dir) {
@@ -210,6 +229,9 @@ impl WifiTransferEngine {
         if start_str.is_empty() && !end_str.is_empty() {
             // Suffix range: "-500" means the last 500 bytes
             let suffix_len: u64 = end_str.parse().ok()?;
+            if suffix_len == 0 {
+                return None;
+            }
             let start = total_size.saturating_sub(suffix_len);
             let end = total_size - 1;
             Some((start, end))
@@ -403,6 +425,7 @@ mod tests {
             WifiTransferEngine::parse_range_header("bytes=-1000", total),
             Some((9000, 9999))
         );
+        assert_eq!(WifiTransferEngine::parse_range_header("bytes=-0", total), None);
         // invalid
         assert_eq!(
             WifiTransferEngine::parse_range_header("bytes=15000-", total),
@@ -431,6 +454,20 @@ mod tests {
     }
 
     #[test]
+    fn reads_headers_in_small_chunks_and_rejects_incomplete_headers() {
+        let request = b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
+        let reader = BufReader::with_capacity(2, request.as_slice());
+        assert_eq!(
+            WifiTransferServer::read_request_headers(reader).as_deref(),
+            std::str::from_utf8(request).ok()
+        );
+        assert_eq!(
+            WifiTransferServer::read_request_headers(&request[..request.len() - 2]),
+            None
+        );
+    }
+
+    #[test]
     fn test_wifi_server_http_lifecycle() {
         let temp_dir = tempfile::tempdir().unwrap();
         let server = WifiTransferServer::start("127.0.0.1:0", "TestDevice".into(), temp_dir.path().to_path_buf())
@@ -440,12 +477,15 @@ mod tests {
 
         // Connect and send HTTP GET
         let mut client = TcpStream::connect(("127.0.0.1", server.port)).expect("Client connects");
-        client.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+        client.write_all(b"GET / HTTP/1.1\r\n").unwrap();
+        thread::sleep(Duration::from_millis(90));
+        client.write_all(b"Host: localhost\r\n\r\n").unwrap();
 
         let mut response = Vec::new();
-        let _ = client.read_to_end(&mut response);
+        client.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        client.read_to_end(&mut response).expect("Read the full HTTP response");
         let resp_str = String::from_utf8_lossy(&response);
-        assert!(resp_str.contains("HTTP/1.1 200 OK"));
+        assert!(resp_str.starts_with("HTTP/1.1 200 OK"), "HTTP response: {resp_str:?}");
         assert!(resp_str.contains("Vimivo Wi-Fi Sharing"));
 
         server.stop();

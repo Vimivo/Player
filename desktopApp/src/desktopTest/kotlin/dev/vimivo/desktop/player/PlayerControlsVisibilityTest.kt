@@ -16,7 +16,8 @@ class PlayerControlsVisibilityTest {
 
     @Test
     fun dockedBarShowsOutsideFullscreenAndForAudio() {
-        assertTrue(PlayerState().showsControlBar())
+        assertFalse(PlayerState(presentation = PlayerPresentation.LIBRARY).showsControlBar())
+        assertTrue(PlayerState(presentation = PlayerPresentation.VIDEO).showsControlBar())
         assertFalse(PlayerState(fullscreen = true, presentation = PlayerPresentation.VIDEO).showsControlBar())
         assertTrue(PlayerState(fullscreen = true, presentation = PlayerPresentation.AUDIO).showsControlBar())
     }

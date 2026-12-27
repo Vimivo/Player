@@ -40,7 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
-import dev.vimivo.playback.PlaybackStatus
+import dev.vimivo.ui.theme.LocalReducedMotion
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -58,20 +58,20 @@ fun DesktopAudioVisualizer(
 ) {
     var style by remember { mutableStateOf(initialStyle) }
 
-    val transition = rememberInfiniteTransition()
-    val phase by transition.animateFloat(
+    val animate = isPlaying && !LocalReducedMotion.current
+    val phase = if (animate) rememberInfiniteTransition().animateFloat(
         initialValue = 0f,
         targetValue = 2f * PI.toFloat(),
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 2000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart,
         ),
-    )
+    ) else null
 
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         when (style) {
-            VisualizerStyle.SPECTRUM -> SpectrumVisualizer(isPlaying = isPlaying, phase = phase)
-            VisualizerStyle.WAVEFORM -> WaveformVisualizer(isPlaying = isPlaying, phase = phase)
+            VisualizerStyle.SPECTRUM -> SpectrumVisualizer(isPlaying = isPlaying, phase = { phase?.value ?: 0f })
+            VisualizerStyle.WAVEFORM -> WaveformVisualizer(isPlaying = isPlaying, phase = { phase?.value ?: 0f })
         }
 
         // Mode switcher chip in top-right
@@ -115,7 +115,7 @@ fun DesktopAudioVisualizer(
 @Composable
 private fun SpectrumVisualizer(
     isPlaying: Boolean,
-    phase: Float,
+    phase: () -> Float,
     modifier: Modifier = Modifier,
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -124,6 +124,7 @@ private fun SpectrumVisualizer(
     val numBars = 36
 
     Canvas(modifier = modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 32.dp)) {
+        val angle = phase()
         val width = size.width
         val height = size.height
         val barWidth = (width / numBars) * 0.7f
@@ -132,8 +133,8 @@ private fun SpectrumVisualizer(
         for (i in 0 until numBars) {
             val normalizedIndex = i.toFloat() / numBars
             // Create harmonic energy distribution
-            val wave1 = sin(phase * 1.5f + i * 0.35f)
-            val wave2 = sin(phase * 2.2f + i * 0.6f)
+            val wave1 = sin(angle * 1.5f + i * 0.35f)
+            val wave2 = sin(angle * 2.2f + i * 0.6f)
             val harmonicFactor = (sin(normalizedIndex * PI.toFloat()) * 0.7f + 0.3f)
             val rawMagnitude = if (isPlaying) {
                 abs(wave1 * 0.6f + wave2 * 0.4f) * harmonicFactor
@@ -171,13 +172,14 @@ private fun SpectrumVisualizer(
 @Composable
 private fun WaveformVisualizer(
     isPlaying: Boolean,
-    phase: Float,
+    phase: () -> Float,
     modifier: Modifier = Modifier,
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
     val tertiaryColor = MaterialTheme.colorScheme.tertiary
 
     Canvas(modifier = modifier.fillMaxSize().padding(24.dp)) {
+        val angle = phase()
         val width = size.width
         val height = size.height
         val centerY = height / 2f
@@ -196,8 +198,8 @@ private fun WaveformVisualizer(
             val amp1 = if (isPlaying) (height * 0.3f * envelope) else 4f
             val amp2 = if (isPlaying) (height * 0.2f * envelope) else 2f
 
-            val y1 = centerY + sin(phase * 2f + i * 0.2f) * amp1
-            val y2 = centerY + sin(phase * 3f + i * 0.15f + 1f) * amp2
+            val y1 = centerY + sin(angle * 2f + i * 0.2f) * amp1
+            val y2 = centerY + sin(angle * 3f + i * 0.15f + 1f) * amp2
 
             if (i == 0) {
                 path1.moveTo(x, y1)

@@ -47,9 +47,12 @@ Vimivo follows Clean Architecture and unidirectional data flow (MVI / reactive s
    - Manages libmpv JNA lifecycle and platform-specific video render bridges (`MpvCocoaRenderer.mm`, `MpvWin32Renderer`, `MpvEglRenderer`).
 3. **`androidApp` Module**:
    - Owns Android entry point (`MainActivity`), foreground playback service (`VimivoMediaService`), AndroidX Media3 integration, and Room database persistence.
+   - Uses the Rust core for resume decisions and speed presets through generated Kotlin bindings. Gradle builds the library for each shipped ABI.
 4. **`iosApp` Module**:
-   - Native Xcode SwiftUI project integrating the compiled `VimivoShared.framework`.
+   - The SwiftUI iOS build links `VimivoCoreRust` for library persistence, the queue, playback policies and media utilities. Swift owns the platform integrations.
    - Connects to native `AVPlayer` and iOS `SecurityScopedMediaManager`.
+5. **Rust crates**:
+   - `vimivo-core` owns portable business logic. `vimivo-ffi` supplies generated Kotlin and Swift bindings. `vimivo-desktop` is the Windows/Linux Rust UI prototype. See the [Rust migration status](RUST_CORE_ARCHITECTURE.md) for the remaining platform work.
 
 ---
 

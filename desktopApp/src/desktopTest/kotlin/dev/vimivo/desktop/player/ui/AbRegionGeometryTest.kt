@@ -12,6 +12,14 @@ class AbRegionGeometryTest {
     private val width = 1_000f
 
     @Test
+    fun drawsAndHitsBothHandlesOnARightToLeftTimeline() {
+        val mirrored = AbRegionGeometry.bounds(region, { width - it / duration.toFloat() * width }, minWidth = 2f)
+        assertEquals(AbRegionGeometry.Bounds(600f, 800f), mirrored)
+        assertEquals(ABRepeatEnd.A, AbRegionGeometry.endAt(805f, region, width, duration, 8f, rightToLeft = true))
+        assertEquals(ABRepeatEnd.B, AbRegionGeometry.endAt(595f, region, width, duration, 8f, rightToLeft = true))
+    }
+
+    @Test
     fun theRegionSpansItsTwoPointsOnTheTrack() {
         val bounds = AbRegionGeometry.bounds(region, { it / duration.toFloat() * width }, minWidth = 2f)
         assertEquals(AbRegionGeometry.Bounds(200f, 400f), bounds)

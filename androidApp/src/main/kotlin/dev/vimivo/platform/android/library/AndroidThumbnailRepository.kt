@@ -31,7 +31,7 @@ class AndroidThumbnailRepository(private val context: Context) {
             MediaMetadataRetriever().let { retriever ->
                 try {
                     retriever.setDataSource(context, Uri.parse(uri))
-                    retriever.getFrameAtTime(timeMillis * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.bounded()
+                    retriever.thumbnailAt(timeMillis * 1000L)
                 } finally {
                     retriever.release()
                 }
@@ -81,7 +81,7 @@ class AndroidThumbnailRepository(private val context: Context) {
                     try {
                         retriever.setDataSource(context, uri)
                         retriever.embeddedPicture?.let(::decodeBytes)
-                            ?: retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.bounded()
+                            ?: retriever.thumbnailAt(0)
                     } finally {
                         retriever.release()
                     }
@@ -101,6 +101,15 @@ class AndroidThumbnailRepository(private val context: Context) {
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight) }
         return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+    }
+
+    private fun MediaMetadataRetriever.thumbnailAt(timeMicros: Long): Bitmap? {
+        val option = MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            val scaled = runCatching { getScaledFrameAtTime(timeMicros, option, THUMBNAIL_SIZE, THUMBNAIL_SIZE) }.getOrNull()
+            if (scaled != null) return scaled
+        }
+        return getFrameAtTime(timeMicros, option)?.bounded()
     }
 
     private fun Bitmap.bounded(): Bitmap {

@@ -65,13 +65,15 @@ class AndroidSpeedTest {
     /** Media seconds played per wall-clock second over a two-second window, read from the player's own clock. */
     private fun measuredSpeed(engine: Media3PlayerEngine): Double {
         Thread.sleep(SETTLE_MILLIS)
-        val startPosition = onMain { engine.player.currentPosition }
-        val startClock = System.nanoTime()
+        val (startPosition, startClock) = sampleClock(engine)
         Thread.sleep(WINDOW_MILLIS)
-        val endPosition = onMain { engine.player.currentPosition }
-        val wallSeconds = (System.nanoTime() - startClock) / NANOS_PER_SECOND
+        val (endPosition, endClock) = sampleClock(engine)
+        val wallSeconds = (endClock - startClock) / NANOS_PER_SECOND
         return (endPosition - startPosition) / MILLIS_PER_SECOND / wallSeconds
     }
+
+    private fun sampleClock(engine: Media3PlayerEngine): Pair<Long, Long> =
+        onMain { engine.player.currentPosition to System.nanoTime() }
 
     private fun <T> onMain(block: () -> T): T {
         var result: Result<T>? = null
@@ -89,7 +91,8 @@ class AndroidSpeedTest {
 
     private companion object {
         const val TIMEOUT = 20_000L
-        const val SETTLE_MILLIS = 600L
+        // Media3 drains already-buffered audio at the previous speed. Measure the steady rate after that transition.
+        const val SETTLE_MILLIS = 1_600L
         const val WINDOW_MILLIS = 2_000L
         const val TOLERANCE = 0.15
         const val NANOS_PER_SECOND = 1_000_000_000.0

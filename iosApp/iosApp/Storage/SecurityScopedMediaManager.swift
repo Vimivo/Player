@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import ImageIO
 import UIKit
 
 public final class SecurityScopedMediaManager {
@@ -149,5 +150,38 @@ public final class SecurityScopedMediaManager {
         } catch {
             return nil
         }
+    }
+}
+
+/// Decodes local cover art at the size that will be displayed, off the UI thread for library and player views.
+actor ArtworkThumbnailStore {
+    static let shared = ArtworkThumbnailStore()
+
+    private let memory = NSCache<NSString, UIImage>()
+
+    private init() {
+        memory.totalCostLimit = 12 * 1024 * 1024
+    }
+
+    func thumbnail(uri: String, pixels: Int) -> UIImage? {
+        let key = "\(pixels)#\(uri)" as NSString
+        if let cached = memory.object(forKey: key) { return cached }
+        guard !Task.isCancelled, let image = Self.decode(uri: uri, pixels: pixels) else { return nil }
+        if let bitmap = image.cgImage {
+            memory.setObject(image, forKey: key, cost: bitmap.bytesPerRow * bitmap.height)
+        }
+        return image
+    }
+
+    static func decode(uri: String, pixels: Int) -> UIImage? {
+        let url = URL(string: uri).flatMap { $0.isFileURL ? $0 : nil } ?? URL(fileURLWithPath: uri)
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: pixels,
+                kCGImageSourceShouldCacheImmediately: true,
+              ] as CFDictionary) else { return nil }
+        return UIImage(cgImage: thumbnail)
     }
 }

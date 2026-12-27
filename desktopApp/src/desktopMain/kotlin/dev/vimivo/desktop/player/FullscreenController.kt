@@ -4,8 +4,7 @@ package dev.vimivo.desktop.player
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -36,6 +35,7 @@ import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -59,13 +59,16 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.vimivo.desktop.playback.DesktopPlayerCommand
+import dev.vimivo.desktop.player.ui.LocalSeekController
 import dev.vimivo.desktop.player.ui.OverlayWindow
+import dev.vimivo.desktop.player.ui.PlayerAppearance
 import dev.vimivo.desktop.player.ui.PlayerIconButton
 import dev.vimivo.desktop.player.ui.PlayerIconFace
 import dev.vimivo.desktop.player.ui.PlayerPalette
 import dev.vimivo.desktop.player.ui.PlayerVolumeControl
 import dev.vimivo.desktop.player.ui.VimivoTimeline
 import dev.vimivo.desktop.player.ui.playerClock
+import dev.vimivo.desktop.player.ui.playerControlSurface
 import dev.vimivo.desktop.player.ui.rememberPointerAwake
 import dev.vimivo.desktop.player.ui.rememberWindowBounds
 import dev.vimivo.desktop.resources.Res
@@ -81,6 +84,7 @@ import dev.vimivo.desktop.resources.player_seek
 import dev.vimivo.desktop.resources.player_unknown_time
 import dev.vimivo.desktop.resources.player_volume
 import dev.vimivo.playback.PlaybackStatus
+import dev.vimivo.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -102,18 +106,24 @@ import java.awt.image.BufferedImage
 @Composable
 internal fun FullscreenController(
     state: PlayerState,
+    appearance: PlayerAppearance,
     owner: Window,
     videoSurface: Component,
     onIntent: (PlayerIntent) -> Unit,
+    adjustVolume: (Float) -> Unit,
     preview: (suspend (Long) -> androidx.compose.ui.graphics.ImageBitmap?)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val paused = state.playback.status != PlaybackStatus.Playing
-    val awake = rememberPointerAwake(videoSurface, hold = hovered || paused, idleMillis = IDLE_MILLIS)
+    val seekState by LocalSeekController.current.state.collectAsState()
+    val awake = rememberPointerAwake(
+        videoSurface, hold = hovered || paused || seekState.scrubMillis != null, idleMillis = IDLE_MILLIS,
+    )
     DisposableEffect(videoSurface) { onDispose { videoSurface.cursor = Cursor.getDefaultCursor() } }
     LaunchedEffect(awake) { videoSurface.cursor = if (awake) Cursor.getDefaultCursor() else BLANK_CURSOR }
-    val alpha by animateFloatAsState(if (awake) 1f else 0f, tween(FADE_MILLIS), label = "controller fade")
+    val fade = if (LocalReducedMotion.current) snap<Float>() else tween(FADE_MILLIS)
+    val alpha by animateFloatAsState(if (awake) 1f else 0f, fade, label = "controller fade")
 
     val ownerBounds by rememberWindowBounds(owner)
     val width = CONTROLLER_WIDTH.value.coerceAtMost(ownerBounds.width / 2f).coerceAtLeast(MIN_WIDTH.value).dp
@@ -135,21 +145,19 @@ internal fun FullscreenController(
                 .fillMaxSize()
                 .padding(SHADOW)
                 .alpha(alpha)
-                .shadow(16.dp, SHAPE)
-                .clip(SHAPE)
-                .background(PlayerPalette.glass)
-                .border(1.dp, PlayerPalette.glassBorder, SHAPE)
+                .shadow(16.dp, PlayerPalette.controlShape)
+                .playerControlSurface(appearance)
                 .hoverable(interaction)
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragEnd = { onIntent(PlayerIntent.MoveController(liveOffset)) }
-                    ) { change, amount ->
-                        change.consume()
-                        liveOffset = ControllerOffset(liveOffset.x + amount.x.toInt(), liveOffset.y + amount.y.toInt())
-                    }
-                },
         ) {
-            ControllerContent(state, onIntent, preview)
+            val dragHeader = Modifier.pointerInput(Unit) {
+                detectDragGestures(
+                    onDragEnd = { onIntent(PlayerIntent.MoveController(liveOffset)) },
+                ) { change, amount ->
+                    change.consume()
+                    liveOffset = ControllerOffset(liveOffset.x + amount.x.toInt(), liveOffset.y + amount.y.toInt())
+                }
+            }
+            ControllerContent(state, onIntent, adjustVolume, preview, dragHeader)
         }
     }
 }
@@ -158,7 +166,9 @@ internal fun FullscreenController(
 private fun ControllerContent(
     state: PlayerState,
     onIntent: (PlayerIntent) -> Unit,
+    adjustVolume: (Float) -> Unit,
     preview: (suspend (Long) -> androidx.compose.ui.graphics.ImageBitmap?)?,
+    dragHeader: Modifier,
 ) {
     val playback = state.playback
     val playing = playback.status == PlaybackStatus.Playing
@@ -167,8 +177,9 @@ private fun ControllerContent(
         Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(playerClock(playback.positionMillis), color = PlayerPalette.content, style = SMALL_TEXT, maxLines = 1)
+        val seekState by LocalSeekController.current.state.collectAsState()
+        Row(dragHeader.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(playerClock(seekState.overrideMillis ?: playback.positionMillis), color = PlayerPalette.content, style = SMALL_TEXT, maxLines = 1)
             Text(
                 playback.media?.fileName ?: playback.media?.title.orEmpty(),
                 color = PlayerPalette.content,
@@ -205,6 +216,7 @@ private fun ControllerContent(
                     label = stringResource(Res.string.player_volume),
                     onVolume = { onIntent(PlayerIntent.SetVolume(it)) },
                     onToggleMute = { onIntent(PlayerIntent.Command(DesktopPlayerCommand.TOGGLE_MUTE)) },
+                    onRelativeVolume = adjustVolume,
                     sliderWidth = 72.dp,
                 )
             }
@@ -227,7 +239,8 @@ private fun ControllerContent(
                     if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
                     stringResource(if (playing) Res.string.player_pause else Res.string.player_play),
                     size = 44.dp,
-                    iconSize = 30.dp,
+                    iconSize = 26.dp,
+                    emphasized = true,
                 ) { onIntent(PlayerIntent.TogglePlayback) }
                 ScanButton(
                     Icons.Outlined.FastForward,
@@ -311,9 +324,12 @@ private fun ScanButton(icon: ImageVector, label: String, forward: Boolean, onInt
                         delay(SCAN_INTERVAL_MILLIS)
                     }
                 }
-                waitForUpOrCancellation()
-                scan.cancel()
-                if (!scanned) onIntent(PlayerIntent.Command(jump))
+                try {
+                    val released = waitForUpOrCancellation()
+                    if (released != null && !scanned) onIntent(PlayerIntent.Command(jump))
+                } finally {
+                    scan.cancel()
+                }
             }
         },
     )
@@ -324,7 +340,6 @@ private val BLANK_CURSOR: Cursor = Toolkit.getDefaultToolkit().createCustomCurso
     Point(0, 0),
     "vimivo-hidden",
 )
-private val SHAPE = RoundedCornerShape(14.dp)
 private val SMALL_TEXT = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum")
 private val CONTROLLER_WIDTH = 720.dp
 private val MIN_WIDTH = 480.dp

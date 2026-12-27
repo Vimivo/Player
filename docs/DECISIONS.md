@@ -128,11 +128,15 @@
 
 ## ADR-020: iOS is a first-class release target with native SwiftUI over shared Kotlin logic
 
+**Status:** Superseded by the [Rust core migration](RUST_CORE_ARCHITECTURE.md).
+
 **Decision:** iOS ships alongside Android, macOS, Windows, and Linux. The iOS UI stays native SwiftUI; all non-UI logic moves into the `VimivoShared` framework and is consumed from Swift (thin Swift wrappers today; SKIE remains an option once Flows and suspend functions cross the boundary). Xcode links the framework from `shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)` via `embedAndSignAppleFrameworkForXcode`, never a hard-coded simulator path. The first shared pieces are `ResumePolicy` and `PlaybackSpeeds`, used by Android, desktop, and iOS.
 
 **Reason:** The SwiftUI app already covers most of the mobile UX, so rewriting it in Compose Multiplatform would cost months without user benefit, while divergent business rules (three different resume rules existed) are a correctness problem. Sharing rules, persistence, and indexing removes that divergence without touching the native UI.
 
 ## ADR-021: Shared persistence uses Room KMP with the bundled SQLite driver (proposed)
+
+**Status:** Superseded by the [Rust core migration](RUST_CORE_ARCHITECTURE.md).
 
 **Decision (proposed, pending review):** Move playback history, resume positions, bookmarks, queue, playlists, smart-playlist rules, per-media preferences, and FTS search into a Room 2.8.5 database in `shared/commonMain`, using `androidx.sqlite:sqlite-bundled` 2.6.2 (the SQLite line Room 2.8.5 depends on) for iOS and JVM. Android keeps its existing Room database until its entities move, with a migration test per step. iOS imports its legacy `vimivo.db` rows once, non-destructively, then stops writing them.
 

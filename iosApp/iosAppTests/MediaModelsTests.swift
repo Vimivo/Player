@@ -2,6 +2,20 @@ import XCTest
 @testable import iosApp
 
 final class MediaModelsTests: XCTestCase {
+    func testImportsLatin1PlaylistAndIgnoresOutOfRangeDuration() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        var bytes = Data("#EXTM3U\n#EXTINF:1e300,Caf".utf8)
+        bytes.append(0xe9)
+        bytes.append(contentsOf: "\nfile:///track.mp3\n".utf8)
+        try bytes.write(to: url)
+
+        let text = try M3UPlaylistManager.readText(from: url)
+        let playlist = M3UPlaylistManager.parseM3U(content: text)
+        XCTAssertEqual(playlist.items.map(\.title), ["Café"])
+        XCTAssertNil(playlist.items.first?.durationMillis)
+    }
+
     func testMediaItemFormattedDuration() {
         let item1 = MediaItem(uri: "test1", title: "Song 1", kind: .audio, durationMillis: 65000)
         XCTAssertEqual(item1.formattedDuration, "1:05")

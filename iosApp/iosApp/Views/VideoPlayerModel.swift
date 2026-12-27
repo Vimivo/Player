@@ -183,11 +183,12 @@ final class VideoPlayerModel: ObservableObject {
     @Published var audioDelayMillis: Int64 = 0
     @Published var decoderMode: MobileDecoderMode = .hw
     @Published var seekThumbnail: UIImage?
-    @Published var seekThumbnailTime: Int64?
+    @Published private(set) var timelineScrubbing = false
+    @Published var showQuickActions = false
+    private var seekThumbnailTime: Int64?
+    private var seekThumbnailTask: Task<Void, Never>?
     @Published var subtitleBottomMargin: CGFloat = 32
     @Published var subtitleFontSize: CGFloat = 18
-    @Published var currentTimeString: String = ""
-    @Published var batteryPercent: Int = 100
 
     /// Set by the player layer when picture in picture is supported on this device.
     var pipController: AVPictureInPictureController?
@@ -272,39 +273,36 @@ final class VideoPlayerModel: ObservableObject {
         }
     }
 
-    func loadSeekThumbnail(at millis: Int64) {
-        seekThumbnailTime = millis
-        guard let item = engine.state.currentItem else { return }
-        let urlString = item.uri
-        let url: URL? = urlString.hasPrefix("/") ? URL(fileURLWithPath: urlString) : URL(string: urlString)
-        guard let targetUrl = url else { return }
-        Task.detached(priority: .userInitiated) {
-            let asset = AVURLAsset(url: targetUrl)
-            let generator = AVAssetImageGenerator(asset: asset)
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 240, height: 135)
-            let cmTime = CMTime(seconds: Double(millis) / 1000.0, preferredTimescale: 600)
-            if let cgImage = try? await generator.image(at: cmTime).image {
-                let uiImage = UIImage(cgImage: cgImage)
-                await MainActor.run {
-                    if self.seekThumbnailTime == millis {
-                        self.seekThumbnail = uiImage
-                    }
-                }
-            }
+    func setTimelineScrubbing(_ active: Bool) {
+        guard timelineScrubbing != active else { return }
+        timelineScrubbing = active
+        touch()
+        if !active {
+            seekThumbnailTask?.cancel()
+            seekThumbnailTime = nil
+            seekThumbnail = nil
         }
     }
 
-    func updateSystemStatus() {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "HH:mm"
-        currentTimeString = formatter.string(from: Date())
-        UIDevice.current.isBatteryMonitoringEnabled = true
-        let level = UIDevice.current.batteryLevel
-        batteryPercent = level >= 0 ? Int(level * 100) : 100
+    func loadSeekThumbnail(at millis: Int64) {
+        let bucket = millis / 750 * 750
+        guard bucket != seekThumbnailTime, let item = engine.state.currentItem else { return }
+        let url = item.uri.hasPrefix("/") ? URL(fileURLWithPath: item.uri) : URL(string: item.uri)
+        guard let url, url.isFileURL else { return }
+        seekThumbnailTime = bucket
+        seekThumbnailTask?.cancel()
+        seekThumbnailTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 90_000_000)
+            guard !Task.isCancelled else { return }
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.appliesPreferredTrackTransform = true
+            generator.maximumSize = CGSize(width: 160, height: 90)
+            let time = CMTime(seconds: Double(bucket) / 1000, preferredTimescale: 600)
+            guard let image = try? await generator.image(at: time).image,
+                  !Task.isCancelled, self?.seekThumbnailTime == bucket else { return }
+            self?.seekThumbnail = UIImage(cgImage: image)
+        }
     }
-
-    // MARK: Taps
 
     func handleSingleTap(x: CGFloat, width: CGFloat) {
         if locked {
@@ -587,6 +585,7 @@ final class VideoPlayerModel: ObservableObject {
     // MARK: Teardown
 
     func tearDown() {
+        setTimelineScrubbing(false)
         endHoldBoost()
         if let original = originalBrightness {
             original.screen.brightness = original.value

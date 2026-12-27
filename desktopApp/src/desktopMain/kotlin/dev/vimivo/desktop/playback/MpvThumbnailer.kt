@@ -23,11 +23,12 @@ internal class MpvThumbnailer(
 ) : AutoCloseable {
     private var native: MpvNative? = null
     private var handle: Pointer? = null
-    private val outputDir: File by lazy {
+    private val outputDirectory = lazy {
         Files.createTempDirectory(
             "vimivo-previews"
         ).toFile().apply { deleteOnExit() }
     }
+    private val outputDir by outputDirectory
     private val cache = object : LinkedHashMap<String, ImageBitmap>(CACHE_SIZE, LOAD_FACTOR, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>) = size > CACHE_SIZE
     }
@@ -47,18 +48,22 @@ internal class MpvThumbnailer(
         outputDir.listFiles()?.forEach(File::delete)
         mpv.mpv_set_property_string(context, "start", (positionMillis / MILLIS_PER_SECOND).toString())
         mpv.mpv_command(context, StringArray(arrayOf("loadfile", path, "replace")))
-        awaitEndOfFile(mpv, context)
+        if (!awaitEndOfFile(mpv, context)) {
+            mpv.mpv_command(context, StringArray(arrayOf("stop")))
+            return null
+        }
         val frame = outputDir.listFiles { file -> file.extension == "jpg" }?.minByOrNull(File::getName) ?: return null
         return ImageIO.read(frame)?.toComposeImageBitmap()
     }
 
     /** Waits until libmpv reports the end of the file (one frame written) or the timeout passes. */
-    private fun awaitEndOfFile(mpv: MpvNative, context: Pointer) {
+    private fun awaitEndOfFile(mpv: MpvNative, context: Pointer): Boolean {
         val deadline = System.nanoTime() + RENDER_TIMEOUT_NANOS
         var ended = false
         while (!ended && System.nanoTime() < deadline) {
             ended = mpv.mpv_wait_event(context, WAIT_SECONDS)?.getInt(0) == EVENT_END_FILE
         }
+        return ended
     }
 
     private fun ensureHandle(): Pair<MpvNative, Pointer>? {
@@ -85,6 +90,7 @@ internal class MpvThumbnailer(
             "sid" to "no",
             "audio-display" to "no",
             "hwdec" to "no",
+            "vd-lavc-threads" to "2",
             "hr-seek" to "no",
             "idle" to "yes",
             "keep-open" to "no",
@@ -99,14 +105,24 @@ internal class MpvThumbnailer(
         return mpv to created
     }
 
+    private fun releaseDecoder() {
+        handle?.let { native?.mpv_terminate_destroy(it) }
+        handle = null
+        native = null
+        cache.clear()
+    }
+
+    suspend fun releasePreviews() = withContext(worker) { releaseDecoder() }
+
     override fun close() {
         closed = true
         // Run on the worker so a render in progress finishes before the handle goes away.
         kotlinx.coroutines.runBlocking(worker) {
-            handle?.let { native?.mpv_terminate_destroy(it) }
-            handle = null
-            native = null
-            outputDir.listFiles()?.forEach(File::delete)
+            releaseDecoder()
+            if (outputDirectory.isInitialized()) {
+                outputDir.listFiles()?.forEach(File::delete)
+                outputDir.delete()
+            }
         }
     }
 
@@ -115,8 +131,8 @@ internal class MpvThumbnailer(
         const val WAIT_SECONDS = 0.1
         const val RENDER_TIMEOUT_NANOS = 3_000_000_000L
         const val MILLIS_PER_SECOND = 1_000.0
-        const val PREVIEW_WIDTH = 320
-        const val CACHE_SIZE = 120
+        const val PREVIEW_WIDTH = 160
+        const val CACHE_SIZE = 24
         const val LOAD_FACTOR = 0.75f
     }
 }
