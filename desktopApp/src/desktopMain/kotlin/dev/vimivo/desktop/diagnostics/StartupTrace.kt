@@ -8,7 +8,8 @@ import java.time.Instant
  * `VIMIVO_STARTUP_TRACE=1`. Used to measure the launch budgets on each OS; silent otherwise.
  */
 internal object StartupTrace {
-    private val enabled = System.getenv("VIMIVO_STARTUP_TRACE") == "1"
+    val enabled = System.getenv("VIMIVO_STARTUP_TRACE") == "1"
+    val benchmarking = enabled && System.getenv("VIMIVO_BENCHMARK") == "1"
     private val processStart: Instant? = ProcessHandle.current().info().startInstant().orElse(null)
     private val reported = mutableSetOf<String>()
 

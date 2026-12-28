@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 enum MusicFilter: String, CaseIterable {
@@ -12,7 +13,9 @@ enum MusicFilter: String, CaseIterable {
 }
 
 public struct MusicView: View {
-    @ObservedObject public var engine: AVPlayerPlaybackEngine
+    public let engine: AVPlayerPlaybackEngine
+    @State private var playingID: String?
+    @State private var revision = 0
     @State private var items: [MediaItem] = []
     @State private var favorites = Set<String>()
     @State private var searchText = ""
@@ -40,7 +43,7 @@ public struct MusicView: View {
     }
 
     private var searchedItems: [MediaItem] {
-        let musicItems = items.filter { $0.kind == .audio }
+        let musicItems = items
         if searchText.isEmpty {
             return musicItems
         }
@@ -135,7 +138,12 @@ public struct MusicView: View {
             ) { result in
                 handleImport(result: result)
             }
-            .onAppear(perform: loadData)
+            .task(id: revision) { await refreshLibrary() }
+            .onReceive(engine.$state.map { $0.currentItem?.id }.removeDuplicates()) { id in
+                if playingID != id {
+                    playingID = id
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .vimivoLibraryDidChange)) { _ in loadData() }
         }
     }
@@ -185,7 +193,7 @@ public struct MusicView: View {
                 ForEach(filteredItems) { item in
                     MediaRow(
                         item: item,
-                        isPlaying: engine.state.currentItem?.id == item.id,
+                        isPlaying: playingID == item.id,
                         isFavorite: favorites.contains(item.id),
                         // Starts the visible list at this song; the rest continues in on-screen order.
                         onPlay: { engine.playQueue(items: filteredItems, startIndex: filteredItems.firstIndex(of: item) ?? 0) },
@@ -316,8 +324,13 @@ public struct MusicView: View {
         .listStyle(.plain)
     }
 
-    private func loadData() {
-        items = IOSDatabase.shared.getAllMediaItems()
+    private func loadData() { revision &+= 1 }
+
+    @MainActor
+    private func refreshLibrary() async {
+        let catalog = await IOSDatabase.shared.readLibrary().filter { $0.kind == .audio }
+        guard !Task.isCancelled else { return }
+        items = catalog
         favorites = IOSDatabase.shared.getFavorites()
         history = IOSDatabase.shared.getHistory()
     }

@@ -3,6 +3,10 @@
 package dev.vimivo.desktop.player.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -65,23 +69,28 @@ internal fun PlayerSidePanel(
     onIntent: (PlayerIntent) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val windowWidth = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.width.toDp() }
+    val compact = panel == PlayerPanel.SYNC && windowWidth < 900.dp
     Column(
         modifier
-            .width(PANEL_WIDTH)
+            .width(if (compact) 268.dp else PANEL_WIDTH)
             .fillMaxHeight()
             .clip(RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp))
             .background(PlayerPalette.glass)
             .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SegmentedChoice(
-                options = PlayerPanel.entries,
-                selected = panel,
-                label = PlayerPanel::title,
-                onSelect = { onIntent(PlayerIntent.ShowPanel(it)) },
-                modifier = Modifier.weight(1f),
-                weight = { it.title.length + TAB_PADDING_CHARS },
-            )
+            val scroll = rememberScrollState()
+            Box(Modifier.weight(1f).then(if (compact) Modifier.horizontalScroll(scroll) else Modifier)) {
+                SegmentedChoice(
+                    options = PlayerPanel.entries,
+                    selected = panel,
+                    label = PlayerPanel::title,
+                    onSelect = { onIntent(PlayerIntent.ShowPanel(it)) },
+                    modifier = if (compact) Modifier.width(320.dp) else Modifier.fillMaxWidth(),
+                    weight = { it.title.length + TAB_PADDING_CHARS },
+                )
+            }
             Spacer(Modifier.width(6.dp))
             PlayerIconButton(Icons.Outlined.Close, "Close panel") { onIntent(PlayerIntent.ShowPanel(null)) }
         }

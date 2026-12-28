@@ -112,6 +112,8 @@ class PlaybackViewModel(
         },
     )
     val state: StateFlow<PlaybackUiState> = mutableState.asStateFlow()
+    // Position is collected by the visible scrubber only. Preserve track, lyric and command changes.
+    val controls = state.map { it.copy(positionMillis = 0, bufferedPositionMillis = 0) }.distinctUntilChanged()
     val sleepTimerState = sleepTimer.state
     val audioEnhancementState = diagnostics.audio
     private val multiQueue = dev.vimivo.playback.MultiQueueManager()

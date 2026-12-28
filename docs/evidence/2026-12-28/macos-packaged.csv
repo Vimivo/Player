@@ -1,0 +1,7 @@
+run,scenario,player,cpu_median_pct,cpu_peak_pct,rss_median_mib,rss_peak_mib
+1,idle,Vimivo,0.00,1.00,263.48,267.31
+1,idle,VLC,0.00,0.99,30.40,61.53
+1,audio,Vimivo,9.82,14.93,160.74,163.89
+1,audio,VLC,4.43,4.93,131.17,131.36
+1,video,Vimivo,36.49,47.34,280.50,284.77
+1,video,VLC,6.91,7.91,103.84,128.09

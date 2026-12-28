@@ -721,7 +721,8 @@ def link_ios_framework(target):
         sys.exit(f"{mpv} is missing: mpv did not build as a static library")
     command = ["clang", "-dynamiclib", *target.ios_flags(), "-install_name", "@rpath/VimivoMedia.framework/VimivoMedia",
                "-Wl,-exported_symbols_list," + str(exports), "-Wl,-dead_strip", "-Wl,-x",
-               "-o", framework / "VimivoMedia", f"-Wl,-force_load,{mpv}",
+               # Keep FFmpeg’s own license string available to verify_ios after dead stripping.
+               "-Wl,-u,_avutil_license", "-o", framework / "VimivoMedia", f"-Wl,-force_load,{mpv}",
                *[lib for lib in libraries if lib != mpv], "-lc++", "-liconv", "-lz", "-lbz2"]
     for name in IOS_SYSTEM_FRAMEWORKS:
         command += ["-framework", name]

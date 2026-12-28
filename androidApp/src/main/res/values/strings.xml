@@ -106,4 +106,21 @@
     <string name="mono_downmix">Mono downmix</string>
     <string name="deinterlace">Deinterlace</string>
     <string name="app_language_title">App language</string>
+    <string name="playback_ui_options">Playback options</string>
+    <string name="playback_ui_speed">Speed</string>
+    <string name="playback_ui_no_lyrics">No lyrics for this track</string>
+    <string name="playback_ui_load_help">Load a local .lrc or text file.</string>
+    <string name="playback_ui_load">Load lyrics</string>
+    <string name="playback_ui_save">Save bookmark</string>
+    <string name="playback_ui_lrc">Load LRC lyrics</string>
+    <string name="playback_ui_lrc_detail">Local synchronized or plain lyrics</string>
+    <string name="playback_ui_bookmarks">Bookmarks</string>
+    <string name="playback_ui_rename">Rename bookmark</string>
+    <string name="playback_ui_delete">Delete bookmark</string>
+    <string name="playback_ui_rate">Playback speed %1$s</string>
+    <string name="playback_ui_at">Bookmark at %1$s</string>
+    <string name="playback_ui_seek">Playback seekbar</string>
+    <string name="playback_ui_remaining">Toggle remaining time</string>
+    <string name="playback_ui_of">%1$s of %2$s</string>
+    <string name="playback_ui_preview">Seek preview</string>
 </resources>

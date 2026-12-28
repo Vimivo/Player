@@ -8,6 +8,18 @@ import XCTest
 /// by the expected amount, a loud boost is limited, and the plain tone is the control.
 @MainActor
 final class AudioEffectsTests: XCTestCase {
+    func testFinalizingAudioTapsReleasesTheController() {
+        weak var released: AudioEffectsController?
+        autoreleasepool {
+            let controller = AudioEffectsController()
+            released = controller
+            for _ in 0..<10 {
+                XCTAssertNotNil(controller.makeTap())
+            }
+        }
+        XCTAssertNil(released, "Each media track must release its tap controller")
+    }
+
     private struct Level {
         let rms: Double
         let peak: Double

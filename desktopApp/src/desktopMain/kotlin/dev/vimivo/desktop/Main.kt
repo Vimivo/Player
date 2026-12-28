@@ -152,6 +152,7 @@ import dev.vimivo.ui.theme.VimivoGlassVariant
 import dev.vimivo.ui.theme.VimivoMotion
 import dev.vimivo.ui.theme.VimivoShell
 import dev.vimivo.ui.theme.VimivoTheme
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -256,10 +257,12 @@ private fun desktopApplication(
             )
         }
     }
-    val playerState by viewModel.state.collectAsState()
+    var libraryOpen by remember { mutableStateOf(false) }
+    val playerState by remember(viewModel, libraryOpen) {
+        if (libraryOpen) viewModel.state else viewModel.windowState
+    }.collectAsState(initial = viewModel.state.value)
     val playerVisible = playerState.presentation != PlayerPresentation.LIBRARY
     // The library opens on a plain launch, or when asked for; opening a file never creates or indexes it.
-    var libraryOpen by remember { mutableStateOf(false) }
     var requestedDestination by remember { mutableStateOf<DesktopDestination?>(null) }
     var openStreamRequested by remember { mutableStateOf(false) }
     val recentEntries by recentMedia.entries.collectAsState()
@@ -467,7 +470,11 @@ private fun desktopApplication(
             icon = windowIcon,
             onKeyEvent = { event -> handleWindowKey(event, viewModel) },
         ) {
-            LaunchedEffect(window) { StartupTrace.mark("window") }
+            LaunchedEffect(window) {
+                StartupTrace.mark("window")
+                withFrameNanos { }
+                StartupTrace.mark("interactive")
+            }
             LaunchedEffect(window, libraryState.themeMode) {
                 if (libraryState.themeMode != ThemeMode.LIGHT) DesktopWindowChrome.applyDark(window)
             }
@@ -550,7 +557,7 @@ private fun PlayerWindow(
     DisposableEffect(Unit) { onDispose(castSession::close) }
     val shareHolder = remember { dev.vimivo.network.ShareSessionHolder() }
     DisposableEffect(Unit) { onDispose(shareHolder::close) }
-    val playerState by viewModel.state.collectAsState()
+    val playerState by viewModel.windowState.collectAsState(initial = viewModel.state.value)
     val media = playerState.playback.media
     val title = remember(media?.uri, media?.title, media?.artist, playerState.loadingTitle) {
         val name = media?.title?.takeIf(String::isNotBlank) ?: playerState.loadingTitle
@@ -614,6 +621,16 @@ private fun PlayerWindow(
         onKeyEvent = { event -> handleWindowKey(event, viewModel) },
     ) {
         LaunchedEffect(visible) { if (visible) StartupTrace.mark("window") }
+        val showingVideo = playerState.presentation == PlayerPresentation.VIDEO &&
+            !playerState.miniPlayer && !playerState.audioOnlyMode
+        val playingVideo = showingVideo && playerState.playback.status == PlaybackStatus.Playing
+        val visiblePlayback = visible && !windowState.isMinimized && playingVideo
+        if (visiblePlayback && DesktopPlatform.detect() == DesktopPlatform.MACOS) {
+            DisposableEffect(window) {
+                dev.vimivo.desktop.platform.MacWindows.keepDisplayAwake(true)
+                onDispose { dev.vimivo.desktop.platform.MacWindows.keepDisplayAwake(false) }
+            }
+        }
         // Below this the library and queue cannot lay themselves out; the small mini-player and PiP modes are exempt.
         LaunchedEffect(window, playerState.miniPlayer, playerState.pipMode) {
             val compact = playerState.miniPlayer || playerState.pipMode
@@ -644,9 +661,31 @@ private fun PlayerWindow(
             val localFile = media?.uri?.takeIf { it.startsWith("file:") }?.let { runCatching { File(java.net.URI(it)) }.getOrNull() }
             DesktopWindowChrome.setRepresentedFile(window, localFile?.takeIf(File::isFile))
         }
-        LaunchedEffect(playerState.playback.status, playerState.playback.positionMillis > 0) {
-            if (playerState.playback.status == PlaybackStatus.Playing && playerState.playback.positionMillis > 0) {
-                StartupTrace.mark("firstFrame")
+        if (StartupTrace.enabled && visible) {
+            LaunchedEffect(window) {
+                withFrameNanos { }
+                StartupTrace.mark("interactive")
+            }
+            LaunchedEffect(media?.uri, playerState.presentation) {
+                if (media == null) return@LaunchedEffect
+                val video = playerState.presentation == PlayerPresentation.VIDEO
+                if (!video && playerState.presentation != PlayerPresentation.AUDIO) return@LaunchedEffect
+                var verified = false
+                while (true) {
+                    val playback = viewModel.state.value.playback
+                    val playing = playback.status == PlaybackStatus.Playing && playback.positionMillis > 0
+                    val count = if (video) engine.presentedFrame()?.count else null
+                    if (!verified && playing) {
+                        verified = !video || ((count == null || count > 0L) &&
+                            withContext(Dispatchers.IO) { DesktopVideoProbe.sample(videoCanvas)?.showsPicture == true })
+                        if (verified) StartupTrace.mark(if (video) "videoPresented" else "audioStarted")
+                    }
+                    if (verified) {
+                        if (!StartupTrace.benchmarking) break
+                        println("VIMIVO_PROGRESS ${playback.status} ${playback.positionMillis} ${count ?: -1L}")
+                    }
+                    delay(if (verified) 500L else 50L)
+                }
             }
         }
         // Another app handed over a file: bring the player forward.
@@ -712,7 +751,7 @@ private fun PlayerWindow(
             CompositionLocalProvider(LocalSeekController provides viewModel.seek) {
                 CompositionLocalProvider(LocalHostWindow provides window) {
                     PlayerWindowContent(
-                        state = playerState,
+                        state = viewModel.state.collectAsState().value,
                         appearance = appearance,
                         videoSurface = { modifier ->
                             SwingPanel(background = Color.Black, factory = { videoCanvas }, modifier = modifier)
@@ -746,7 +785,7 @@ private fun PlayerWindow(
                     onOpenFiles = onOpenFiles,
                 )
                 if (visible && playerState.fullscreen && playerState.presentation == PlayerPresentation.VIDEO) {
-                    FullscreenController(playerState, appearance, window, videoCanvas, viewModel::dispatch, viewModel::adjustVolume, preview)
+                    FullscreenController(viewModel.state.collectAsState().value, appearance, window, videoCanvas, viewModel::dispatch, viewModel::adjustVolume, preview)
                     playerState.panel?.let { panel ->
                         FullscreenPanelWindow(playerState, panel, window, engine, viewModel.commands, viewModel::dispatch)
                     }
@@ -967,7 +1006,7 @@ private fun DesktopPlayer(
     onDestinationHandled: () -> Unit = {},
     commands: DesktopPlayerCommandExecutor,
 ) {
-    val playerState by viewModel.state.collectAsState()
+    val playerState by viewModel.windowState.collectAsState(initial = viewModel.state.value)
     val state = playerState.playback
     val commandStatus = playerState.hud
     val scope = rememberCoroutineScope()
@@ -1443,15 +1482,15 @@ private fun DesktopPlayer(
                                             Text("Technical Playback Diagnostics", style = MaterialTheme.typography.titleSmall)
                                             if (diag != null) {
                                                 Text(
-                                                    "Video: ${diag.activeVideoCodec ?: "none"} · Audio: ${diag.activeAudioCodec ?: "none"} · HWDEC: ${diag.activeDecoder ?: "none"} (${if (diag.hwdecActive) "Active" else "Inactive"})",
+                                                    "Video: ${diag.activeVideoCodec ?: "none"} · Audio: ${diag.activeAudioCodec ?: "none"} · HWDEC: ${diag.activeDecoder ?: "none"} (${diag.hwdecActive?.let { if (it) "Active" else "Inactive" } ?: "Unknown"})",
                                                     style = MaterialTheme.typography.bodySmall,
                                                 )
                                                 Text(
-                                                    "VO: ${diag.activeRenderer ?: "none"} · FPS: ${diag.estimatedFps} · Dropped Frames: ${diag.droppedFrames} / ${diag.totalFrames}",
+                                                    "VO: ${diag.activeRenderer ?: "none"} · FPS: ${diag.estimatedFps ?: "—"} · Dropped Frames: ${diag.droppedFrames ?: "—"} / ${diag.totalFrames ?: "—"}",
                                                     style = MaterialTheme.typography.bodySmall,
                                                 )
                                                 Text(
-                                                    "A/V Sync Drift: ${diag.avDriftMillis.toLong()} ms · Cache: ${formatBytes(diag.cacheBufferBytes)}",
+                                                    "A/V Sync Drift: ${diag.avDriftMillis?.toLong() ?: "—"} ms · Cache: ${diag.cacheBufferBytes?.let { formatBytes(it) } ?: "—"}",
                                                     style = MaterialTheme.typography.bodySmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 )

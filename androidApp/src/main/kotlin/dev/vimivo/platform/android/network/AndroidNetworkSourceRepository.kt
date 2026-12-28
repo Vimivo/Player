@@ -25,12 +25,16 @@ import dev.vimivo.network.NetworkLocation
 import dev.vimivo.network.NetworkProtocol
 import dev.vimivo.network.NetworkSourceRepository
 import dev.vimivo.network.RemoteDirectoryEntry
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -173,26 +177,33 @@ class AndroidNetworkSourceRepository(
                     }
                 }
             }
-            connection.outputStream.use { it.write(PROPFIND_BODY) }
-            val status = connection.responseCode
-            when (status) {
-                HTTP_MULTI_STATUS -> connection.inputStream.use { parseWebDav(path, it.readBytes()) }
-                HttpURLConnection.HTTP_UNAUTHORIZED, HttpURLConnection.HTTP_FORBIDDEN -> throw SecurityException("The WebDAV server denied access")
-                HttpURLConnection.HTTP_NOT_FOUND -> throw IllegalStateException("The WebDAV folder no longer exists")
-                else -> throw IllegalStateException("WebDAV server returned HTTP $status")
+            try {
+                connection.outputStream.use { it.write(PROPFIND_BODY) }
+                when (val status = connection.responseCode) {
+                    HTTP_MULTI_STATUS -> connection.inputStream.use { parseWebDav(path, ListingStream(it)) }
+                    HttpURLConnection.HTTP_UNAUTHORIZED, HttpURLConnection.HTTP_FORBIDDEN -> throw SecurityException("The WebDAV server denied access")
+                    HttpURLConnection.HTTP_NOT_FOUND -> throw IllegalStateException("The WebDAV folder no longer exists")
+                    else -> throw IllegalStateException("WebDAV server returned HTTP $status")
+                }
+            } finally {
+                connection.disconnect()
             }
         }.fold(
             onSuccess = { NetworkBrowseResult.Success(it) },
-            onFailure = { NetworkBrowseResult.Failure(it.message ?: "Could not browse this WebDAV location") },
+            onFailure = {
+                if (it is CancellationException) throw it
+                NetworkBrowseResult.Failure(it.message ?: "Could not browse this WebDAV location")
+            },
         )
     }
 
-    private fun parseWebDav(requestedUrl: String, xml: ByteArray): List<RemoteDirectoryEntry> {
-        val parser = Xml.newPullParser().apply { setInput(xml.inputStream(), "UTF-8") }
+    private suspend fun parseWebDav(requestedUrl: String, xml: InputStream): List<RemoteDirectoryEntry> {
+        val parser = Xml.newPullParser().apply { setInput(xml, null) }
         val entries = mutableListOf<RemoteDirectoryEntry>()
         var href: String? = null
         var collection = false
         while (parser.eventType != XmlPullParser.END_DOCUMENT) {
+            currentCoroutineContext().ensureActive()
             if (parser.eventType == XmlPullParser.START_TAG) when (parser.name.substringAfter(':')) {
                 "href" -> href = parser.nextText()
                 "collection" -> collection = true
@@ -203,6 +214,7 @@ class AndroidNetworkSourceRepository(
                     val uri = URI(requestedUrl).resolve(raw).toString()
                     if (uri.trimEnd('/') != requestedUrl.trimEnd('/')) {
                         val name = URI(uri).path.trimEnd('/').substringAfterLast('/').ifBlank { uri }
+                        require(entries.size < MAX_LISTING_ENTRIES) { LISTING_TOO_LARGE }
                         entries += RemoteDirectoryEntry(name, uri, collection, media = if (collection) null else uri.toRemoteMedia())
                     }
                 }

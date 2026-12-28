@@ -1,0 +1,14 @@
+{
+  "result": "Passed",
+  "totalTestCount": 93,
+  "passedTests": 93,
+  "failedTests": 0,
+  "skippedTests": 0,
+  "simulator": {
+    "modelName": "iPhone 17",
+    "osVersion": "26.5",
+    "architecture": "arm64",
+    "platform": "iOS Simulator"
+  },
+  "FormatSupportTests/testMatroskaAdvancesUsingMpv()": "Passed"
+}

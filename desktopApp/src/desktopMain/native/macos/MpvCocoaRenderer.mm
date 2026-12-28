@@ -501,6 +501,21 @@ Java_dev_vimivo_desktop_platform_MacWindows_attachChildNative(JNIEnv *env, jobje
     return JNI_TRUE;
 }
 
+// The app owns a single player window. Balance its display assertion on the AppKit queue.
+extern "C" JNIEXPORT void JNICALL
+Java_dev_vimivo_desktop_platform_MacWindows_keepDisplayAwakeNative(JNIEnv *, jobject, jboolean playingVideo) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        static id activity = nil;
+        if (playingVideo && !activity) {
+            activity = [NSProcessInfo.processInfo beginActivityWithOptions:NSActivityIdleDisplaySleepDisabled
+                                                                  reason:@"Vimivo video playback"];
+        } else if (!playingVideo && activity) {
+            [NSProcessInfo.processInfo endActivity:activity];
+            activity = nil;
+        }
+    });
+}
+
 // Brings Vimivo to the front; macOS sends mouse-moved (hover) events only to the active app. Used by --ui-capture.
 extern "C" JNIEXPORT void JNICALL
 Java_dev_vimivo_desktop_platform_MacWindows_activateNative(JNIEnv *, jobject) {

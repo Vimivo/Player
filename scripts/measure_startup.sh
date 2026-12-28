@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Measures desktop startup of a packaged Vimivo opening a file: median "window" (player window visible) and
-# "firstFrame" (playback position > 0) over N runs, plus every intermediate VIMIVO_STARTUP milestone.
+# "audioStarted" or "videoPresented" over N runs, plus every intermediate VIMIVO_STARTUP milestone.
 #
 # Usage: scripts/measure_startup.sh [--cold] [--runs N] [--binary PATH] FILE...
 #   --cold   drop the OS file cache before every run (macOS: `sudo purge`, Linux: drop_caches); needs sudo.
@@ -27,6 +27,7 @@ while [ $# -gt 0 ]; do
 done
 [ ${#FILES[@]} -gt 0 ] || { echo "usage: $0 [--cold] [--runs N] [--binary PATH] FILE..." >&2; exit 2; }
 [ -x "${BINARY}" ] || { echo "Packaged app not found at ${BINARY}; run ./gradlew :desktopApp:dumpBaseCdsArchive" >&2; exit 2; }
+[[ "$RUNS" =~ ^[1-9][0-9]*$ ]] || { echo "Expected a positive run count" >&2; exit 2; }
 if pgrep -f "${BINARY}" >/dev/null; then echo "Vimivo is already running; quit it first." >&2; exit 2; fi
 
 drop_caches() {
@@ -44,12 +45,16 @@ run_once() { # file, output log
     VIMIVO_STARTUP_TRACE=1 "${BINARY}" "$1" >"$2" 2>&1 &
     local pid=$!
     for _ in $(seq 1 300); do
-        grep -q "firstFrame=" "$2" && break
+        grep -Eq "^VIMIVO_STARTUP (audioStarted|videoPresented)=[0-9]+$" "$2" && break
         kill -0 "${pid}" 2>/dev/null || break
         sleep 0.1
     done
     kill "${pid}" 2>/dev/null || true
     wait "${pid}" 2>/dev/null || true
+    if ! grep -Eq "^VIMIVO_STARTUP (audioStarted|videoPresented)=[0-9]+$" "$2"; then
+        echo "No playback marker for $(basename "$1"). Rejecting startup measurement." >&2
+        return 1
+    fi
     sleep 1
 }
 

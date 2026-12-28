@@ -17,6 +17,8 @@
 
 package dev.vimivo.platform.android.library.ui
 
+import dev.vimivo.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -126,6 +128,8 @@ internal fun VimivoTimeline(
     val dragThresholdPx = with(density) { 4.dp.toPx() }
     var widthPx by remember { mutableFloatStateOf(1f) }
     val trackWidthPx = (widthPx - 2 * thumbRadiusPx).coerceAtLeast(1f)
+    val seekLabel = stringResource(R.string.playback_ui_seek)
+    val timeLabel = stringResource(R.string.playback_ui_of, formatClock(displayedMillis), formatClock(durationMillis))
     val latestDuration by rememberUpdatedState(duration)
     val latestThumbRadiusPx by rememberUpdatedState(thumbRadiusPx)
     val latestTrackWidthPx by rememberUpdatedState(trackWidthPx)
@@ -208,8 +212,8 @@ internal fun VimivoTimeline(
                     }
                 }
                 .semantics {
-                    contentDescription = "Playback seekbar"
-                    stateDescription = "${formatClock(displayedMillis)} of ${formatClock(durationMillis)}"
+                    contentDescription = seekLabel
+                    stateDescription = timeLabel
                     if (duration != null && enabled) {
                         progressBarRangeInfo = ProgressBarRangeInfo(
                             displayedMillis.coerceIn(0, duration).toFloat(),
@@ -272,6 +276,7 @@ internal fun VimivoTimeline(
 /** Timeline endpoints with a visible toggle between total and remaining time. */
 @Composable
 internal fun AudioTimeLabels(positionMillis: Long, durationMillis: Long) {
+    val remainingLabel = stringResource(R.string.playback_ui_remaining)
     var remaining by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
     val color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -280,7 +285,7 @@ internal fun AudioTimeLabels(positionMillis: Long, durationMillis: Long) {
         androidx.compose.material3.TextButton(
             onClick = { remaining = !remaining },
             enabled = durationMillis > 0,
-            modifier = Modifier.semantics { contentDescription = "Toggle remaining time" },
+            modifier = Modifier.semantics { contentDescription = remainingLabel },
         ) {
             val time = when {
                 durationMillis <= 0 -> "—"

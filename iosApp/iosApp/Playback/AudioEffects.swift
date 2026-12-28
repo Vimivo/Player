@@ -379,10 +379,12 @@ public final class AudioEffectsController {
         return mix
     }
 
-    private func makeTap() -> MTAudioProcessingTap? {
+    func makeTap() -> MTAudioProcessingTap? {
+        // clientInfo is borrowed only during creation. TapState owns the controller
+        // from the synchronous init callback until finalize releases the state.
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0,
-            clientInfo: Unmanaged.passRetained(self).toOpaque(),
+            clientInfo: Unmanaged.passUnretained(self).toOpaque(),
             init: { _, clientInfo, storage in
                 let controller = Unmanaged<AudioEffectsController>.fromOpaque(clientInfo!).takeUnretainedValue()
                 storage.pointee = Unmanaged.passRetained(TapState(controller: controller)).toOpaque()
@@ -412,7 +414,9 @@ public final class AudioEffectsController {
             }
         )
         var tap: MTAudioProcessingTap?
-        let status = MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tap)
+        let status = withExtendedLifetime(self) {
+            MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks, kMTAudioProcessingTapCreationFlag_PostEffects, &tap)
+        }
         return status == noErr ? tap : nil
     }
 }
@@ -421,6 +425,7 @@ private final class TapState {
     private let controller: AudioEffectsController
     private var chain: AudioDspChain?
     private var channels = 0
+    private var scratch: [Float] = []
     private var interleaved = false
     private var appliedVersion = -1
     private var loggedFirstProcess = false
@@ -433,14 +438,18 @@ private final class TapState {
     func record(_ event: String) { controller.record(event) }
 
     func prepare(maxFrames: Int, format: AudioStreamBasicDescription) {
+        unprepare()
         let isFloat = format.mFormatID == kAudioFormatLinearPCM
             && format.mFormatFlags & kAudioFormatFlagIsFloat != 0 && format.mBitsPerChannel == 32
-        guard isFloat else {
+        guard isFloat, maxFrames > 0, format.mChannelsPerFrame > 0 else {
             controller.record("passing through: format flags \(format.mFormatFlags), \(format.mBitsPerChannel) bits")
             return
         }
         channels = Int(format.mChannelsPerFrame)
         interleaved = format.mFormatFlags & kAudioFormatFlagIsNonInterleaved == 0
+        if !interleaved {
+            scratch = [Float](repeating: 0, count: maxFrames * channels)
+        }
         sampleRate = format.mSampleRate
         chain = AudioDspChain(sampleRate: Int(format.mSampleRate), channels: channels)
         appliedVersion = -1
@@ -448,6 +457,7 @@ private final class TapState {
 
     func unprepare() {
         chain = nil
+        scratch = []
     }
 
     func process(_ bufferList: UnsafeMutablePointer<AudioBufferList>, frames: Int) {
@@ -479,8 +489,8 @@ private final class TapState {
         if interleaved, let data = buffers.first?.mData?.assumingMemoryBound(to: Float.self) {
             chain.process(samples: data, frames: frames)
         } else if buffers.count == channels {
-            // Non-interleaved planar: interleave into scratch, process, de-interleave
-            var scratch = [Float](repeating: 0, count: frames * channels)
+            // Reuse the planar conversion buffer allocated in prepare, off the render path.
+            guard frames <= scratch.count / channels else { return }
             for (channel, buffer) in buffers.enumerated() {
                 guard let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { return }
                 for frame in 0..<frames { scratch[frame * channels + channel] = data[frame] }

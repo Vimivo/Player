@@ -6,6 +6,7 @@ import VimivoCoreRust
 public final class IOSDatabase {
     public static let shared = IOSDatabase()
     private let store: FfiDatabase
+    private let positionWriter = DispatchQueue(label: "dev.vimivo.resume", qos: .utility)
 
     public init(path: String? = nil) {
         store = IOSDatabase.openStore(at: path)
@@ -46,6 +47,31 @@ public final class IOSDatabase {
     /// Re-points an app-owned file at its current container path, which changes when the app is updated.
     public func updateMediaUri(id: String, uri: String) {
         attempt("media uri update") { try store.updateMediaUri(id: id, uri: uri) }
+    }
+
+    public func mediaItem(id: String) -> MediaItem? {
+        attempt("media lookup", fallback: nil) {
+            try store.getItem(id: id).map(MediaItem.init(ffi:))
+        }
+    }
+
+    /// Resolve small queues by primary key. For large queues, amortize FFI and query costs.
+    func mediaItemsByID(_ ids: [String]) -> [String: MediaItem] {
+        let requested = Set(ids)
+        if requested.count <= 64 {
+            return Dictionary(uniqueKeysWithValues: requested.compactMap { id in
+                mediaItem(id: id).map { (id, $0) }
+            })
+        }
+        return Dictionary(uniqueKeysWithValues: getAllMediaItems().compactMap {
+            requested.contains($0.id) ? ($0.id, $0) : nil
+        })
+    }
+
+    // Run the blocking FFI read away from the UI. SwiftUI cancels stale refreshes.
+    func readLibrary() async -> [MediaItem] {
+        guard !Task.isCancelled else { return [] }
+        return getAllMediaItems()
     }
 
     public func getAllMediaItems() -> [MediaItem] {
@@ -144,7 +170,8 @@ public final class IOSDatabase {
     // MARK: - Playback Queue
 
     /// Replaces the persisted queue atomically so a crash never leaves a half-written queue.
-    public func saveQueue(mediaIds: [String], currentIndex: Int) {
+    @discardableResult
+    public func saveQueue(mediaIds: [String], currentIndex: Int) -> Int64? {
         let clamped: Int
         if mediaIds.isEmpty {
             clamped = 0
@@ -153,7 +180,16 @@ public final class IOSDatabase {
         } else {
             clamped = currentIndex
         }
-        attempt("queue save") { try store.saveQueue(mediaIds: mediaIds, currentIndex: Int32(clamped)) }
+        return attempt("queue save", fallback: nil) {
+            try store.replaceQueue(mediaIds: mediaIds, currentIndex: Int32(clamped))
+        }
+    }
+
+    func saveQueueIndex(_ index: Int, revision: Int64) -> Bool {
+        guard let cursor = Int32(exactly: index) else { return false }
+        return attempt("queue index", fallback: false) {
+            try store.saveQueueIndex(revision: revision, index: cursor)
+        }
     }
 
     public func loadQueue() -> (mediaIds: [String], currentIndex: Int) {
@@ -175,6 +211,17 @@ public final class IOSDatabase {
 
     /// Persists the resume position; never counts as an additional play.
     public func savePosition(mediaId: String, positionMillis: Int64, completed: Bool) {
+        // A pause, completion or lifecycle flush must never be overtaken by an older tick.
+        positionWriter.sync { writePosition(mediaId: mediaId, positionMillis: positionMillis, completed: completed) }
+    }
+
+    func enqueuePosition(mediaId: String, positionMillis: Int64) {
+        positionWriter.async {
+            self.writePosition(mediaId: mediaId, positionMillis: positionMillis, completed: false)
+        }
+    }
+
+    private func writePosition(mediaId: String, positionMillis: Int64, completed: Bool) {
         attempt("history write") {
             let now = Int64(Date().timeIntervalSince1970 * 1000)
             try store.savePosition(

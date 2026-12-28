@@ -974,6 +974,8 @@ public protocol FfiDatabaseProtocol : AnyObject {
     
     func recordPlayStart(mediaId: String, playedAtMillis: Int64) throws 
     
+    func replaceQueue(mediaIds: [String], currentIndex: Int32) throws  -> Int64
+
     func saveLyrics(mediaId: String, source: String, text: String) throws 
     
     func savePlaylist(playlist: FfiPlaylist) throws 
@@ -981,6 +983,8 @@ public protocol FfiDatabaseProtocol : AnyObject {
     func savePosition(mediaId: String, positionMillis: Int64, completed: Bool, updatedAtMillis: Int64) throws 
     
     func saveQueue(mediaIds: [String], currentIndex: Int32) throws 
+
+    func saveQueueIndex(revision: Int64, index: Int32) throws  -> Bool
     
     func setFavorite(mediaId: String, isFav: Bool) throws 
     
@@ -1194,6 +1198,15 @@ open func recordPlayStart(mediaId: String, playedAtMillis: Int64)throws  {try ru
 }
 }
     
+open func replaceQueue(mediaIds: [String], currentIndex: Int32)throws  -> Int64 {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeVimivoFfiError.lift) {
+    uniffi_vimivo_ffi_fn_method_ffidatabase_replace_queue(self.uniffiClonePointer(),
+        FfiConverterSequenceString.lower(mediaIds),
+        FfiConverterInt32.lower(currentIndex),$0
+    )
+})
+}
+
 open func saveLyrics(mediaId: String, source: String, text: String)throws  {try rustCallWithError(FfiConverterTypeVimivoFfiError.lift) {
     uniffi_vimivo_ffi_fn_method_ffidatabase_save_lyrics(self.uniffiClonePointer(),
         FfiConverterString.lower(mediaId),
@@ -1226,6 +1239,15 @@ open func saveQueue(mediaIds: [String], currentIndex: Int32)throws  {try rustCal
         FfiConverterInt32.lower(currentIndex),$0
     )
 }
+}
+
+open func saveQueueIndex(revision: Int64, index: Int32)throws  -> Bool {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVimivoFfiError.lift) {
+    uniffi_vimivo_ffi_fn_method_ffidatabase_save_queue_index(self.uniffiClonePointer(),
+        FfiConverterInt64.lower(revision),
+        FfiConverterInt32.lower(index),$0
+    )
+})
 }
     
 open func setFavorite(mediaId: String, isFav: Bool)throws  {try rustCallWithError(FfiConverterTypeVimivoFfiError.lift) {
@@ -7317,6 +7339,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vimivo_ffi_checksum_method_ffidatabase_record_play_start() != 40355) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vimivo_ffi_checksum_method_ffidatabase_replace_queue() != 54145) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vimivo_ffi_checksum_method_ffidatabase_save_lyrics() != 41281) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -7327,6 +7352,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vimivo_ffi_checksum_method_ffidatabase_save_queue() != 6622) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vimivo_ffi_checksum_method_ffidatabase_save_queue_index() != 35344) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vimivo_ffi_checksum_method_ffidatabase_set_favorite() != 27062) {

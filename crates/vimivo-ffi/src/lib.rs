@@ -243,8 +243,11 @@ impl From<CoreMediaItem> for FfiMediaItem {
             width: item.width,
             height: item.height,
             size_bytes: item.size_bytes,
-            date_added_millis: item.date_added_epoch_seconds.map(|v| {
-                if v < 10_000_000_000 { v.saturating_mul(1000) } else { v }
+            // Only older stores may contain mixed units. New rows carry the exact timestamp.
+            date_added_millis: item.date_added_millis.or_else(|| {
+                item.date_added_epoch_seconds.map(|v| {
+                    if v < 10_000_000_000 { v.saturating_mul(1000) } else { v }
+                })
             }),
         }
     }
@@ -291,9 +294,8 @@ impl FfiDatabase {
         core_item.width = item.width;
         core_item.height = item.height;
         core_item.size_bytes = item.size_bytes;
-        core_item.date_added_epoch_seconds = item.date_added_millis.map(|v| {
-            if v >= 10_000_000_000 { v / 1000 } else { v }
-        });
+        core_item.date_added_millis = item.date_added_millis;
+        core_item.date_added_epoch_seconds = item.date_added_millis.map(|v| v.div_euclid(1000));
 
         let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.upsert_media_item(&core_item)
@@ -498,6 +500,18 @@ impl FfiDatabase {
     pub fn save_queue(&self, media_ids: Vec<String>, current_index: i32) -> Result<(), VimivoFfiError> {
         let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         db.save_queue(&media_ids, current_index)
+            .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
+    }
+
+    pub fn replace_queue(&self, media_ids: Vec<String>, current_index: i32) -> Result<i64, VimivoFfiError> {
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        db.replace_queue(&media_ids, current_index)
+            .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
+    }
+
+    pub fn save_queue_index(&self, revision: i64, index: i32) -> Result<bool, VimivoFfiError> {
+        let db = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        db.save_queue_index(revision, index)
             .map_err(|e| VimivoFfiError::DatabaseError { reason: e.to_string() })
     }
 

@@ -20,7 +20,7 @@ final class AppRouter: ObservableObject {
             if engine.state.currentItem != nil { playerRequest += 1 }
         case "play":
             let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value
-            guard let id, let item = IOSDatabase.shared.getAllMediaItems().first(where: { $0.id == id }) else {
+            guard let id, let item = IOSDatabase.shared.mediaItem(id: id) else {
                 NSLog("Vimivo: deep link references unknown media")
                 return
             }
@@ -37,7 +37,7 @@ final class AppRouter: ObservableObject {
         let id = insideDocuments
             ? DocumentsLibraryImporter.id(for: url, in: documents!)
             : "opened:" + url.standardizedFileURL.path
-        let existing = IOSDatabase.shared.getAllMediaItems().first { $0.id == id }
+        let existing = IOSDatabase.shared.mediaItem(id: id)
         let item: MediaItem
         if let existing {
             item = existing

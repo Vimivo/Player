@@ -65,7 +65,7 @@ class PlaybackPerformanceBenchmarkTest {
         assertEquals(EngineId.MPV, snapshot.engineId)
         assertEquals("hevc", snapshot.activeVideoCodec)
         assertEquals("flac", snapshot.activeAudioCodec)
-        assertTrue(snapshot.hwdecActive)
+        assertTrue(snapshot.hwdecActive == true)
         assertEquals("hw:videotoolbox", snapshot.activeDecoder)
         assertEquals(2L, snapshot.droppedFrames)
         assertEquals(1.25, snapshot.avDriftMillis)

@@ -9,7 +9,7 @@ export struct MediaRow {
 }
 
 export component AppWindow inherits Window {
-    title: "Vimivo — Cinema-Grade Universal Media Player";
+    title: "Vimivo Native Preview";
     preferred-width: 1120px;
     preferred-height: 740px;
     min-width: 880px;
@@ -27,10 +27,10 @@ export component AppWindow inherits Window {
     in-out property <bool> is-shuffled: false;
     in-out property <int> repeat-mode: 0; // 0: Off, 1: All, 2: One
     in-out property <[MediaRow]> media-list: [];
-    in-out property <[float]> spectrum-bars: [0.15, 0.28, 0.45, 0.72, 0.94, 0.82, 0.65, 0.48, 0.35, 0.52, 0.74, 0.88, 0.62, 0.44, 0.25, 0.12];
+    in-out property <string> notice: "";
 
     // Hardware Decoder Switcher
-    in-out property <string> decoder-mode: "HW+"; // "HW+", "HW", "SW"
+    in-out property <string> decoder-mode: "Auto"; // "HW+", "HW", "SW"
 
     // Volume & Soft-Knee Limiter Boost (0 - 200%)
     in-out property <float> volume: 100.0;
@@ -57,12 +57,12 @@ export component AppWindow inherits Window {
 
     // Stats for Nerds / Diagnostics Modal
     in-out property <bool> show-stats-dialog: false;
-    in-out property <string> stats-video: "3840x2160 (4K UHD) · HEVC Main 10";
-    in-out property <string> stats-audio: "FLAC 24-bit · 5.1 Surround 48.0 kHz";
-    in-out property <string> stats-decoder: "⚡ Hardware (HW+)";
-    in-out property <string> stats-bitrate: "18.4 Mbps";
-    in-out property <string> stats-dropped: "0 / 14200 (0.00%)";
-    in-out property <string> stats-buffer: "5.2 s";
+    in-out property <string> stats-video: "Unavailable";
+    in-out property <string> stats-audio: "Unavailable";
+    in-out property <string> stats-decoder: "Unavailable";
+    in-out property <string> stats-bitrate: "Unavailable";
+    in-out property <string> stats-dropped: "Unavailable";
+    in-out property <string> stats-buffer: "Unavailable";
 
     callback play-pause-clicked();
     callback next-clicked();
@@ -87,13 +87,7 @@ export component AppWindow inherits Window {
     callback close-vault-dialog();
 
     callback toggle-wifi-server();
-    callback advance-preview();
-
-    Timer {
-        interval: 33ms;
-        running: root.is-playing;
-        triggered() => { root.advance-preview(); }
-    }
+    callback refresh-player();
 
     VerticalBox {
         padding: 0px;
@@ -320,6 +314,21 @@ export component AppWindow inherits Window {
                             background: row-touch.has-hover ? #151824 : transparent;
                             border-radius: 6px;
 
+                            accessible-role: button;
+                            accessible-label: item.title + " " + item.artist;
+                            accessible-action-default => { root.item-selected(item.id); }
+                            forward-focus: row-focus;
+                            border-width: row-focus.has-focus ? 2px : 0px;
+                            border-color: #38bdf8;
+                            row-focus := FocusScope {
+                                key-pressed(event) => {
+                                    if event.text == Key.Return || event.text == " " {
+                                        root.item-selected(item.id);
+                                        return accept;
+                                    }
+                                    return reject;
+                                }
+                            }
                             row-touch := TouchArea {
                                 clicked => { root.item-selected(item.id); }
                             }
@@ -466,19 +475,12 @@ export component AppWindow inherits Window {
                 padding: 10px;
                 spacing: 6px;
 
-                // Live Glowing 16-Band Spectrum Visualizer HUD
-                HorizontalBox {
-                    alignment: center;
-                    spacing: 4px;
-                    height: 16px;
-
-                    for val in root.spectrum-bars : Rectangle {
-                        width: 7px;
-                        height: root.is-playing ? Math.max(2px, val * 16px) : 2px;
-                        background: root.is-playing ? #38bdf8 : #1e293b;
-                        border-radius: 2px;
-                        y: 16px - self.height;
-                    }
+                Text {
+                    text: root.notice;
+                    color: #fbbf24;
+                    height: 20px;
+                    horizontal-alignment: center;
+                    overflow: elide;
                 }
 
                 HorizontalBox {
@@ -544,23 +546,28 @@ export component AppWindow inherits Window {
 
                             Button {
                                 text: root.is-shuffled ? "⇄ (On)" : "⇄";
+                                accessible-label: "Toggle shuffle";
                                 clicked => { root.shuffle-toggled(); }
                             }
                             Button {
                                 text: "⏮";
+                                accessible-label: "Previous track";
                                 clicked => { root.previous-clicked(); }
                             }
                             Button {
                                 text: root.is-playing ? "⏸ Pause" : "⏵ Play";
                                 primary: true;
+                                accessible-label: "Play or pause";
                                 clicked => { root.play-pause-clicked(); }
                             }
                             Button {
                                 text: "⏭";
+                                accessible-label: "Next track";
                                 clicked => { root.next-clicked(); }
                             }
                             Button {
                                 text: root.repeat-mode == 1 ? "↻ All" : root.repeat-mode == 2 ? "↻ 1" : "↻ Off";
+                                accessible-label: "Change repeat mode";
                                 clicked => { root.repeat-toggled(); }
                             }
                             Button {
@@ -576,6 +583,7 @@ export component AppWindow inherits Window {
 
                             Text { text: root.current-time; font-size: 11px; font-weight: 600; color: #64748b; vertical-alignment: center; }
                             Slider {
+                                accessible-label: "Playback position";
                                 value <=> root.progress;
                                 minimum: 0.0;
                                 maximum: 100.0;
@@ -592,31 +600,10 @@ export component AppWindow inherits Window {
                         spacing: 12px;
                         alignment: center;
 
-                        // Hardware Decoder Mode Switcher Chip
-                        Rectangle {
-                            background: root.decoder-mode == "HW+" ? #064e3b : root.decoder-mode == "HW" ? #0c4a6e : #1e293b;
-                            border-radius: 6px;
-                            border-width: 1px;
-                            border-color: root.decoder-mode == "HW+" ? #059669 : root.decoder-mode == "HW" ? #0284c7 : #475569;
-                            height: 30px;
-
-                            TouchArea {
-                                clicked => { root.decoder-mode-toggled(); }
-                            }
-
-                            HorizontalBox {
-                                padding-left: 8px;
-                                padding-right: 8px;
-                                alignment: center;
-
-                                Text {
-                                    text: root.decoder-mode == "HW+" ? "⚡ HW+" : root.decoder-mode == "HW" ? "⚡ HW" : "💻 SW";
-                                    font-size: 11px;
-                                    font-weight: 700;
-                                    color: root.decoder-mode == "HW+" ? #34d399 : root.decoder-mode == "HW" ? #38bdf8 : #94a3b8;
-                                    vertical-alignment: center;
-                                }
-                            }
+                        Button {
+                            text: root.decoder-mode;
+                            accessible-label: "Decoder preference " + root.decoder-mode;
+                            clicked => { root.decoder-mode-toggled(); }
                         }
 
                         // Volume Control with Soft-Knee Limiter Boost Badge (>100%)
@@ -633,6 +620,7 @@ export component AppWindow inherits Window {
                             }
 
                             Slider {
+                                accessible-label: "Volume";
                                 value <=> root.volume;
                                 minimum: 0.0;
                                 maximum: 200.0;

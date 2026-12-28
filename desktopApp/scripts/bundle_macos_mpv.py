@@ -74,6 +74,9 @@ def bundle(app_path, cocoa_bridge_dylib, entitlements=None):
         print(f"Error: app path does not exist: {app_path}", file=sys.stderr)
         sys.exit(1)
 
+    from trim_icons import trim_icons
+    trim_icons(os.path.join(app_path, "Contents", "app"))
+
     frameworks_dir = os.path.join(app_path, "Contents", "Frameworks")
     os.makedirs(frameworks_dir, exist_ok=True)
 

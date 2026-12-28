@@ -4,6 +4,7 @@
 import argparse
 import os
 from pathlib import Path
+import re
 import shlex
 import statistics
 import subprocess
@@ -27,6 +28,18 @@ def process_sample(pid):
     return time.monotonic(), seconds, int(result[1]) / 1024
 
 
+def progress(log):
+    rows = re.findall(r"^VIMIVO_PROGRESS (\w+) (\d+) (-?\d+)$", log, re.MULTILINE)
+    if not rows or rows[-1][0] != "Playing":
+        raise RuntimeError("Missing progress or playback stopped")
+    return tuple(map(int, rows[-1][1:]))
+
+
+def check_progress(before, after):
+    if after[0] <= before[0] or (before[1] >= 0 and after[1] <= before[1]):
+        raise RuntimeError(f"Playback clock or video presentation stalled (position_ms, frames) {before} -> {after}")
+
+
 def measure(binary, args, home, sample_count, warmup_seconds=6):
     home.mkdir()
     log_path = home / "vimivo.log"
@@ -36,20 +49,30 @@ def measure(binary, args, home, sample_count, warmup_seconds=6):
         XDG_DATA_HOME=str(home / "data"),
         XDG_CACHE_HOME=str(home / "cache"),
         VIMIVO_STARTUP_TRACE="1",
+        VIMIVO_BENCHMARK="1",
     )
     with log_path.open("w") as log:
         with subprocess.Popen([str(binary), *args], stdout=log, stderr=subprocess.STDOUT, env=env) as player:
             try:
+                marker = {"idle": "interactive=", "audio": "audioStarted=", "video": "videoPresented="}[home.name]
+                deadline = time.monotonic() + 45
+                while marker not in log_path.read_text():
+                    if player.poll() is not None or time.monotonic() >= deadline:
+                        raise RuntimeError(f"Vimivo did not reach {marker.rstrip('=')}")
+                    time.sleep(0.1)
                 time.sleep(warmup_seconds)
-                marker = "firstFrame=" if args else "window="
-                if player.poll() is not None or marker not in log_path.read_text():
-                    raise RuntimeError(f"Vimivo did not reach {marker.rstrip('=')}\n{log_path.read_text()}")
+                if args:
+                    last = progress(log_path.read_text())
 
                 previous = process_sample(player.pid)
                 cpu, rss = [], []
                 for _ in range(sample_count):
                     time.sleep(1)
                     current = process_sample(player.pid)
+                    if args:
+                        updated = progress(log_path.read_text())
+                        check_progress(last, updated)
+                        last = updated
                     elapsed, core_seconds = (current[i] - previous[i] for i in (0, 1))
                     cpu.append(100 * core_seconds / elapsed)
                     rss.append(current[2])

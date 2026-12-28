@@ -448,6 +448,11 @@ RustBuffer uniffi_vimivo_ffi_fn_method_ffidatabase_query_items(void*_Nonnull ptr
 void uniffi_vimivo_ffi_fn_method_ffidatabase_record_play_start(void*_Nonnull ptr, RustBuffer media_id, int64_t played_at_millis, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_FN_METHOD_FFIDATABASE_REPLACE_QUEUE
+#define UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_FN_METHOD_FFIDATABASE_REPLACE_QUEUE
+int64_t uniffi_vimivo_ffi_fn_method_ffidatabase_replace_queue(void*_Nonnull ptr, RustBuffer media_ids, int32_t current_index, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_FN_METHOD_FFIDATABASE_SAVE_LYRICS
 #define UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_FN_METHOD_FFIDATABASE_SAVE_LYRICS
 void uniffi_vimivo_ffi_fn_method_ffidatabase_save_lyrics(void*_Nonnull ptr, RustBuffer media_id, RustBuffer source, RustBuffer text, RustCallStatus *_Nonnull out_status
@@ -466,6 +471,11 @@ void uniffi_vimivo_ffi_fn_method_ffidatabase_save_position(void*_Nonnull ptr, Ru
 #ifndef UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_FN_METHOD_FFIDATABASE_SAVE_QUEUE
 #define UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_FN_METHOD_FFIDATABASE_SAVE_QUEUE
 void uniffi_vimivo_ffi_fn_method_ffidatabase_save_queue(void*_Nonnull ptr, RustBuffer media_ids, int32_t current_index, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_FN_METHOD_FFIDATABASE_SAVE_QUEUE_INDEX
+#define UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_FN_METHOD_FFIDATABASE_SAVE_QUEUE_INDEX
+int8_t uniffi_vimivo_ffi_fn_method_ffidatabase_save_queue_index(void*_Nonnull ptr, int64_t revision, int32_t index, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_FN_METHOD_FFIDATABASE_SET_FAVORITE
@@ -1857,6 +1867,12 @@ uint16_t uniffi_vimivo_ffi_checksum_method_ffidatabase_record_play_start(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_CHECKSUM_METHOD_FFIDATABASE_REPLACE_QUEUE
+#define UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_CHECKSUM_METHOD_FFIDATABASE_REPLACE_QUEUE
+uint16_t uniffi_vimivo_ffi_checksum_method_ffidatabase_replace_queue(void
+
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_CHECKSUM_METHOD_FFIDATABASE_SAVE_LYRICS
 #define UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_CHECKSUM_METHOD_FFIDATABASE_SAVE_LYRICS
 uint16_t uniffi_vimivo_ffi_checksum_method_ffidatabase_save_lyrics(void
@@ -1878,6 +1894,12 @@ uint16_t uniffi_vimivo_ffi_checksum_method_ffidatabase_save_position(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_CHECKSUM_METHOD_FFIDATABASE_SAVE_QUEUE
 #define UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_CHECKSUM_METHOD_FFIDATABASE_SAVE_QUEUE
 uint16_t uniffi_vimivo_ffi_checksum_method_ffidatabase_save_queue(void
+
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_CHECKSUM_METHOD_FFIDATABASE_SAVE_QUEUE_INDEX
+#define UNIFFI_FFIDEF_UNIFFI_VIMIVO_FFI_CHECKSUM_METHOD_FFIDATABASE_SAVE_QUEUE_INDEX
+uint16_t uniffi_vimivo_ffi_checksum_method_ffidatabase_save_queue_index(void
     
 );
 #endif

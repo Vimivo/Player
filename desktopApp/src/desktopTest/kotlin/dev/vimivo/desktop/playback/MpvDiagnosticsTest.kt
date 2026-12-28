@@ -26,6 +26,22 @@ class MpvDiagnosticsTest {
     )
 
     @Test
+    fun missingMeasurementsDifferFromExplicitZeroes() {
+        val missing = MpvDiagnostics.snapshot(FakeProperties(emptyMap()), context)
+        assertEquals(null, missing.droppedFrames)
+        assertEquals(null, missing.totalFrames)
+        assertEquals(null, missing.avDriftMillis)
+        assertEquals(null, missing.cacheBufferBytes)
+        assertEquals(null, missing.estimatedFps)
+        val measured = MpvDiagnostics.snapshot(
+            FakeProperties(mapOf("frame-drop-count" to 0L, "avsync" to 0.0)),
+            context,
+        )
+        assertEquals(0L, measured.droppedFrames)
+        assertEquals(0.0, measured.avDriftMillis)
+    }
+
+    @Test
     fun transferFunctionComesFromVideoParamsGammaAsMpvReportsIt() {
         // E5: for the HDR10 file mpv 0.41 reports colormatrix "bt.2020-ncl" and gamma "pq".
         assertEquals(ColorTransfer.HDR10_PQ, MpvDiagnostics.colorTransfer("pq"))
@@ -57,7 +73,7 @@ class MpvDiagnosticsTest {
             FakeProperties(mapOf("video-codec" to "hevc", "hwdec-current" to "videotoolbox", "hwdec-active" to true)),
             context,
         )
-        assertTrue(snapshot.hwdecActive)
+        assertTrue(snapshot.hwdecActive == true)
         assertEquals("hw:videotoolbox", snapshot.activeDecoder)
         assertEquals("videotoolbox", snapshot.hwdecMode)
     }
@@ -68,7 +84,7 @@ class MpvDiagnosticsTest {
             FakeProperties(mapOf("video-codec" to "av1", "hwdec-current" to "no")),
             context,
         )
-        assertFalse(snapshot.hwdecActive)
+        assertFalse(snapshot.hwdecActive != false)
         assertEquals("sw:av1", snapshot.activeDecoder)
         assertEquals("no", snapshot.hwdecMode)
     }
@@ -96,7 +112,7 @@ class MpvDiagnosticsTest {
         )
         assertEquals(3L, snapshot.droppedFrames)
         assertEquals(120L, snapshot.totalFrames)
-        assertEquals(20.0, snapshot.avDriftMillis, 0.001)
+        assertEquals(20.0, requireNotNull(snapshot.avDriftMillis), 0.001)
         assertEquals(24f, snapshot.estimatedFps)
         assertEquals(1_500L, snapshot.positionMillis)
     }

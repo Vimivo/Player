@@ -17,6 +17,8 @@
 
 package dev.vimivo.platform.android.library.ui
 
+import dev.vimivo.app.R
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -74,7 +76,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -138,12 +140,12 @@ internal fun NowPlayingScreen(
     onDismiss: () -> Unit,
     openQueue: () -> Unit,
 ) {
-    val player by viewModel.state.collectAsState()
+    val player by viewModel.controls.collectAsStateWithLifecycle(initialValue = viewModel.state.value)
     var sheet by remember { mutableStateOf(NowPlayingSheet.NONE) }
     var lyricsMode by rememberSaveable { mutableStateOf(false) }
     val castSession = remember { dev.vimivo.cast.CastSession() }
     androidx.compose.runtime.DisposableEffect(castSession) { onDispose { castSession.close() } }
-    val controller by playback.controller.collectAsState()
+    val controller by playback.controller.collectAsStateWithLifecycle()
     val current = remember(player.current) { player.current?.toDomain() }
     val accent by produceState<Int?>(null, current?.uri, current?.artworkUri, artworkAccents) {
         value = if (artworkAccents) current?.let { thumbnails.dominantColor(it.uri, it.artworkUri) } else null
@@ -184,7 +186,7 @@ internal fun NowPlayingScreen(
                     )
                 } else if (sheet != NowPlayingSheet.NONE) {
                     PlayerPanel({ sheet = NowPlayingSheet.NONE }) {
-                        PlayerSheetContent(sheet, player, viewModel, settingsViewModel) { sheet = NowPlayingSheet.NONE }
+                        PlayerSheetContent(sheet, viewModel.state.collectAsStateWithLifecycle().value, viewModel, settingsViewModel) { sheet = NowPlayingSheet.NONE }
                     }
                 }
             }
@@ -286,12 +288,13 @@ private fun Header(ui: NowPlayingUi, modifier: Modifier) {
 private fun PlaybackSpeedMenu(ui: NowPlayingUi, modifier: Modifier) {
     var expanded by remember { mutableStateOf(false) }
     val rate = formatSpeed(ui.player.speed)
+    val speedLabel = stringResource(R.string.playback_ui_rate, rate)
     Box(modifier) {
         Surface(
             onClick = { expanded = true },
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = "Playback speed $rate" },
+            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = speedLabel },
         ) {
             Row(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Rounded.Speed, null, Modifier.size(16.dp))
@@ -300,7 +303,7 @@ private fun PlaybackSpeedMenu(ui: NowPlayingUi, modifier: Modifier) {
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             DropdownMenuItem(
-                text = { Text("Playback options") },
+                text = { Text(stringResource(R.string.playback_ui_options)) },
                 leadingIcon = { Icon(Icons.Outlined.Tune, null) },
                 onClick = { expanded = false; ui.openSheet(NowPlayingSheet.OPTIONS) },
             )
@@ -400,17 +403,18 @@ private fun FormatBadges(ui: NowPlayingUi) {
 
 @Composable
 private fun Scrubber(ui: NowPlayingUi) {
-    val seekState by ui.viewModel.seek.state.collectAsState()
+    val timeline by ui.viewModel.state.collectAsStateWithLifecycle()
+    val seekState by ui.viewModel.seek.state.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxWidth()) {
         VimivoTimeline(
-            positionMillis = ui.player.positionMillis,
+            positionMillis = timeline.positionMillis,
             durationMillis = ui.player.durationMillis,
-            bufferedPositionMillis = ui.player.bufferedPositionMillis,
+            bufferedPositionMillis = timeline.bufferedPositionMillis,
             seekController = ui.viewModel.seek,
             alwaysShowThumb = true,
             playedColor = MaterialTheme.colorScheme.primary,
         )
-        AudioTimeLabels(seekState.overrideMillis ?: ui.player.positionMillis, ui.player.durationMillis)
+        AudioTimeLabels(seekState.overrideMillis ?: timeline.positionMillis, ui.player.durationMillis)
     }
 }
 
@@ -445,9 +449,9 @@ private fun LyricsPanel(
     if (lyrics == null || lyrics.lines.isEmpty()) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Outlined.MusicNote, null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text("No lyrics for this track", Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
-            Text("Load a local .lrc or text file.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Button({ picker.launch(arrayOf("text/plain", "application/octet-stream")) }, Modifier.padding(top = 16.dp)) { Text("Load lyrics") }
+            Text(stringResource(R.string.playback_ui_no_lyrics), Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.playback_ui_load_help), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Button({ picker.launch(arrayOf("text/plain", "application/octet-stream")) }, Modifier.padding(top = 16.dp)) { Text(stringResource(R.string.playback_ui_load)) }
         }
         return
     }
@@ -502,8 +506,8 @@ private fun PlayerSheetContent(
 ) {
     when (sheet) {
         NowPlayingSheet.EQUALIZER -> {
-            val settings by settingsViewModel.state.collectAsState()
-            val audio by settingsViewModel.audio.collectAsState()
+            val settings by settingsViewModel.state.collectAsStateWithLifecycle()
+            val audio by settingsViewModel.audio.collectAsStateWithLifecycle()
             EqualizerContent(
                 settings = settings.audioEnhancements,
                 audio = audio,
@@ -527,8 +531,8 @@ private fun OptionsSheet(player: PlaybackUiState, viewModel: PlaybackViewModel, 
         ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let(viewModel::loadLyrics) }
     Column {
-        Text("Playback options", Modifier.padding(20.dp), style = MaterialTheme.typography.headlineSmall)
-        Text("Speed", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.playback_ui_options), Modifier.padding(20.dp), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(R.string.playback_ui_speed), Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleSmall)
         androidx.compose.foundation.lazy.LazyRow(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -538,14 +542,15 @@ private fun OptionsSheet(player: PlaybackUiState, viewModel: PlaybackViewModel, 
                 FilterChip(kotlin.math.abs(player.speed - speed) < 0.01f, { viewModel.setSpeed(speed) }, { Text(formatSpeed(speed)) })
             }
         }
-        SettingsRow(Icons.Outlined.BookmarkAdd, "Save bookmark", detail = formatClock(player.positionMillis), onClick = {
-            viewModel.addBookmark("Bookmark at " + formatClock(player.positionMillis))
+        val bookmarkLabel = stringResource(R.string.playback_ui_at, formatClock(player.positionMillis))
+        SettingsRow(Icons.Outlined.BookmarkAdd, stringResource(R.string.playback_ui_save), detail = formatClock(player.positionMillis), onClick = {
+            viewModel.addBookmark(bookmarkLabel)
         })
-        SettingsRow(Icons.Outlined.Lyrics, "Load LRC lyrics", detail = "Local synchronized or plain lyrics", onClick = {
+        SettingsRow(Icons.Outlined.Lyrics, stringResource(R.string.playback_ui_lrc), detail = stringResource(R.string.playback_ui_lrc_detail), onClick = {
             lyricsPicker.launch(arrayOf("text/plain", "application/octet-stream"))
         })
         if (player.bookmarks.isNotEmpty()) {
-            Text("Bookmarks", Modifier.padding(20.dp), style = MaterialTheme.typography.titleSmall)
+            Text(stringResource(R.string.playback_ui_bookmarks), Modifier.padding(20.dp), style = MaterialTheme.typography.titleSmall)
             player.bookmarks.forEach { bookmark ->
                 ListItem(
                     modifier = Modifier.clickable { viewModel.seekToBookmark(bookmark); onDismiss() },
@@ -553,8 +558,8 @@ private fun OptionsSheet(player: PlaybackUiState, viewModel: PlaybackViewModel, 
                     supportingContent = { Text(formatClock(bookmark.positionMillis)) },
                     trailingContent = {
                         Row {
-                            IconButton({ editing = bookmark }) { Icon(Icons.Outlined.Edit, "Rename bookmark") }
-                            IconButton({ viewModel.deleteBookmark(bookmark) }) { Icon(Icons.Outlined.Delete, "Delete bookmark") }
+                            IconButton({ editing = bookmark }) { Icon(Icons.Outlined.Edit, stringResource(R.string.playback_ui_rename)) }
+                            IconButton({ viewModel.deleteBookmark(bookmark) }) { Icon(Icons.Outlined.Delete, stringResource(R.string.playback_ui_delete)) }
                         }
                     },
                 )
@@ -562,6 +567,6 @@ private fun OptionsSheet(player: PlaybackUiState, viewModel: PlaybackViewModel, 
         }
     }
     editing?.let { bookmark ->
-        PlaylistNameDialog("Rename bookmark", bookmark.name, { viewModel.renameBookmark(bookmark, it); editing = null }) { editing = null }
+        PlaylistNameDialog(stringResource(R.string.playback_ui_rename), bookmark.name, { viewModel.renameBookmark(bookmark, it); editing = null }) { editing = null }
     }
 }

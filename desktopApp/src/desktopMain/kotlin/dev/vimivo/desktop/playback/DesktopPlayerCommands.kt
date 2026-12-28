@@ -367,6 +367,17 @@ internal class DesktopPlayerCommandExecutor(
             DesktopPlayerCommand.SNAPSHOT -> {
                 val options = snapshots.options()
                 val target = snapshots.fileFor?.invoke(options) ?: defaultSnapshotFile(options, state)
+                snapshots.capture?.let { capture ->
+                    capture(target, options, state.sessionId) { result ->
+                        if (engine.state.value.sessionId == state.sessionId) {
+                            mutableStatus.value = result.fold(
+                                { HudMessage.SnapshotSaved(target.name) },
+                                { HudMessage.Failed(command.label, it.message) },
+                            )
+                        }
+                    }
+                    return true
+                }
                 runCatching { target.parentFile?.mkdirs() }
                     .mapCatching { engine.takeSnapshot(target.absolutePath, options).getOrThrow() }
                     .map { HudMessage.SnapshotSaved(target.name) }
@@ -450,6 +461,7 @@ internal class DesktopPlayerCommandExecutor(
 internal class SnapshotPlan(
     val options: () -> SnapshotOptions = { SnapshotOptions() },
     val fileFor: ((SnapshotOptions) -> File)? = null,
+    val capture: ((File, SnapshotOptions, Long, (Result<Unit>) -> Unit) -> Unit)? = null,
 )
 
 /** Snapshots go to the user's Pictures folder (VLC-style) and fall back to the home directory. */

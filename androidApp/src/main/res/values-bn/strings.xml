@@ -106,4 +106,21 @@
     <string name="mono_downmix">মনো ডাউনমিক্স</string>
     <string name="deinterlace">ডিইন্টারলেস</string>
     <string name="app_language_title">অ্যাপের ভাষা</string>
+    <string name="playback_ui_options">প্লেব্যাক বিকল্প</string>
+    <string name="playback_ui_speed">গতি</string>
+    <string name="playback_ui_no_lyrics">এই গানের কথা পাওয়া যায়নি</string>
+    <string name="playback_ui_load_help">ডিভাইস থেকে .lrc বা টেক্সট ফাইল খুলুন।</string>
+    <string name="playback_ui_load">গানের কথা খুলুন</string>
+    <string name="playback_ui_save">বুকমার্ক রাখুন</string>
+    <string name="playback_ui_lrc">LRC ফাইল খুলুন</string>
+    <string name="playback_ui_lrc_detail">ডিভাইসে রাখা সময়সহ বা সাধারণ গানের কথা</string>
+    <string name="playback_ui_bookmarks">বুকমার্ক</string>
+    <string name="playback_ui_rename">বুকমার্কের নাম বদলান</string>
+    <string name="playback_ui_delete">বুকমার্ক মুছুন</string>
+    <string name="playback_ui_rate">প্লেব্যাক গতি %1$s</string>
+    <string name="playback_ui_at">%1$s সময়ে বুকমার্ক</string>
+    <string name="playback_ui_seek">প্লেব্যাকের সময় নির্বাচন</string>
+    <string name="playback_ui_remaining">অবশিষ্ট সময় দেখান বা লুকান</string>
+    <string name="playback_ui_of">%2$s এর মধ্যে %1$s</string>
+    <string name="playback_ui_preview">ভিডিওর পূর্বরূপ</string>
 </resources>

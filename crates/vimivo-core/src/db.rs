@@ -10,7 +10,7 @@ pub struct VimivoDatabase {
     conn: Connection,
 }
 
-pub const CURRENT_SCHEMA_VERSION: i32 = 7;
+pub const CURRENT_SCHEMA_VERSION: i32 = 8;
 
 fn now_epoch_millis() -> i64 {
     SystemTime::now()
@@ -263,6 +263,13 @@ impl VimivoDatabase {
             tx.commit()?;
         }
 
+        if from < 8 {
+            let tx = self.conn.transaction()?;
+            Self::ensure_column(&tx, "media_items", "date_added_millis", "INTEGER")?;
+            tx.execute("PRAGMA user_version = 8", [])?;
+            tx.commit()?;
+        }
+
         // Ensure baseline tables and columns always exist for any database
         self.conn.execute_batch(
             r#"
@@ -335,10 +342,10 @@ impl VimivoDatabase {
                 album_artist, genre, size_bytes, mime_type, file_name,
                 date_added_epoch_seconds, date_modified_epoch_seconds,
                 width, height, frame_rate, bitrate, track_number, disc_number,
-                release_year, folder_name, folder_path, source, volume_name, bookmark_data, is_available
+                release_year, folder_name, folder_path, source, volume_name, bookmark_data, is_available, date_added_millis
             ) VALUES (
                 ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
-                ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28
+                ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29
             )
             ON CONFLICT(id) DO UPDATE SET
                 uri = excluded.uri,
@@ -391,6 +398,7 @@ impl VimivoDatabase {
                 item.volume_name,
                 item.bookmark_data.as_deref(),
                 if item.is_available { 1 } else { 0 },
+                item.date_added_millis,
             ],
         )?;
 
@@ -645,6 +653,7 @@ impl VimivoDatabase {
             mime_type: row.get("mime_type")?,
             file_name: row.get("file_name")?,
             date_added_epoch_seconds: row.get("date_added_epoch_seconds")?,
+            date_added_millis: row.get("date_added_millis")?,
             date_modified_epoch_seconds: row.get("date_modified_epoch_seconds")?,
             width: row.get("width")?,
             height: row.get("height")?,
@@ -944,6 +953,11 @@ impl VimivoDatabase {
     }
 
     pub fn save_queue(&self, media_ids: &[String], current_index: i32) -> Result<()> {
+        self.replace_queue(media_ids, current_index).map(|_| ())
+    }
+
+    /// Return a revision only after the complete order and cursor have committed.
+    pub fn replace_queue(&self, media_ids: &[String], current_index: i32) -> Result<i64> {
         let clamped = if media_ids.is_empty() {
             0
         } else if current_index < 0 || current_index as usize >= media_ids.len() {
@@ -951,14 +965,62 @@ impl VimivoDatabase {
         } else {
             current_index
         };
-        self.set_setting("queue_ids", &media_ids.join("\n"))?;
-        self.set_setting("queue_index", &clamped.to_string())?;
-        Ok(())
+        // Keep the legacy keys readable while publishing one consistent queue.
+        let tx = self.conn.unchecked_transaction()?;
+        let ids = media_ids.join("\n");
+        let index = clamped.to_string();
+        let mut order_changed = false;
+        for (key, value) in [
+            ("queue_ids", ids),
+            ("queue_index", index),
+            ("queue_size", media_ids.len().to_string()),
+        ] {
+            let changed = tx.execute(
+                "INSERT INTO settings (key, value) VALUES (?1, ?2)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                 WHERE settings.value <> excluded.value",
+                params![key, value],
+            )?;
+            if key == "queue_ids" {
+                order_changed = changed != 0;
+            }
+        }
+        tx.execute(
+            "INSERT INTO settings (key, value) VALUES ('queue_revision', '1')
+             ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1 WHERE ?1",
+            [order_changed],
+        )?;
+        let revision = tx.query_row(
+            "SELECT CAST(value AS INTEGER) FROM settings WHERE key='queue_revision'",
+            [],
+            |row| row.get(0),
+        )?;
+        tx.commit()?;
+        Ok(revision)
+    }
+
+    /// A stale cursor must never be applied to a replacement queue, even of equal length.
+    pub fn save_queue_index(&self, revision: i64, index: i32) -> Result<bool> {
+        if revision <= 0 || index < 0 {
+            return Ok(false);
+        }
+        let changed = self.conn.execute(
+            "UPDATE settings SET value = ?1 WHERE key = 'queue_index'
+             AND (SELECT value FROM settings WHERE key='queue_revision') = ?2
+             AND ?3 < (SELECT CAST(value AS INTEGER) FROM settings WHERE key='queue_size')",
+            params![index.to_string(), revision.to_string(), index],
+        )?;
+        Ok(changed == 1)
     }
 
     pub fn load_queue(&self) -> Result<(Vec<String>, i32)> {
-        let ids_str = self.get_setting("queue_ids")?.unwrap_or_default();
-        let index_str = self.get_setting("queue_index")?.unwrap_or_else(|| "0".into());
+        // One SQLite snapshot, including when another connection replaces the queue.
+        let (ids_str, index_str): (String, String) = self.conn.query_row(
+            "SELECT COALESCE((SELECT value FROM settings WHERE key='queue_ids'), ''),
+                    COALESCE((SELECT value FROM settings WHERE key='queue_index'), '0')",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
         let ids: Vec<String> = if ids_str.is_empty() {
             Vec::new()
         } else {
@@ -1244,6 +1306,24 @@ mod tests {
     }
 
     #[test]
+    fn version_eight_preserves_old_dates_and_new_precision() {
+        let mut db = VimivoDatabase::open_in_memory().unwrap();
+        let mut item = MediaItem::new("old", "/old.mp3", "Old", MediaKind::Audio);
+        item.date_added_epoch_seconds = Some(1_700_000_000);
+        db.upsert_media_item(&item).unwrap();
+        db.conn.execute_batch("ALTER TABLE media_items DROP COLUMN date_added_millis; PRAGMA user_version = 7;").unwrap();
+        db.migrate().unwrap();
+        let legacy = db.get_media_item("old").unwrap().unwrap();
+        assert_eq!(legacy.date_added_epoch_seconds, Some(1_700_000_000));
+        assert_eq!(legacy.date_added_millis, None);
+        let mut new = MediaItem::new("new", "/new.mp3", "New", MediaKind::Audio);
+        new.date_added_millis = Some(40);
+        db.upsert_media_item(&new).unwrap();
+        db.migrate().unwrap();
+        assert_eq!(db.get_media_item("new").unwrap().unwrap().date_added_millis, Some(40));
+    }
+
+    #[test]
     fn test_media_item_crud_and_query() {
         let db = VimivoDatabase::open_in_memory().unwrap();
         let item = MediaItem::new("item-1", "/path/to/song.mp3", "Solaris", MediaKind::Audio);
@@ -1275,6 +1355,56 @@ mod tests {
         let items = db.get_playlist_items("pl-1").unwrap();
         assert_eq!(items.len(), 1);
         assert_eq!(items[0].title, "Solaris");
+    }
+
+    #[test]
+    fn queue_write_rolls_back_both_keys_on_index_failure() {
+        let db = VimivoDatabase::open_in_memory().unwrap();
+        let old = vec!["A".into(), "B".into()];
+        let new = vec!["C".into(), "D".into()];
+        db.save_queue(&old, 1).unwrap();
+        db.conn.execute_batch(
+            "CREATE TEMP TRIGGER fail BEFORE INSERT ON settings WHEN NEW.key='queue_index'
+             BEGIN SELECT RAISE(ABORT, 'injected failure'); END;",
+        ).unwrap();
+        assert!(db.save_queue(&new, 0).is_err());
+        assert_eq!(db.load_queue().unwrap(), (old, 1));
+        db.conn.execute_batch("DROP TRIGGER fail").unwrap();
+        db.save_queue(&new, 0).unwrap();
+        assert_eq!(db.load_queue().unwrap(), (new, 0));
+    }
+
+    #[test]
+    fn queue_cursor_rejects_stale_orders_and_never_rewrites_ids() {
+        let db = VimivoDatabase::open_in_memory().unwrap();
+        let old = db.replace_queue(&["a".into(), "b".into()], 0).unwrap();
+        let order = vec!["b".into(), "a".into()];
+        let new = db.replace_queue(&order, 0).unwrap();
+        db.conn.execute_batch(
+            "CREATE TEMP TRIGGER immutable_order BEFORE UPDATE ON settings WHEN NEW.key='queue_ids'
+             BEGIN SELECT RAISE(ABORT, 'order rewritten'); END;",
+        ).unwrap();
+        assert!(!db.save_queue_index(old, 1).unwrap());
+        assert!(!db.save_queue_index(new, -1).unwrap());
+        assert!(!db.save_queue_index(new, 2).unwrap());
+        assert_eq!(db.load_queue().unwrap().1, 0);
+        assert!(db.save_queue_index(new, 1).unwrap());
+        assert_eq!(db.load_queue().unwrap(), (order, 1));
+        let empty = db.replace_queue(&[], 0);
+        assert!(empty.is_err());
+        assert!(db.save_queue_index(new, 0).unwrap());
+    }
+
+    #[test]
+    fn queue_preserves_order_duplicates_and_clamps_invalid_indices() {
+        let db = VimivoDatabase::open_in_memory().unwrap();
+        let order = vec!["B".into(), "A".into(), "B".into()];
+        for (input, expected) in [(2, 2), (-1, 0), (3, 0)] {
+            db.save_queue(&order, input).unwrap();
+            assert_eq!(db.load_queue().unwrap(), (order.clone(), expected));
+        }
+        db.save_queue(&[], 9).unwrap();
+        assert_eq!(db.load_queue().unwrap(), (vec![], 0));
     }
 
     #[test]

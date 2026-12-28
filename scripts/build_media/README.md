@@ -54,3 +54,5 @@ Every library is a shared library:
 - Windows: DLLs next to `Vimivo.exe`.
 
 To use a modified library, rebuild it from these scripts and replace the file inside the installed app.
+
+For iOS the linker keeps FFmpeg's own `avutil_license` symbol reachable during dead stripping so the verifier can inspect the embedded license. Only mpv symbols are exported. Place the verified `VimivoMedia.xcframework` under `iosApp/Frameworks/` before building the app and its tests. Both targets search the SDK-specific slice. After adding or removing the optional framework, rebuild the Swift sources so the conditional import is evaluated again.

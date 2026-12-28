@@ -12,7 +12,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import kotlin.test.Test
-import kotlin.test.assertFalse
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
@@ -31,7 +31,7 @@ class MpvHardwareDecodingLiveTest {
     @Test
     fun softwareOnlyDecodesOnTheCpu() = withDecoding(HardwareAccelerationMode.SOFTWARE) { engine ->
         val diagnostics = awaitDiagnostics(engine) { it.activeVideoCodec != null }
-        assertFalse(diagnostics.hwdecActive, "software mode reported a hardware decoder: ${diagnostics.activeDecoder}")
+        assertEquals(false, diagnostics.hwdecActive, "software mode reported a hardware decoder: ${diagnostics.activeDecoder}")
         assertTrue(diagnostics.activeDecoder.orEmpty().startsWith("sw:") || diagnostics.activeDecoder == null)
     }
 
@@ -48,12 +48,12 @@ class MpvHardwareDecodingLiveTest {
 
     @Test
     fun theModeCanBeChangedBetweenFiles() = withDecoding(HardwareAccelerationMode.SOFTWARE) { engine ->
-        assertFalse(awaitDiagnostics(engine) { it.activeVideoCodec != null }.hwdecActive)
+        assertEquals(false, awaitDiagnostics(engine) { it.activeVideoCodec != null }.hwdecActive)
         if (!expectHardware) return@withDecoding
         engine.setHardwareAccelerationMode(HardwareAccelerationMode.HARDWARE_PREFERRED).getOrThrow()
         runBlocking { engine.open(item(), 0).getOrThrow() }
         engine.play().getOrThrow()
-        val after = awaitDiagnostics(engine) { it.hwdecActive }
+        val after = awaitDiagnostics(engine) { it.hwdecActive == true }
         assertTrue(after.activeDecoder.orEmpty().startsWith("hw:"), "decoder: ${after.activeDecoder}")
     }
 
@@ -62,7 +62,7 @@ class MpvHardwareDecodingLiveTest {
             assertTrue(awaitDiagnostics(engine) { it.activeVideoCodec != null }.activeVideoCodec != null)
             return
         }
-        val diagnostics = awaitDiagnostics(engine) { it.hwdecActive }
+        val diagnostics = awaitDiagnostics(engine) { it.hwdecActive == true }
         assertTrue(diagnostics.activeDecoder.orEmpty().startsWith("hw:"), "decoder: ${diagnostics.activeDecoder}")
     }
 

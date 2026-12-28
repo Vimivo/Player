@@ -33,6 +33,18 @@ class MpvSnapshotLiveTest {
         assertTrue(ImageIO.read(png).width > 0 && ImageIO.read(jpeg).width > 0)
     }
 
+    @Test
+    fun aQueuedSnapshotCannotCaptureAnotherSession() = withClip("video_landscape.mp4", 300L) { engine ->
+        val session = engine.state.value.sessionId
+        val output = File(folder, "session.png")
+        runBlocking {
+            assertTrue(engine.captureSnapshot(output.path, SnapshotOptions(), session - 1).isFailure)
+            assertTrue(!output.exists())
+            engine.captureSnapshot(output.path, SnapshotOptions(), session).getOrThrow()
+        }
+        assertTrue(ImageIO.read(output).width > 0)
+    }
+
     private fun withClip(name: String, position: Long, block: (MpvPlayerEngine) -> Unit) {
         val file = File("../testmedia/$name").absoluteFile
         if (!file.isFile || runCatching { MpvNative.load() }.isFailure) {

@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 import VimivoCoreRust
@@ -28,7 +29,10 @@ public enum VideoLibraryMode: String, CaseIterable {
 }
 
 public struct VideoView: View {
-    @ObservedObject public var engine: AVPlayerPlaybackEngine
+    public let engine: AVPlayerPlaybackEngine
+    @State private var playingID: String?
+    @State private var revision = 0
+    @State private var backfilled = false
     private let onOpenVideo: OpenVideoAction
     @State private var items: [MediaItem] = []
     @State private var history: [PlaybackHistory] = []
@@ -387,10 +391,14 @@ public struct VideoView: View {
             } message: {
                 Text("Are you sure you want to delete \(selectedIds.count) selected video(s) from your library?")
             }
-            .onAppear(perform: loadData)
+            .task(id: revision) { await refreshLibrary() }
+            .onReceive(engine.$state.map { $0.currentItem?.id }.removeDuplicates()) { id in
+                if playingID != id {
+                    playingID = id
+                    loadData()
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .vimivoLibraryDidChange)) { _ in loadData() }
-            .onChange(of: engine.state.currentItem?.id) { _ in loadData() }
-            .task { await backfillMetadata() }
         }
         .navigationViewStyle(.stack)
     }
@@ -461,7 +469,7 @@ public struct VideoView: View {
 
                     MediaRow(
                         item: video,
-                        isPlaying: engine.state.currentItem?.id == video.id,
+                        isPlaying: playingID == video.id,
                         isFavorite: favorites.contains(video.id),
                         onPlay: {
                             if isSelecting {
@@ -737,10 +745,19 @@ public struct VideoView: View {
         onOpenVideo(videos, index)
     }
 
-    private func loadData() {
-        items = IOSDatabase.shared.getAllMediaItems()
+    private func loadData() { revision &+= 1 }
+
+    @MainActor
+    private func refreshLibrary() async {
+        let catalog = await IOSDatabase.shared.readLibrary().filter { $0.kind == .video }
+        guard !Task.isCancelled else { return }
+        items = catalog
         history = IOSDatabase.shared.getHistory()
         favorites = IOSDatabase.shared.getFavorites()
+        if !backfilled {
+            await backfillMetadata()
+            if !Task.isCancelled { backfilled = true }
+        }
     }
 
     /// Fills in resolution and size for videos imported before those columns existed.
@@ -748,6 +765,7 @@ public struct VideoView: View {
         let missing = items.filter { $0.kind == .video && ($0.width == nil || $0.sizeBytes == nil) }
         guard !missing.isEmpty else { return }
         for video in missing {
+            guard !Task.isCancelled else { return }
             guard let meta = await SecurityScopedMediaManager.shared.loadVideoMetadata(for: video) else { continue }
             IOSDatabase.shared.updateVideoMetadata(id: video.id, width: meta.width, height: meta.height, sizeBytes: meta.sizeBytes)
         }

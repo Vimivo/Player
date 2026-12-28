@@ -190,7 +190,7 @@
 
 ## ADR-029: Startup measurement and the base CDS archive
 
-**Decision:** `VIMIVO_STARTUP_TRACE=1` prints `window` and `firstFrame` milestones relative to process start. Packaging runs `-Xshare:dump` through the app's launcher (`dumpBaseCdsArchive`) to restore the JDK base archive jlink drops; no speculative heap or GC flags are added.
+**Decision:** `VIMIVO_STARTUP_TRACE=1` prints `window`, `interactive` (first Compose frame callback), `audioStarted` (advancing playback clock) and `videoPresented` (advancing playback with visible pixels and a renderer frame where supported) milestones relative to process start. Packaging runs `-Xshare:dump` through the app's launcher (`dumpBaseCdsArchive`) to restore the JDK base archive jlink drops; no speculative heap or GC flags are added.
 
 **Reason:** JDK 17 application archives (`-XX:ArchiveClassesAtExit`) record absolute classpath paths and are silently ignored once the app is installed elsewhere; automatic, relocatable archives need JDK 19+, which is a toolchain change for a later decision. On 2026-10-18 the development Mac was under a load average of 16–20 from other applications, so timings varied 2–3× between runs and are not reported as measurements.
 

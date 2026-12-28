@@ -1,0 +1,6 @@
+video_landscape.mp4
+PASS video pause seek resume
+track2_lunar.mp3
+PASS audio pause seek resume
+track1_solaris.flac
+PASS audio pause seek resume

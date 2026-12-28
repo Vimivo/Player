@@ -41,6 +41,13 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.dp
 import dev.vimivo.ui.theme.LocalReducedMotion
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import dev.vimivo.desktop.resources.Res
+import dev.vimivo.desktop.resources.playback_ui_bars
+import dev.vimivo.desktop.resources.playback_ui_waves
+import org.jetbrains.compose.resources.stringResource
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -58,7 +65,7 @@ fun DesktopAudioVisualizer(
 ) {
     var style by remember { mutableStateOf(initialStyle) }
 
-    val animate = isPlaying && !LocalReducedMotion.current
+    val animate = isPlaying && !LocalReducedMotion.current && LocalWindowInfo.current.isWindowFocused
     val phase = if (animate) rememberInfiniteTransition().animateFloat(
         initialValue = 0f,
         targetValue = 2f * PI.toFloat(),
@@ -87,22 +94,22 @@ fun DesktopAudioVisualizer(
             ) {
                 IconButton(
                     onClick = { style = VisualizerStyle.SPECTRUM },
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(40.dp).semantics { selected = style == VisualizerStyle.SPECTRUM },
                 ) {
                     Icon(
                         Icons.Outlined.GraphicEq,
-                        contentDescription = "Spectrum visualizer",
+                        contentDescription = stringResource(Res.string.playback_ui_bars),
                         tint = if (style == VisualizerStyle.SPECTRUM) MaterialTheme.colorScheme.primary else Color.Gray,
                         modifier = Modifier.size(18.dp),
                     )
                 }
                 IconButton(
                     onClick = { style = VisualizerStyle.WAVEFORM },
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(40.dp).semantics { selected = style == VisualizerStyle.WAVEFORM },
                 ) {
                     Icon(
                         Icons.AutoMirrored.Outlined.ShowChart,
-                        contentDescription = "Waveform visualizer",
+                        contentDescription = stringResource(Res.string.playback_ui_waves),
                         tint = if (style == VisualizerStyle.WAVEFORM) MaterialTheme.colorScheme.primary else Color.Gray,
                         modifier = Modifier.size(18.dp),
                     )
@@ -122,6 +129,9 @@ private fun SpectrumVisualizer(
     val secondaryColor = MaterialTheme.colorScheme.tertiary
 
     val numBars = 36
+    val brush = remember(secondaryColor, primaryColor) {
+        Brush.verticalGradient(colors = listOf(secondaryColor, primaryColor))
+    }
 
     Canvas(modifier = modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 32.dp)) {
         val angle = phase()
@@ -143,12 +153,6 @@ private fun SpectrumVisualizer(
             val barHeight = (rawMagnitude * height * 0.75f).coerceIn(4f, height * 0.85f)
             val x = i * (barWidth + gap) + gap / 2f
             val y = height - barHeight
-
-            val brush = Brush.verticalGradient(
-                colors = listOf(secondaryColor, primaryColor),
-                startY = y,
-                endY = height,
-            )
 
             drawRoundRect(
                 brush = brush,
@@ -178,6 +182,8 @@ private fun WaveformVisualizer(
     val primaryColor = MaterialTheme.colorScheme.primary
     val tertiaryColor = MaterialTheme.colorScheme.tertiary
 
+    val path1 = remember { Path() }
+    val path2 = remember { Path() }
     Canvas(modifier = modifier.fillMaxSize().padding(24.dp)) {
         val angle = phase()
         val width = size.width
@@ -187,8 +193,8 @@ private fun WaveformVisualizer(
         val points = 80
         val step = width / points
 
-        val path1 = Path()
-        val path2 = Path()
+        path1.reset()
+        path2.reset()
 
         for (i in 0..points) {
             val x = i * step

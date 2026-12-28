@@ -51,6 +51,9 @@ def bundle(app_dir, source_lib_dir=None):
         print(f"Error: target app dir does not exist: {app_dir}", file=sys.stderr)
         sys.exit(1)
 
+    from trim_icons import trim_icons
+    trim_icons(os.path.join(app_dir, "lib", "app"))
+
     # One copy in lib/ (the jpackage install dir the loader searches); the package's libraries find each other
     # through their $ORIGIN rpath. Symlinks (libmpv.so.2 -> libmpv.so.2.x) are kept as symlinks.
     lib_subdir = os.path.join(app_dir, "lib")

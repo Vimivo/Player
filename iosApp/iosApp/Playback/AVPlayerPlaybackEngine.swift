@@ -93,10 +93,11 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
     // MARK: - Queue & Playback Management
 
     public func play(item: MediaItem) {
-        if !queueModel.jumpToId(id: item.id) {
+        if queueModel.jumpToId(id: item.id) {
+            syncQueueIndex()
+        } else {
             replaceQueue([item], currentIndex: 0)
         }
-        syncQueue()
         loadItem(item)
     }
 
@@ -119,7 +120,7 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
         syncQueue()
         if state.currentItem == nil {
             _ = queueModel.jumpTo(index: 0)
-            syncQueue()
+            syncQueueIndex()
             loadItem(queue[currentIndex])
         }
     }
@@ -151,7 +152,7 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
             if queueModel.size() > 0 { stop() }
             return
         }
-        syncQueue()
+        syncQueueIndex()
         if let item = itemsById[id] {
             loadItem(item)
         }
@@ -164,20 +165,37 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
             return
         }
         guard let id = queueModel.previous() else { return }
-        syncQueue()
+        syncQueueIndex()
         if let item = itemsById[id] {
             loadItem(item)
         }
     }
 
+    private var queueRevision: Int64?
+
+    /// Navigation preserves order, including under shuffle. Restore may have omitted
+    /// missing files, so the first navigation after restore republishes the order.
+    func syncQueueIndex() {
+        guard let revision = queueRevision else {
+            syncQueue()
+            return
+        }
+        currentIndex = Int(queueModel.getCurrentIndex())
+        if !IOSDatabase.shared.saveQueueIndex(currentIndex, revision: revision) {
+            queueRevision = nil
+        }
+        prepareFollowingItem()
+    }
+
     /// Copies the Rust core queue's order and position into the published values the UI reads, then saves it and queues
     /// the song that follows for a gapless start.
     func syncQueue(persist: Bool = true) {
-        queue = queueModel.getIds().compactMap { itemsById[$0] }
+        let ids = queueModel.getIds()
+        queue = ids.compactMap { itemsById[$0] }
         currentIndex = Int(queueModel.getCurrentIndex())
         state.isShuffled = queueModel.isShuffled()
         state.repeatMode = RepeatMode(queueModel.getRepeatMode())
-        if persist { persistQueue() }
+        queueRevision = persist ? IOSDatabase.shared.saveQueue(mediaIds: ids, currentIndex: currentIndex) : nil
         prepareFollowingItem()
     }
 
@@ -320,7 +338,7 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
         }
         guard let id = queueModel.next() else { return }
         skippedItemTitle = skippedTitle
-        syncQueue()
+        syncQueueIndex()
         if let item = itemsById[id] {
             loadItem(item)
         }
@@ -328,7 +346,8 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
 
     public func cycleRepeatMode() {
         _ = queueModel.cycleRepeat()
-        syncQueue()
+        state.repeatMode = RepeatMode(queueModel.getRepeatMode())
+        prepareFollowingItem()
     }
 
     // MARK: - Internal Loading
@@ -517,7 +536,7 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
             }
             if changed { self.state = updated }
             if abs(self.state.positionMillis - self.lastCheckpointMillis) >= PlaybackPreferences.checkpointIntervalMillis {
-                self.checkpoint()
+                self.checkpoint(periodic: true)
             }
             self.updateNowPlaying(periodic: true)
         }
@@ -578,27 +597,28 @@ public final class AVPlayerPlaybackEngine: NSObject, ObservableObject, AudioSess
         )
     }
 
-    func checkpoint() {
+    func checkpoint(periodic: Bool = false) {
         guard let item = state.currentItem, state.positionMillis > 0, state.status != .error else { return }
-        IOSDatabase.shared.savePosition(mediaId: item.id, positionMillis: state.positionMillis, completed: false)
+        if periodic {
+            IOSDatabase.shared.enqueuePosition(mediaId: item.id, positionMillis: state.positionMillis)
+        } else {
+            IOSDatabase.shared.savePosition(mediaId: item.id, positionMillis: state.positionMillis, completed: false)
+        }
         lastCheckpointMillis = state.positionMillis
     }
 
     // MARK: - Queue persistence
 
-    private func persistQueue() {
-        IOSDatabase.shared.saveQueue(mediaIds: queueModel.getIds(), currentIndex: Int(queueModel.getCurrentIndex()))
-    }
-
     /// Restores the last queue paused, so nothing plays until the user asks.
     private func restoreQueue() {
         let saved = IOSDatabase.shared.loadQueue()
         guard !saved.mediaIds.isEmpty else { return }
-        let library = Dictionary(IOSDatabase.shared.getAllMediaItems().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let library = IOSDatabase.shared.mediaItemsByID(saved.mediaIds)
         let items = saved.mediaIds.compactMap { library[$0] }
         guard !items.isEmpty else { return }
         items.forEach { itemsById[$0.id] = $0 }
-        queueModel.replace(ids: items.map(\.id), startIndex: UInt32(max(0, min(saved.currentIndex, items.count - 1))))
+        let preceding = saved.mediaIds.prefix(max(0, saved.currentIndex)).filter { library[$0] != nil }.count
+        queueModel.replace(ids: items.map(\.id), startIndex: UInt32(min(preceding, items.count - 1)))
         syncQueue(persist: false)
         guard queue.indices.contains(currentIndex) else { return }
         let current = queue[currentIndex]
@@ -682,7 +702,7 @@ extension AVPlayerPlaybackEngine {
             guard self.acceptPosition(position, canConfirm: true) else { return }
             if self.state.positionMillis != position { self.state.positionMillis = position }
             if abs(self.state.positionMillis - self.lastCheckpointMillis) >= PlaybackPreferences.checkpointIntervalMillis {
-                self.checkpoint()
+                self.checkpoint(periodic: true)
             }
             self.updateNowPlaying(periodic: true)
         }.store(in: &mpvSubscriptions)

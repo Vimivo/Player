@@ -58,6 +58,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.awt.Canvas
 import java.io.File
@@ -484,6 +486,44 @@ class MpvPlayerEngine : PlayerEngine {
         }
     }
 
+    private val snapshotLock = Mutex()
+
+    // Direct VideoToolbox frames are not readable by the pinned swscale writer.
+    // Reconfigure only this file on demand. Wait for a decoded frame, never block the UI thread.
+    internal suspend fun captureSnapshot(path: String, options: SnapshotOptions, session: Long): Result<Unit> =
+        snapshotLock.withLock {
+            val setup = runCatching {
+                synchronized(nativeLock) {
+                    checkSnapshotSession(session)
+                    val direct = desktopPlatform == DesktopPlatform.MACOS &&
+                        stringProperty("hwdec-current") == "videotoolbox"
+                    if (direct) setProperty("file-local-options/hwdec", "videotoolbox-copy")
+                    direct
+                }
+            }
+            val switched = setup.getOrElse { return@withLock Result.failure(it) }
+            val ready = !switched || withTimeoutOrNull(SNAPSHOT_TIMEOUT_MILLIS) {
+                while (sessionGeneration == session && !closed && !snapshotFrameReady()) delay(SURFACE_POLL_MILLIS)
+                true
+            } == true
+            action {
+                synchronized(nativeLock) {
+                    checkSnapshotSession(session)
+                    check(ready) { "Timed out waiting for a readable video frame" }
+                    takeSnapshot(path, options).getOrThrow()
+                }
+            }
+        }
+
+    private fun checkSnapshotSession(session: Long) {
+        check(!closed && context != null && sessionGeneration == session) { "Media changed before snapshot" }
+    }
+
+    private fun snapshotFrameReady(): Boolean = synchronized(nativeLock) {
+        val format = stringProperty("video-out-params/pixelformat")
+        !format.isNullOrBlank() && format != "videotoolbox" && flagProperty("seeking") == false
+    }
+
     override fun takeScreenshot(destinationFilePath: String): Result<Unit> =
         takeSnapshot(destinationFilePath, SnapshotOptions())
 
@@ -573,14 +613,14 @@ class MpvPlayerEngine : PlayerEngine {
     /** True while the window system animates a fullscreen change and would ignore another one. */
     internal fun windowTransitioning(): Boolean = renderer?.windowTransitioning() == true
 
-    // macOS uses VideoToolbox's copy variant: zero-copy frames cannot be saved as snapshots or run through filters
-    // (crop detection, deinterlacing), and on unified memory the copy costs little.
+    // Keep AUTO compatible with software filters. Explicit hardware preference uses
+    // direct frames on a Mac with a renderer and switches locally for snapshots.
     private fun hwdecValue(mode: HardwareAccelerationMode): String = when (mode) {
         HardwareAccelerationMode.AUTO ->
             if (desktopPlatform == DesktopPlatform.MACOS) "videotoolbox-copy" else "auto-safe"
         HardwareAccelerationMode.SOFTWARE -> "no"
         HardwareAccelerationMode.HARDWARE_PREFERRED -> when (desktopPlatform) {
-            DesktopPlatform.MACOS -> "videotoolbox-copy"
+            DesktopPlatform.MACOS -> if (videoSurface != null) "videotoolbox" else "videotoolbox-copy"
             DesktopPlatform.WINDOWS -> "d3d11va"
             DesktopPlatform.LINUX -> "vaapi"
             DesktopPlatform.UNKNOWN -> "auto"
@@ -852,6 +892,9 @@ class MpvPlayerEngine : PlayerEngine {
                         seeking || seekIssuedMidPoll -> 40L
                         status == PlaybackStatus.Completed || status is PlaybackStatus.Error -> 1000L
                         status == PlaybackStatus.Paused || status == PlaybackStatus.Ready -> 200L
+                        // Audio has no video controls to synchronize. Keep fast polls near transitions.
+                        status == PlaybackStatus.Playing && cachedVideo.none { it.isSelected } &&
+                            duration != null && duration - position > 1_000L && position > 1_000L -> 200L
                         else -> 120L
                     }
                     withTimeoutOrNull(pollDelay) { pollWakeup.receive() }
@@ -975,6 +1018,7 @@ class MpvPlayerEngine : PlayerEngine {
         private const val SURFACE_READY_TIMEOUT_MILLIS = 5_000L
         private const val SURFACE_POLL_MILLIS = 16L
         private const val DEINTERLACE_LABEL = "vimivo-deint"
+        private const val SNAPSHOT_TIMEOUT_MILLIS = 3_000L
         private const val SNAPSHOT_JPEG_QUALITY = "92"
         private val HWDEC_OVERRIDE = Regex("[a-z0-9,-]{1,64}")
         private const val MPV_FORMAT_FLAG = 3

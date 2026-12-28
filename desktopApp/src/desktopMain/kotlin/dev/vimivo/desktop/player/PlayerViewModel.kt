@@ -141,7 +141,13 @@ internal class PlayerViewModel(
         seekBy = { delta -> seek.seekBy(delta, engine.state.value.positionMillis, monotonicMillis()) },
         toggleShuffle = queue::toggleShuffle,
         cycleRepeat = queue::cycleRepeat,
-        snapshots = SnapshotPlan(options = { local.value.snapshot }),
+        snapshots = SnapshotPlan(options = { local.value.snapshot }) { target, options, session, done ->
+            scope.launch(Dispatchers.IO) {
+                val directory = runCatching { target.parentFile?.mkdirs() }
+                val error = directory.exceptionOrNull()
+                done(if (error != null) Result.failure(error) else engine.captureSnapshot(target.path, options, session))
+            }
+        },
         fullscreen = object : DesktopFullscreenControl {
             override fun toggle() = local.update { it.copy(fullscreen = !it.fullscreen) }
             override fun exit(): Boolean = local.value.fullscreen.also { wasFullscreen ->
@@ -206,6 +212,16 @@ internal class PlayerViewModel(
             jumpToTimeVisible = localState.jumpToTimeVisible,
         )
     }.stateIn(scope, SharingStarted.Eagerly, PlayerState(maxVolume = engine.capabilities.maxVolume))
+
+    // Keep high-frequency clock updates in the transport, away from native menus and window chrome.
+    val windowState: Flow<PlayerState> = state.distinctUntilChanged { old, new ->
+        old.copy(
+            playback = old.playback.copy(
+                positionMillis = new.playback.positionMillis,
+                bufferedPositionMillis = new.playback.bufferedPositionMillis,
+            ),
+        ) == new
+    }
 
     /**
      * Starts background observers, opens the files the app was launched with, then follows files the OS
@@ -522,7 +538,9 @@ internal class PlayerViewModel(
                     selectSubtitles = { engine.selectSubtitleTrack("1") },
                     pause = { engine.pause() },
                     snapshot = { subtitles, destination ->
-                        engine.takeSnapshot(destination.path, SnapshotOptions(includeSubtitles = subtitles))
+                        withContext(Dispatchers.IO) {
+                            engine.captureSnapshot(destination.path, SnapshotOptions(includeSubtitles = subtitles), engine.state.value.sessionId)
+                        }
                     },
                 ),
             )

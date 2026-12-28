@@ -1,6 +1,6 @@
 # Vimivo — Database & Migration Architecture Guide
 
-This guide details the SQLite schema version 6, core tables, relationships, foreign keys, performance indexes, and migration policies.
+The Rust library store is at schema 8. The Android Room and Compose desktop stores have independent version sequences.
 
 ---
 
@@ -11,25 +11,17 @@ Vimivo uses SQLite with Write-Ahead Logging (WAL) and foreign keys enabled:
 - **Windows**: `%LOCALAPPDATA%\Vimivo\vimivo.sqlite`
 - **Linux**: `$XDG_DATA_HOME/Vimivo/vimivo.sqlite` (defaults to `~/.local/share/Vimivo/vimivo.sqlite`)
 - **Android**: Room Database stored in application internal data directory.
-- **iOS**: SQLite database `vimivo.db` under `Library/Application Support/vimivo/`, owned by the shared module (see §1a).
+- **iOS**: SQLite database `vimivo.db` under `Library/Application Support/vimivo/`, owned by vimivo-core (see §1a).
 
-### 1a. iOS: one shared store
+### 1a. Rust library and iOS
 
-The iOS library (media, playlists, favourites, bookmarks, the play queue, resume and history) is no longer written by
-Swift. `shared/commonMain` holds the schema and migrations (`dev.vimivo.storage.LibrarySchema`) and every query
-(`LocalLibraryStore`) over a small `SqlDatabase` contract; `iosMain` supplies the driver (`IosSqliteDatabase`, the
-system SQLite through a cinterop for `sqlite3.h`, write-ahead logging and foreign keys on). `iosApp/Storage/IOSDatabase.swift`
-only opens the file, maps the shared records to the app's models and logs failures.
+`IOSDatabase.swift` uses the UniFFI `FfiDatabase` facade. The Rust store owns queries, transactions and version checks. The older Kotlin store has its own migration tests.
 
-- **Versioning.** The file's `PRAGMA user_version` numbers the steps and each step runs in one transaction. Version 1 is
-  the baseline of tables the first iOS releases created without a version number (`CREATE TABLE IF NOT EXISTS`, so an
-  existing library is recognised and left as it is); version 2 adds the optional `media_items` columns (`width`,
-  `height`, `size_bytes`, `date_added_millis`) where they are missing. A database from a newer build is refused, not
-  modified. Steps only add; nothing is dropped or rewritten.
-- **Evidence.** `LocalLibraryStoreTest` and `LibrarySchemaMigrationTest` (JVM, over JDBC SQLite) cover every operation and
-  the upgrade from a pre-versioning database; `IosLibraryStoreTest` runs the same store over the real iOS driver on a
-  simulator (`./gradlew :shared:iosSimulatorArm64Test`), including a legacy file, blobs, reopening and rollback;
-  `IOSDatabaseTests` in `iosApp` repeats the legacy upgrade through the Swift facade.
+- Version 7 preserves file access bookmarks as a blob. Version 8 adds a nullable `date_added_millis` integer when missing, in the same transaction as the version change. Existing legacy milliseconds take precedence. Rows with only `date_added_epoch_seconds` retain the previous conversion for old mixed-unit data. New imports store exact milliseconds and a seconds value for existing sort queries. Precision lost in older releases cannot be reconstructed.
+- Queue IDs and index stay in the existing settings keys. One transaction publishes both. A failed second write rolls both back. The upsert skips updates of unchanged values. Old clients that reject higher schema versions require a compatible build or a pre-upgrade backup.
+- The Rust writer also keeps `queue_size` and `queue_revision` in those settings, in the same transaction. A changed order increments the revision. The existing two keys are read in one SQLite statement to prevent mixing two versions. After a successful full save, iOS uses a guarded index update on next, previous, jump and gapless transition. The update checks the revision and bounds in SQL. A failed save invalidates the local revision. Restore initially has no revision because some media may be missing. The first navigation after restore saves the resolved order. Older rows require no migration.
+- The iPhone uses indexed lookups for individual files and small queues. Periodic resume writes run on a serial queue. Pause and completion writes wait for earlier updates. Library refreshes run through cancellable SwiftUI tasks. Large library views still load complete lists.
+- Rust tests cover a version 7 upgrade, retained seconds, exact new timestamps and queue rollback. The iOS suite checks reopening a legacy file, metadata and bookmark round trips, and ordering of checkpoint writes.
 
 ---
 

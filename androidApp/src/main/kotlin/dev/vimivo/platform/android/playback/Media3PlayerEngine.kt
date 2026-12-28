@@ -17,6 +17,9 @@ import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import android.media.MediaCodecList
+import android.os.Build
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.audio.AudioSink
@@ -141,10 +144,34 @@ class Media3PlayerEngine(
             .build()
     }
 
+    private var decoderName: String? = null
+    private val codecHardware by lazy {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos.associate { it.name to it.isHardwareAccelerated }
+        } else {
+            emptyMap()
+        }
+    }
+    private val decoderListener = object : AnalyticsListener {
+        override fun onVideoDecoderInitialized(
+            eventTime: AnalyticsListener.EventTime,
+            decoderName: String,
+            initializedTimestampMs: Long,
+            initializationDurationMs: Long,
+        ) {
+            this@Media3PlayerEngine.decoderName = decoderName
+        }
+
+        override fun onVideoDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
+            if (this@Media3PlayerEngine.decoderName == decoderName) this@Media3PlayerEngine.decoderName = null
+        }
+    }
+
     val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext, renderers).build().apply {
         setAudioAttributes(AudioAttributes.DEFAULT, true)
         setHandleAudioBecomingNoisy(true)
         addListener(listener)
+        addAnalyticsListener(decoderListener)
     }
     override val state: StateFlow<PlaybackState> = mutableState.asStateFlow()
 
@@ -269,20 +296,21 @@ class Media3PlayerEngine(
             C.COLOR_TRANSFER_SDR -> ColorTransfer.SDR_BT709
             else -> ColorTransfer.UNKNOWN
         }
+        val decoder = decoderName.takeIf { videoFormat != null }
+        val counters = player.videoDecoderCounters?.takeIf { videoFormat != null }
+        counters?.ensureUpdated()
         return PlaybackDiagnosticsSnapshot(
             engineId = id,
             mediaUri = currentMedia.uri,
             activeVideoCodec = videoFormat?.sampleMimeType,
             activeAudioCodec = audioFormat?.sampleMimeType,
-            activeDecoder = videoFormat?.codecs ?: "MediaCodec",
-            hwdecActive = true,
-            hwdecMode = "mediacodec",
-            activeRenderer = "Media3/SurfaceView",
-            droppedFrames = 0L,
-            totalFrames = 0L,
-            avDriftMillis = 0.0,
-            estimatedFps = videoFormat?.frameRate?.takeIf { it > 0 } ?: 0f,
-            cacheBufferBytes = 0L,
+            activeDecoder = decoder,
+            hwdecActive = decoder?.let { codecHardware[it] },
+            hwdecMode = decoder?.let { "mediacodec" },
+            activeRenderer = "Media3",
+            droppedFrames = counters?.droppedBufferCount?.toLong(),
+            totalFrames = counters?.let { it.renderedOutputBufferCount.toLong() + it.droppedBufferCount },
+            estimatedFps = videoFormat?.frameRate?.takeIf { it > 0 },
             colorTransfer = colorTransfer,
             positionMillis = player.currentPosition.coerceAtLeast(0),
             durationMillis = player.duration.takeIf { it > 0 },
@@ -425,6 +453,7 @@ class Media3PlayerEngine(
         cachedAudioTracks = emptyList()
         cachedVideoTracks = emptyList()
         cachedSubtitleTracks = emptyList()
+        player.removeAnalyticsListener(decoderListener)
         player.removeListener(listener)
         player.release()
         audioEnhancements.close()

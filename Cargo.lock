@@ -5261,6 +5261,7 @@ dependencies = [
 name = "vimivo-desktop"
 version = "1.0.0"
 dependencies = [
+ "libloading",
  "slint",
  "slint-build",
  "vimivo-core",

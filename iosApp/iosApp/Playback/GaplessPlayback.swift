@@ -115,7 +115,7 @@ extension AVPlayerPlaybackEngine {
         lastCheckpointMillis = 0
         IOSDatabase.shared.recordPlayStart(mediaId: prepared.media.id)
         _ = queueModel.jumpTo(index: UInt32(prepared.index))
-        syncQueue() // saves the queue and prepares the one after
+        syncQueueIndex() // saves the cursor and prepares the one after
         updateNowPlaying()
     }
 }

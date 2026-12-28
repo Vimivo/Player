@@ -54,6 +54,9 @@ def bundle(app_dir, source_dll_dir=None):
         print(f"Error: target app dir does not exist: {app_dir}", file=sys.stderr)
         sys.exit(1)
 
+    from trim_icons import trim_icons
+    trim_icons(os.path.join(app_dir, "app"))
+
     # One copy, next to Vimivo.exe: Windows resolves libmpv's sibling DLLs (FFmpeg, libass, ...) from there.
     target_dirs = [app_dir]
 

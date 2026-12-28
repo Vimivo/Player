@@ -10,8 +10,11 @@ final class IOSDatabaseTests: XCTestCase {
 
         db.saveMediaItem(item)
 
-        let all = db.getAllMediaItems()
-        let found = all.first { $0.id == testId }
+        let found = db.mediaItem(id: testId)
+        XCTAssertEqual(db.mediaItemsByID([testId, testId]).count, 1)
+        db.enqueuePosition(mediaId: testId, positionMillis: 1000)
+        db.savePosition(mediaId: testId, positionMillis: 2000, completed: false)
+        XCTAssertEqual(db.resumeState(mediaId: testId)?.positionMillis, 2000)
         XCTAssertNotNil(found)
         XCTAssertEqual(found?.title, "Test Song")
         XCTAssertEqual(found?.artist, "Test Artist")
@@ -88,6 +91,16 @@ final class IOSDatabaseTests: XCTestCase {
         XCTAssertEqual(db.bookmarks(mediaId: mediaId).map(\.name), ["Early", "Late"])
         db.deleteBookmark(id: early.id)
         XCTAssertEqual(db.bookmarks(mediaId: mediaId).map(\.id), [late.id])
+    }
+
+    func testQueueIndexFollowsOnlyTheSavedOrder() throws {
+        let db = IOSDatabase(path: ":memory:")
+        let revision = try XCTUnwrap(db.saveQueue(mediaIds: ["a", "b", "a"], currentIndex: 0))
+        XCTAssertTrue(db.saveQueueIndex(2, revision: revision))
+        XCTAssertEqual(db.loadQueue().currentIndex, 2)
+        db.saveQueue(mediaIds: ["b", "a", "a"], currentIndex: 0)
+        XCTAssertFalse(db.saveQueueIndex(1, revision: revision))
+        XCTAssertEqual(db.loadQueue().currentIndex, 0)
     }
 
     func testQueueRoundTripsAndClampsIndex() {

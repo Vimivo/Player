@@ -1,7 +1,10 @@
+import Combine
 import SwiftUI
 
 public struct HomeView: View {
-    @ObservedObject public var engine: AVPlayerPlaybackEngine
+    public let engine: AVPlayerPlaybackEngine
+    @State private var playingID: String?
+    @State private var revision = 0
     public let onSelectTab: (Int) -> Void
     private let onOpenVideo: OpenVideoAction
     @State private var continueWatching: [(item: MediaItem, history: PlaybackHistory)] = []
@@ -65,7 +68,7 @@ public struct HomeView: View {
                                 ForEach(favoriteItems.prefix(5)) { item in
                                     MediaRow(
                                         item: item,
-                                        isPlaying: engine.state.currentItem?.id == item.id,
+                                        isPlaying: playingID == item.id,
                                         isFavorite: true,
                                         onPlay: { play(item, in: favoriteItems) },
                                         onToggleFavorite: { unfavorite(item) }
@@ -143,9 +146,14 @@ public struct HomeView: View {
             ) { result in
                 handleImport(result: result)
             }
-            .onAppear(perform: loadData)
+            .task(id: revision) { await refreshLibrary() }
+            .onReceive(engine.$state.map { $0.currentItem?.id }.removeDuplicates()) { id in
+                if playingID != id {
+                    playingID = id
+                    loadData()
+                }
+            }
             .onReceive(NotificationCenter.default.publisher(for: .vimivoLibraryDidChange)) { _ in loadData() }
-            .onChange(of: engine.state.currentItem?.id) { _ in loadData() }
         }
         .navigationViewStyle(.stack)
     }
@@ -246,8 +254,13 @@ public struct HomeView: View {
         loadData()
     }
 
-    private func loadData() {
-        let allItems = IOSDatabase.shared.getAllMediaItems()
+    private func loadData() { revision &+= 1 }
+
+    @MainActor
+    private func refreshLibrary() async {
+        let catalog = await IOSDatabase.shared.readLibrary()
+        guard !Task.isCancelled else { return }
+        let allItems = catalog
         let itemMap = Dictionary(allItems.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let history = IOSDatabase.shared.getHistory()
 

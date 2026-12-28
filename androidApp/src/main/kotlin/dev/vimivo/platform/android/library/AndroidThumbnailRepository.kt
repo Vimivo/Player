@@ -12,12 +12,15 @@ import android.os.CancellationSignal
 import android.util.LruCache
 import android.util.Size
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 class AndroidThumbnailRepository(private val context: Context) {
     private val cache = object : LruCache<String, Bitmap>(MAX_CACHE_KIB) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount / 1024
     }
+    private val frameLock = Mutex()
     private val paletteCache = LruCache<String, Int>(MAX_PALETTE_ENTRIES)
 
     suspend fun load(uri: String, artworkUri: String? = null): Bitmap? = withContext(Dispatchers.IO) {
@@ -27,16 +30,17 @@ class AndroidThumbnailRepository(private val context: Context) {
 
     suspend fun loadFrameAt(uri: String, timeMillis: Long): Bitmap? = withContext(Dispatchers.IO) {
         val key = "$uri@${timeMillis / 1000L}"
-        cache[key] ?: runCatching {
-            MediaMetadataRetriever().let { retriever ->
+        frameLock.withLock {
+            cache[key] ?: runCatching {
+                val retriever = MediaMetadataRetriever()
                 try {
                     retriever.setDataSource(context, Uri.parse(uri))
                     retriever.thumbnailAt(timeMillis * 1000L)
                 } finally {
                     retriever.release()
                 }
-            }
-        }.getOrNull()?.also { cache.put(key, it) }
+            }.getOrNull()?.also { cache.put(key, it) }
+        }
     }
 
     suspend fun dominantColor(uri: String, artworkUri: String? = null): Int? {

@@ -1018,6 +1018,10 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
+
+
+
+
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -1115,6 +1119,8 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vimivo_ffi_fn_method_ffidatabase_record_play_start(`ptr`: Pointer,`mediaId`: RustBuffer.ByValue,`playedAtMillis`: Long,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_vimivo_ffi_fn_method_ffidatabase_replace_queue(`ptr`: Pointer,`mediaIds`: RustBuffer.ByValue,`currentIndex`: Int,uniffi_out_err: UniffiRustCallStatus,
+    ): Long
     fun uniffi_vimivo_ffi_fn_method_ffidatabase_save_lyrics(`ptr`: Pointer,`mediaId`: RustBuffer.ByValue,`source`: RustBuffer.ByValue,`text`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_vimivo_ffi_fn_method_ffidatabase_save_playlist(`ptr`: Pointer,`playlist`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1123,6 +1129,8 @@ internal interface UniffiLib : Library {
     ): Unit
     fun uniffi_vimivo_ffi_fn_method_ffidatabase_save_queue(`ptr`: Pointer,`mediaIds`: RustBuffer.ByValue,`currentIndex`: Int,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
+    fun uniffi_vimivo_ffi_fn_method_ffidatabase_save_queue_index(`ptr`: Pointer,`revision`: Long,`index`: Int,uniffi_out_err: UniffiRustCallStatus,
+    ): Byte
     fun uniffi_vimivo_ffi_fn_method_ffidatabase_set_favorite(`ptr`: Pointer,`mediaId`: RustBuffer.ByValue,`isFav`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): Unit
     fun uniffi_vimivo_ffi_fn_method_ffidatabase_update_media_uri(`ptr`: Pointer,`id`: RustBuffer.ByValue,`uri`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
@@ -1643,6 +1651,8 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffidatabase_record_play_start(
     ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffidatabase_replace_queue(
+    ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffidatabase_save_lyrics(
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffidatabase_save_playlist(
@@ -1650,6 +1660,8 @@ internal interface UniffiLib : Library {
     fun uniffi_vimivo_ffi_checksum_method_ffidatabase_save_position(
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffidatabase_save_queue(
+    ): Short
+    fun uniffi_vimivo_ffi_checksum_method_ffidatabase_save_queue_index(
     ): Short
     fun uniffi_vimivo_ffi_checksum_method_ffidatabase_set_favorite(
     ): Short
@@ -2029,6 +2041,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vimivo_ffi_checksum_method_ffidatabase_record_play_start() != 40355.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffidatabase_replace_queue() != 54145.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
     if (lib.uniffi_vimivo_ffi_checksum_method_ffidatabase_save_lyrics() != 41281.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
@@ -2039,6 +2054,9 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_method_ffidatabase_save_queue() != 6622.toShort()) {
+        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
+    }
+    if (lib.uniffi_vimivo_ffi_checksum_method_ffidatabase_save_queue_index() != 35344.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vimivo_ffi_checksum_method_ffidatabase_set_favorite() != 27062.toShort()) {
@@ -3314,6 +3332,8 @@ public interface FfiDatabaseInterface {
 
     fun `recordPlayStart`(`mediaId`: kotlin.String, `playedAtMillis`: kotlin.Long)
 
+    fun `replaceQueue`(`mediaIds`: List<kotlin.String>, `currentIndex`: kotlin.Int): kotlin.Long
+
     fun `saveLyrics`(`mediaId`: kotlin.String, `source`: kotlin.String, `text`: kotlin.String)
 
     fun `savePlaylist`(`playlist`: FfiPlaylist)
@@ -3321,6 +3341,8 @@ public interface FfiDatabaseInterface {
     fun `savePosition`(`mediaId`: kotlin.String, `positionMillis`: kotlin.Long, `completed`: kotlin.Boolean, `updatedAtMillis`: kotlin.Long)
 
     fun `saveQueue`(`mediaIds`: List<kotlin.String>, `currentIndex`: kotlin.Int)
+
+    fun `saveQueueIndex`(`revision`: kotlin.Long, `index`: kotlin.Int): kotlin.Boolean
 
     fun `setFavorite`(`mediaId`: kotlin.String, `isFav`: kotlin.Boolean)
 
@@ -3646,6 +3668,19 @@ open class FfiDatabase: Disposable, AutoCloseable, FfiDatabaseInterface {
     
 
     
+    @Throws(VimivoFfiException::class)override fun `replaceQueue`(`mediaIds`: List<kotlin.String>, `currentIndex`: kotlin.Int): kotlin.Long {
+            return FfiConverterLong.lift(
+    callWithPointer {
+    uniffiRustCallWithError(VimivoFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffidatabase_replace_queue(
+        it, FfiConverterSequenceString.lower(`mediaIds`),FfiConverterInt.lower(`currentIndex`),_status)
+}
+    }
+    )
+    }
+
+
+
     @Throws(VimivoFfiException::class)override fun `saveLyrics`(`mediaId`: kotlin.String, `source`: kotlin.String, `text`: kotlin.String)
         = 
     callWithPointer {
@@ -3691,6 +3726,19 @@ open class FfiDatabase: Disposable, AutoCloseable, FfiDatabaseInterface {
 }
     }
     
+
+
+
+    @Throws(VimivoFfiException::class)override fun `saveQueueIndex`(`revision`: kotlin.Long, `index`: kotlin.Int): kotlin.Boolean {
+            return FfiConverterBoolean.lift(
+    callWithPointer {
+    uniffiRustCallWithError(VimivoFfiException) { _status ->
+    UniffiLib.INSTANCE.uniffi_vimivo_ffi_fn_method_ffidatabase_save_queue_index(
+        it, FfiConverterLong.lower(`revision`),FfiConverterInt.lower(`index`),_status)
+}
+    }
+    )
+    }
     
 
     

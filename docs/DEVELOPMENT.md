@@ -182,3 +182,34 @@ If developing new database tables or columns:
 ### Diagnostic Log Export
 Vimivo includes privacy-safe logging via `SafeLogger` and `PrivacySafeDiagnostics`. Sensitive file paths (e.g., `/Users/username/...`) and credentials are automatically redacted with `[REDACTED]`.
 Export diagnostic reports directly from Desktop Settings or via `./gradlew verifyAll`.
+
+### Smaller Android APK for one CPU architecture
+
+For a direct installation on a known device, use `./gradlew :androidApp:assembleDebug -Pvimivo.apkAbi=arm64-v8a`. The other supported values are `armeabi-v7a` and `x86_64`. The normal APK output path is reused, so copy the APK before building another ABI. Leave the property unset for the universal package and for Play bundles. All builds retain the same engine choices. ABI selection changes the native files packaged and does not reduce playback memory by the size difference.
+
+### Comparing local playback on macOS
+
+With the installed VLC 3 GUI, a Vimivo binary built from this revision and long local media, run the following from the repository root.
+
+```sh
+python3 scripts/compare_macos_vlc.py --binary /path/to/Vimivo.app/Contents/MacOS/Vimivo \
+  --audio /path/to/long.mp3 --video /path/to/long.mp4 --runs 2 --warmup 6 --samples 10
+```
+
+Use a reference video with visible detail at the start. Leave the video window unobstructed and avoid interacting with the players. Each run alternates the player order. Run without other builds, simulator boot or memory pressure. Compare like hardware, scale, window size, output route, engine, codec and thermal state. Both players need at least the warmup plus sample duration and startup margin before the end of each clip. For sustained results, use five runs with 30 seconds warmup, 300 samples and media over six minutes.
+
+The CSV contains process CPU (100% per core) and resident memory (MiB). VLC's private Unix socket reports clock progress. Vimivo checks an initial picture and samples the clock plus native frame counts where available. The startup trace reads screen pixels inside the video surface only when explicitly enabled. Keep VIMIVO_SMOKE_CAPTURE_DIR unset to avoid saving a screenshot. The tests do not measure device power, GPU work, hidden codec services or audio fidelity.
+
+### Desktop icon packaging
+
+The three desktop bundlers run [trim_icons.py](../desktopApp/scripts/trim_icons.py) on the application image before signing. It scans compiled JVM class references from every other packaged JAR and follows references inside the extended Material icon JAR. The Gradle cache and source dependencies stay unchanged. Signed JARs and archives without recognizable roots are skipped. Resources and notices are retained. Use static icon references, since runtime construction of icon class names is outside this scan. When adding dynamic loading, update the packager or leave that archive intact. Run `python3 -B desktopApp/scripts/test_trim_icons.py` and check the packaged app on each desktop OS.
+
+### Real media lifecycle measurements
+
+With the pinned media package configured for your OS, run this headless desktop check from the repository root. The explicit task rerun also prevents an earlier short test result from satisfying the longer measurement.
+
+```sh
+VIMIVO_LIFECYCLE_ROUNDS=100 ./gradlew :desktopApp:desktopTest --tests '*MediaLifecycleTest' --rerun
+```
+
+The test alternates MP3 and MP4 and waits for playback progress with a fresh engine each time. Every tenth close prints `VIMIVO_LIFECYCLE` with completed iterations, JVM thread count and open descriptors (unavailable on Windows). Look for trends in the JUnit XML system output. Without the variable, the normal suite runs two iterations when libmpv is available. The explicit run requires libmpv. To investigate native allocations or GPU retention, record a separate windowed session with the platform profiler.

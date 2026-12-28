@@ -29,6 +29,13 @@ internal object MacWindows {
         if (available) runCatching { activateNative() }
     }
 
+    fun keepDisplayAwake(playingVideo: Boolean) {
+        if (available) runCatching { keepDisplayAwakeNative(playingVideo) }
+            .onFailure { DesktopDiagnosticExporter.defaultBuffer.recordError("MAC_DISPLAY_SLEEP", it) }
+    }
+
+    private external fun keepDisplayAwakeNative(playingVideo: Boolean)
+
     private external fun setDarkAppearanceNative(window: Window): Boolean
 
     private external fun activateNative()

@@ -19,6 +19,8 @@
 
 package dev.vimivo.platform.android.library.ui
 
+import dev.vimivo.app.R
+import androidx.compose.ui.res.stringResource
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -121,7 +123,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -223,7 +225,7 @@ fun AdvancedVideoPlayer(
     onListenAsAudio: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val player by viewModel.state.collectAsState()
+    val player by viewModel.controls.collectAsStateWithLifecycle(initialValue = viewModel.state.value)
     val context = LocalContext.current
     val view = LocalView.current
     val activity = context.findActivity()
@@ -245,14 +247,12 @@ fun AdvancedVideoPlayer(
     var controlsVisible by remember { mutableStateOf(true) }
     var controlsInteraction by remember { mutableIntStateOf(0) }
     var controlsMenuOpen by remember { mutableStateOf(false) }
-    val seekUi by viewModel.seek.state.collectAsState()
+    val seekUi by viewModel.seek.state.collectAsStateWithLifecycle()
     val scrubbingTimeline = seekUi.scrubMillis != null
     var locked by remember { mutableStateOf(false) }
     var kidsLocked by remember { mutableStateOf(false) }
     val kidParticles = remember { androidx.compose.runtime.mutableStateListOf<Offset>() }
     var nightModeDim by remember { mutableFloatStateOf(settings.nightModeDimFraction) }
-    var seekThumbnailBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var seekThumbnailTime by remember { mutableLongStateOf(0L) }
     var lockHintVisible by remember { mutableStateOf(false) }
     var panel by remember { mutableStateOf<PlayerPanel?>(null) }
     var aspect by remember(settings.videoAspectPreference) {
@@ -297,9 +297,13 @@ fun AdvancedVideoPlayer(
     val media = remember(player.current) { player.current?.toDomain() }
     val latestPlayer by rememberUpdatedState(player)
 
-    LaunchedEffect(seekThumbnailTime) {
-        if (seekThumbnailTime > 0) {
-            seekThumbnailBitmap = thumbnails.loadFrameAt(media?.uri.orEmpty(), seekThumbnailTime)
+    var previewSecond by remember(media?.uri) { mutableLongStateOf(-1L) }
+    var seekThumbnailBitmap by remember(media?.uri, previewSecond) { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(media?.uri, previewSecond) {
+        val uri = media?.uri ?: return@LaunchedEffect
+        if (previewSecond >= 0L) {
+            delay(PREVIEW_DEBOUNCE_MILLIS)
+            seekThumbnailBitmap = thumbnails.loadFrameAt(uri, previewSecond * 1000L)
         }
     }
 
@@ -473,96 +477,103 @@ fun AdvancedVideoPlayer(
                         },
                     )
                 }
-                .pointerInput(locked, kidsLocked, settings.videoGestureSensitivity) {
-                    if (locked || kidsLocked) return@pointerInput
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = true)
-                        val edgeGuard = 24.dp.toPx()
-                        val fromEdge = down.position.y < edgeGuard || down.position.y > size.height - edgeGuard
-                        var mode = DragMode.NONE
-                        var travel = Offset.Zero
-                        var seekStart = 0L
-                        var seekTarget = 0L
-                        var level = 0f
-                        val volumeMax = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-                        do {
-                            val event = awaitPointerEvent()
-                            val pressed = event.changes.filter { it.pressed }
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                            if (change?.isConsumed == true && mode == DragMode.NONE) break
-                            if (pressed.size >= 2) {
-                                if (mode != DragMode.ZOOM) {
-                                    mode = DragMode.ZOOM
-                                    gestureActive = true
-                                    controlsVisible = false
-                                }
-                                zoom = (zoom * event.calculateZoom()).coerceIn(1f, 4f)
-                                feedback = GestureFeedback.Message(Icons.Rounded.ZoomIn, "Zoom ${(zoom * 100).roundToInt()}%")
-                                event.changes.forEach { it.consume() }
-                            } else if (change != null && mode != DragMode.ZOOM && !fromEdge) {
-                                val delta = change.positionChange()
-                                if (mode == DragMode.NONE) {
-                                    travel += delta
-                                    if (travel.getDistance() > viewConfiguration.touchSlop) {
-                                        val current = latestPlayer
-                                        mode = when {
-                                            abs(travel.x) > abs(travel.y) -> if (current.durationMillis > 0) DragMode.SEEK else DragMode.NONE
-                                            down.position.x < size.width / 2 -> DragMode.BRIGHTNESS
-                                            else -> DragMode.VOLUME
-                                        }
-                                        when (mode) {
-                                            DragMode.SEEK -> {
-                                                seekStart = current.positionMillis
-                                                seekTarget = seekStart
+                .pointerInput(media?.uri, locked, kidsLocked, settings.videoGestureSensitivity) {
+                    try {
+                        if (locked || kidsLocked) return@pointerInput
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = true)
+                            val edgeGuard = 24.dp.toPx()
+                            val fromEdge = down.position.y < edgeGuard || down.position.y > size.height - edgeGuard
+                            var mode = DragMode.NONE
+                            var travel = Offset.Zero
+                            var seekStart = 0L
+                            var seekTarget = 0L
+                            var level = 0f
+                            val volumeMax = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                            do {
+                                val event = awaitPointerEvent()
+                                val pressed = event.changes.filter { it.pressed }
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                if (change?.isConsumed == true && mode == DragMode.NONE) break
+                                if (pressed.size >= 2) {
+                                    if (mode != DragMode.ZOOM) {
+                                        previewSecond = -1L
+                                        mode = DragMode.ZOOM
+                                        gestureActive = true
+                                        controlsVisible = false
+                                    }
+                                    zoom = (zoom * event.calculateZoom()).coerceIn(1f, 4f)
+                                    feedback = GestureFeedback.Message(Icons.Rounded.ZoomIn, "Zoom ${(zoom * 100).roundToInt()}%")
+                                    event.changes.forEach { it.consume() }
+                                } else if (change != null && mode != DragMode.ZOOM && !fromEdge) {
+                                    val delta = change.positionChange()
+                                    if (mode == DragMode.NONE) {
+                                        travel += delta
+                                        if (travel.getDistance() > viewConfiguration.touchSlop) {
+                                            val current = latestPlayer
+                                            mode = when {
+                                                abs(travel.x) > abs(travel.y) -> if (current.durationMillis > 0) DragMode.SEEK else DragMode.NONE
+                                                down.position.x < size.width / 2 -> DragMode.BRIGHTNESS
+                                                else -> DragMode.VOLUME
                                             }
-                                            DragMode.BRIGHTNESS -> level = activity?.currentWindowBrightness() ?: 0.5f
-                                            // 0..1 is the device volume; 1..2 is the software boost above it.
-                                            DragMode.VOLUME -> level = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / volumeMax + (viewModel.boost - 1f)
-                                            else -> Unit
+                                            when (mode) {
+                                                DragMode.SEEK -> {
+                                                    seekStart = viewModel.state.value.positionMillis
+                                                    seekTarget = seekStart
+                                                }
+                                                DragMode.BRIGHTNESS -> level = activity?.currentWindowBrightness() ?: 0.5f
+                                                // 0..1 is the device volume; 1..2 is the software boost above it.
+                                                DragMode.VOLUME -> level = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / volumeMax + (viewModel.boost - 1f)
+                                                else -> Unit
+                                            }
+                                            gestureActive = mode != DragMode.NONE
+                                            if (gestureActive) controlsVisible = false
                                         }
-                                        gestureActive = mode != DragMode.NONE
-                                        if (gestureActive) controlsVisible = false
                                     }
-                                }
-                                when (mode) {
-                                    DragMode.SEEK -> {
-                                        val duration = latestPlayer.durationMillis
-                                        // A full-width swipe covers 90 seconds or a third of the video, whichever is longer.
-                                        val span = maxOf(90_000L, duration / 3) * settings.videoGestureSensitivity
-                                        seekTarget = (seekTarget + (delta.x / size.width * span).toLong()).coerceIn(0, duration)
-                                        seekThumbnailTime = seekTarget
-                                        feedback = GestureFeedback.Seek(seekTarget, seekTarget - seekStart, duration)
-                                    }
-                                    DragMode.BRIGHTNESS -> {
-                                        level = (level - delta.y / size.height * 1.4f * settings.videoGestureSensitivity).coerceIn(0.01f, 1f)
-                                        activity?.setWindowBrightness(level)
-                                        feedback = GestureFeedback.Level(
-                                            if (level < 0.4f) Icons.Rounded.BrightnessLow else Icons.Rounded.BrightnessHigh,
-                                            "Brightness ${(level * 100).roundToInt()}",
-                                            level,
-                                        )
-                                    }
-                                    DragMode.VOLUME -> {
-                                        level = (level - delta.y / size.height * 1.4f * settings.videoGestureSensitivity)
-                                            .coerceIn(0f, AndroidAudioEnhancementController.MAX_BOOST)
-                                        val steps = (level.coerceAtMost(1f) * volumeMax).roundToInt()
-                                        if (steps != audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)) {
-                                            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, steps, 0)
+                                    when (mode) {
+                                        DragMode.SEEK -> {
+                                            val duration = latestPlayer.durationMillis
+                                            // A full-width swipe covers 90 seconds or a third of the video, whichever is longer.
+                                            val span = maxOf(90_000L, duration / 3) * settings.videoGestureSensitivity
+                                            seekTarget = (seekTarget + (delta.x / size.width * span).toLong()).coerceIn(0, duration)
+                                            previewSecond = if (seekTarget > 0) seekTarget / 1000L else -1L
+                                            feedback = GestureFeedback.Seek(seekTarget, seekTarget - seekStart, duration)
                                         }
-                                        viewModel.setBoost(level.coerceAtLeast(1f))
-                                        feedback = GestureFeedback.Level(
-                                            if (steps == 0) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                                            "Volume ${(level * 100).roundToInt()}%",
-                                            level / AndroidAudioEnhancementController.MAX_BOOST,
-                                        )
+                                        DragMode.BRIGHTNESS -> {
+                                            level = (level - delta.y / size.height * 1.4f * settings.videoGestureSensitivity).coerceIn(0.01f, 1f)
+                                            activity?.setWindowBrightness(level)
+                                            feedback = GestureFeedback.Level(
+                                                if (level < 0.4f) Icons.Rounded.BrightnessLow else Icons.Rounded.BrightnessHigh,
+                                                "Brightness ${(level * 100).roundToInt()}",
+                                                level,
+                                            )
+                                        }
+                                        DragMode.VOLUME -> {
+                                            level = (level - delta.y / size.height * 1.4f * settings.videoGestureSensitivity)
+                                                .coerceIn(0f, AndroidAudioEnhancementController.MAX_BOOST)
+                                            val steps = (level.coerceAtMost(1f) * volumeMax).roundToInt()
+                                            if (steps != audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)) {
+                                                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, steps, 0)
+                                            }
+                                            viewModel.setBoost(level.coerceAtLeast(1f))
+                                            feedback = GestureFeedback.Level(
+                                                if (steps == 0) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                                "Volume ${(level * 100).roundToInt()}%",
+                                                level / AndroidAudioEnhancementController.MAX_BOOST,
+                                            )
+                                        }
+                                        else -> Unit
                                     }
-                                    else -> Unit
+                                    if (mode != DragMode.NONE) change.consume()
                                 }
-                                if (mode != DragMode.NONE) change.consume()
-                            }
-                        } while (event.changes.any { it.pressed })
-                        if (mode == DragMode.SEEK) viewModel.seekTo(seekTarget)
-                        if (mode != DragMode.NONE) gestureActive = false
+                            } while (event.changes.any { it.pressed })
+                            previewSecond = -1L
+                            if (mode == DragMode.SEEK) viewModel.seekTo(seekTarget)
+                            if (mode != DragMode.NONE) gestureActive = false
+                        }
+                    } finally {
+                        previewSecond = -1L
+                        gestureActive = false
                     }
                 },
         ) {
@@ -679,6 +690,7 @@ fun AdvancedVideoPlayer(
                         onToggle = viewModel::togglePlayback,
                         onPrevious = viewModel::previous,
                         onNext = viewModel::next,
+                        timeline = viewModel.state,
                         seekController = viewModel.seek,
                         onSkip = { seconds -> viewModel.seekBy(seconds * 1_000L) },
                         onToggleRemaining = { showRemaining = !showRemaining },
@@ -791,6 +803,7 @@ private const val DEFAULT_VIDEO_ASPECT = 16f / 9f
 @Composable
 private fun VideoControls(
     player: PlaybackUiState,
+    timeline: kotlinx.coroutines.flow.StateFlow<PlaybackUiState>,
     media: MediaItem?,
     aspect: VideoAspect,
     showRemaining: Boolean,
@@ -905,7 +918,7 @@ private fun VideoControls(
                     ) {
                         Image(
                             bitmap = bmp.asImageBitmap(),
-                            contentDescription = "Seek preview",
+                            contentDescription = stringResource(R.string.playback_ui_preview),
                             modifier = Modifier.size(width = 120.dp, height = 68.dp),
                             contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         )
@@ -919,7 +932,7 @@ private fun VideoControls(
                     border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = if (opaqueControls) 0.38f else 0.18f)),
                 ) {
                     Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
-                        VideoSeekBar(player, showRemaining, seekController, onToggleRemaining)
+                        VideoSeekBar(timeline, showRemaining, seekController, onToggleRemaining)
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             PlayerIconButton(Icons.Rounded.Lock, "Lock screen controls", onClick = onLock)
                             Spacer(Modifier.weight(1f))
@@ -952,12 +965,13 @@ private fun VideoMenuAction(
 
 @Composable
 private fun VideoSeekBar(
-    player: PlaybackUiState,
+    timeline: kotlinx.coroutines.flow.StateFlow<PlaybackUiState>,
     showRemaining: Boolean,
     seekController: dev.vimivo.playback.SeekController,
     onToggleRemaining: () -> Unit,
 ) {
-    val seekState by seekController.state.collectAsState()
+    val player by timeline.collectAsStateWithLifecycle()
+    val seekState by seekController.state.collectAsStateWithLifecycle()
     val displayedMillis = seekState.overrideMillis ?: player.positionMillis
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
@@ -1706,3 +1720,5 @@ private fun formatVideoBytes(bytes: Long): String = when {
     bytes >= 1_048_576 -> "%.1f MB".format(bytes / 1_048_576.0)
     else -> "${bytes / 1_024} KB"
 }
+
+private const val PREVIEW_DEBOUNCE_MILLIS = 80L

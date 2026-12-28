@@ -1,16 +1,17 @@
 //! Vimivo Desktop: Pure Rust Native Media Player for Windows and Linux using Slint.
 
+mod playback;
+use playback::{Control, Player, Update};
 use std::rc::Rc;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
-use vimivo_core::audio::{BassBoost, SpectrumVisualizer, StereoVirtualizer, VoiceClarity};
+use vimivo_core::ab_loop::AbLoop;
+use vimivo_core::audio::{BassBoost, StereoVirtualizer, VoiceClarity};
 use vimivo_core::db::VimivoDatabase;
 use vimivo_core::model::{LibraryQuery, QueueRepeatMode};
 use vimivo_core::queue::PlayQueue;
 use vimivo_core::vault::{VaultConfig, VaultManager};
 use vimivo_core::wifi_transfer::{WifiServerHandle, WifiTransferServer};
-use vimivo_core::ab_loop::AbLoop;
-use vimivo_core::diagnostics::MediaDiagnostics;
 
 slint::include_modules!();
 
@@ -92,6 +93,33 @@ fn main() -> Result<(), slint::PlatformError> {
         }
     };
 
+    let mut launch = None;
+    for path in std::env::args_os().skip(1) {
+        let Ok(file) = std::fs::canonicalize(path) else {
+            continue;
+        };
+        if !file.is_file() {
+            continue;
+        }
+        let Some(path) = file.to_str() else { continue };
+        let kind = match file
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_lowercase()
+            .as_str()
+        {
+            "mp3" | "flac" | "ogg" | "wav" | "m4a" | "opus" => vimivo_core::model::MediaKind::Audio,
+            "mp4" | "mkv" | "webm" | "mov" | "avi" | "m4v" => vimivo_core::model::MediaKind::Video,
+            _ => continue,
+        };
+        let title = file.file_stem().unwrap_or_default().to_string_lossy();
+        let item =
+            vimivo_core::model::MediaItem::new(path, path.to_owned(), title.into_owned(), kind);
+        if db.get_media_item(path).ok().flatten().is_some() || db.upsert_media_item(&item).is_ok() {
+            launch.get_or_insert(path.to_owned());
+        }
+    }
     let db_ref = Rc::new(Mutex::new(db));
     let queue_ref = Rc::new(Mutex::new(PlayQueue::new()));
 
@@ -105,16 +133,12 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let wifi_server_ref: Rc<Mutex<Option<WifiServerHandle>>> = Rc::new(Mutex::new(None));
 
-    struct DesktopPlaybackState {
-        position_millis: i64,
-        duration_millis: i64,
-    }
-
-    let playback_state_ref = Rc::new(Mutex::new(DesktopPlaybackState {
-        position_millis: 0,
-        duration_millis: 214_000,
+    let window = main_window.as_weak();
+    let player = Rc::new(Player::start(move || {
+        let _ = window.upgrade_in_event_loop(|w| w.invoke_refresh_player());
     }));
-
+    let position = Rc::new(std::cell::Cell::new(0_i64));
+    let opened = Rc::new(std::cell::Cell::new(false));
     let ab_loop_ref = Rc::new(Mutex::new(AbLoop::new()));
 
     // 3. Populate media list in UI
@@ -131,8 +155,11 @@ fn main() -> Result<(), slint::PlatformError> {
 
                 if let Ok(page) = db.query_media_items(&q) {
                     let mut queue = queue_ref.lock().unwrap();
-                    let ids: Vec<String> = page.items.iter().map(|item| item.id.0.clone()).collect();
-                    queue.replace(ids, 0);
+                    let ids: Vec<String> =
+                        page.items.iter().map(|item| item.id.0.clone()).collect();
+                    if search.is_empty() && queue.ids().is_empty() {
+                        queue.replace(ids, 0);
+                    }
 
                     let slint_rows: Vec<MediaRow> = page
                         .items
@@ -140,7 +167,10 @@ fn main() -> Result<(), slint::PlatformError> {
                         .map(|item| MediaRow {
                             id: item.id.0.into(),
                             title: item.title.into(),
-                            artist: item.artist.unwrap_or_else(|| "Unknown Artist".into()).into(),
+                            artist: item
+                                .artist
+                                .unwrap_or_else(|| "Unknown Artist".into())
+                                .into(),
                             album: item.album.unwrap_or_else(|| "Unknown Album".into()).into(),
                             duration: format_duration(item.duration_millis).into(),
                         })
@@ -155,139 +185,83 @@ fn main() -> Result<(), slint::PlatformError> {
 
     populate_list("");
 
-    // 4. Setup Callbacks
+    let load = {
+        let weak = main_window.as_weak();
+        let db = db_ref.clone();
+        let tx = player.tx.clone();
+        let ab = ab_loop_ref.clone();
+        let opened = opened.clone();
+        let position = position.clone();
+        Rc::new(move |id: String| {
+            let Some(window) = weak.upgrade() else { return };
+            if let Ok(Some(item)) = db.lock().unwrap().get_media_item(&id) {
+                if tx.send(Control::Open(item.uri)).is_err() {
+                    window.set_notice(
+                        "Player unavailable. Check the packaged libmpv library.".into(),
+                    );
+                    return;
+                }
+                *ab.lock().unwrap() = AbLoop::new();
+                window.set_ab_loop_active(false);
+                window.set_ab_loop_label("A-B Loop".into());
+                position.set(0);
+                window.set_progress(0.);
+                window.set_now_playing_title(item.title.into());
+                window.set_now_playing_artist(item.artist.unwrap_or_default().into());
+                opened.set(true);
+            }
+        })
+    };
     {
-        let window_weak = main_window.as_weak();
-        let queue_ref = Rc::clone(&queue_ref);
-        let db_ref = Rc::clone(&db_ref);
-
+        let q = queue_ref.clone();
+        let tx = player.tx.clone();
+        let load = load.clone();
+        let opened = opened.clone();
         main_window.on_play_pause_clicked(move || {
-            if let Some(window) = window_weak.upgrade() {
-                let is_playing = !window.get_is_playing();
-                window.set_is_playing(is_playing);
-
-                if is_playing {
-                    let queue = queue_ref.lock().unwrap();
-                    if let Some(id) = queue.current_id() {
-                        let db = db_ref.lock().unwrap();
-                        if let Ok(Some(item)) = db.get_media_item(id) {
-                            window.set_now_playing_title(item.title.into());
-                            window.set_now_playing_artist(item.artist.unwrap_or_default().into());
-                            window.set_total_time(format_duration(item.duration_millis).into());
-                        }
-                    }
-                }
+            if opened.get() {
+                let _ = tx.send(Control::Toggle);
+            } else if let Some(id) = q.lock().unwrap().current_id() {
+                load(id.to_owned());
             }
         });
     }
-
     {
-        let window_weak = main_window.as_weak();
-        let queue_ref = Rc::clone(&queue_ref);
-        let db_ref = Rc::clone(&db_ref);
-        let state_ref = Rc::clone(&playback_state_ref);
-
-        main_window.on_item_selected(move |selected_id| {
-            if let Some(window) = window_weak.upgrade() {
-                let mut queue = queue_ref.lock().unwrap();
-                if queue.jump_to_id(&selected_id) {
-                    let db = db_ref.lock().unwrap();
-                    if let Ok(Some(item)) = db.get_media_item(&selected_id) {
-                        let dur = item.duration_millis.unwrap_or(214_000);
-                        {
-                            let mut state = state_ref.lock().unwrap();
-                            state.position_millis = 0;
-                            state.duration_millis = dur;
-                        }
-                        window.set_now_playing_title(item.title.into());
-                        window.set_now_playing_artist(item.artist.unwrap_or_default().into());
-                        window.set_total_time(format_duration(item.duration_millis).into());
-                        window.set_is_playing(true);
-                        window.set_progress(0.0);
-                        window.set_current_time("00:00".into());
-                    }
-                }
+        let q = queue_ref.clone();
+        let load = load.clone();
+        main_window.on_item_selected(move |id| {
+            let mut q = q.lock().unwrap();
+            if !q.jump_to_id(&id) {
+                q.replace(vec![id.to_string()], 0);
             }
+            load(id.to_string());
         });
     }
-
     {
-        let window_weak = main_window.as_weak();
-        let queue_ref = Rc::clone(&queue_ref);
-        let db_ref = Rc::clone(&db_ref);
-        let state_ref = Rc::clone(&playback_state_ref);
-
+        let q = queue_ref.clone();
+        let load = load.clone();
         main_window.on_next_clicked(move || {
-            if let Some(window) = window_weak.upgrade() {
-                let mut queue = queue_ref.lock().unwrap();
-                if let Some(next_id) = queue.next().map(|s| s.to_string()) {
-                    let db = db_ref.lock().unwrap();
-                    if let Ok(Some(item)) = db.get_media_item(&next_id) {
-                        let dur = item.duration_millis.unwrap_or(214_000);
-                        {
-                            let mut state = state_ref.lock().unwrap();
-                            state.position_millis = 0;
-                            state.duration_millis = dur;
-                        }
-                        window.set_now_playing_title(item.title.into());
-                        window.set_now_playing_artist(item.artist.unwrap_or_default().into());
-                        window.set_total_time(format_duration(item.duration_millis).into());
-                        window.set_is_playing(true);
-                        window.set_progress(0.0);
-                        window.set_current_time("00:00".into());
-                    }
-                }
+            if let Some(id) = q.lock().unwrap().next() {
+                load(id.to_owned());
             }
         });
     }
-
     {
-        let window_weak = main_window.as_weak();
-        let queue_ref = Rc::clone(&queue_ref);
-        let db_ref = Rc::clone(&db_ref);
-        let state_ref = Rc::clone(&playback_state_ref);
-
+        let q = queue_ref.clone();
+        let load = load.clone();
         main_window.on_previous_clicked(move || {
-            if let Some(window) = window_weak.upgrade() {
-                let mut queue = queue_ref.lock().unwrap();
-                if let Some(prev_id) = queue.previous().map(|s| s.to_string()) {
-                    let db = db_ref.lock().unwrap();
-                    if let Ok(Some(item)) = db.get_media_item(&prev_id) {
-                        let dur = item.duration_millis.unwrap_or(214_000);
-                        {
-                            let mut state = state_ref.lock().unwrap();
-                            state.position_millis = 0;
-                            state.duration_millis = dur;
-                        }
-                        window.set_now_playing_title(item.title.into());
-                        window.set_now_playing_artist(item.artist.unwrap_or_default().into());
-                        window.set_total_time(format_duration(item.duration_millis).into());
-                        window.set_is_playing(true);
-                        window.set_progress(0.0);
-                        window.set_current_time("00:00".into());
-                    }
-                }
+            if let Some(id) = q.lock().unwrap().previous() {
+                load(id.to_owned());
             }
         });
     }
-
-    // Timeline Progress Seek Callback
     {
-        let window_weak = main_window.as_weak();
-        let state_ref = Rc::clone(&playback_state_ref);
-
-        main_window.on_progress_seeked(move |fraction_percent| {
-            if let Some(window) = window_weak.upgrade() {
-                let mut state = state_ref.lock().unwrap();
-                let dur = state.duration_millis;
-                if dur > 0 {
-                    let new_pos = ((fraction_percent as f64 / 100.0) * dur as f64).round() as i64;
-                    let clamped = new_pos.clamp(0, dur);
-                    state.position_millis = clamped;
-                    window.set_current_time(format_duration(Some(clamped)).into());
-                }
-            }
+        let tx = player.tx.clone();
+        main_window.on_progress_seeked(move |percent| {
+            let _ = tx.send(Control::Seek(percent));
         });
+    }
+    if let Some(id) = launch {
+        main_window.invoke_item_selected(id.into());
     }
 
     {
@@ -456,7 +430,11 @@ fn main() -> Result<(), slint::PlatformError> {
                         .unwrap_or_else(|| std::env::temp_dir().join("vimivo_wifi_transfers"));
                     let _ = std::fs::create_dir_all(&transfer_dir);
                     // Bind to loopback by default in prototype mode until LAN pairing token UI exists
-                    if let Ok(server) = WifiTransferServer::start("127.0.0.1:0", "Vimivo Desktop".into(), transfer_dir) {
+                    if let Ok(server) = WifiTransferServer::start(
+                        "127.0.0.1:0",
+                        "Vimivo Desktop".into(),
+                        transfer_dir,
+                    ) {
                         let url = format!("http://127.0.0.1:{}", server.port);
                         window.set_wifi_server_active(true);
                         window.set_wifi_server_url(url.into());
@@ -467,106 +445,86 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // Decoder Mode Callback
     {
-        let window_weak = main_window.as_weak();
+        let tx = player.tx.clone();
+        main_window.on_volume_changed(move |v| {
+            let _ = tx.send(Control::Volume(v));
+        });
+    }
+    {
+        let weak = main_window.as_weak();
+        let tx = player.tx.clone();
         main_window.on_decoder_mode_toggled(move || {
-            if let Some(window) = window_weak.upgrade() {
-                let current = window.get_decoder_mode();
-                let next = match current.as_str() {
-                    "HW+" => "HW",
-                    "HW" => "SW",
-                    _ => "HW+",
+            if let Some(w) = weak.upgrade() {
+                let (label, mode) = if w.get_decoder_mode() == "Auto" {
+                    ("Software", "no")
+                } else {
+                    ("Auto", "auto-safe")
                 };
-                window.set_decoder_mode(next.into());
+                if tx.send(Control::Decoder(mode)).is_ok() {
+                    w.set_decoder_mode(label.into());
+                }
             }
         });
     }
-
-    // Volume Callback
     {
-        main_window.on_volume_changed(move |_vol| {
-            // Volume updated (with pure Rust soft-knee limiter active for > 100%)
-        });
-    }
-
-    // A-B Loop Callback
-    {
-        let window_weak = main_window.as_weak();
-        let ab_ref = Rc::clone(&ab_loop_ref);
-        let state_ref = Rc::clone(&playback_state_ref);
-
+        let weak = main_window.as_weak();
+        let ab = ab_loop_ref.clone();
+        let position = position.clone();
         main_window.on_ab_loop_clicked(move || {
-            if let Some(window) = window_weak.upgrade() {
-                let current_pos = {
-                    let state = state_ref.lock().unwrap();
-                    state.position_millis
-                };
-                let mut ab = ab_ref.lock().unwrap();
-                let _ = ab.step(current_pos);
-                window.set_ab_loop_label(ab.button_label().into());
-                window.set_ab_loop_active(ab.is_active());
+            if let Some(w) = weak.upgrade() {
+                let mut ab = ab.lock().unwrap();
+                ab.step(position.get());
+                w.set_ab_loop_label(ab.button_label().into());
+                w.set_ab_loop_active(ab.is_active());
             }
         });
     }
-
-    // Stats for Nerds Callback
     {
-        let window_weak = main_window.as_weak();
-
+        let weak = main_window.as_weak();
         main_window.on_toggle_stats_dialog(move || {
-            if let Some(window) = window_weak.upgrade() {
-                let current = window.get_show_stats_dialog();
-                if !current {
-                    let diag = MediaDiagnostics::default();
-                    window.set_stats_video(diag.video_summary().into());
-                    window.set_stats_audio(diag.audio_summary().into());
-                    window.set_stats_bitrate(diag.bitrate_summary().into());
-                    window.set_stats_dropped(diag.dropped_frames_summary().into());
-                    window.set_stats_buffer(diag.buffer_summary().into());
-                }
-                window.set_show_stats_dialog(!current);
+            if let Some(w) = weak.upgrade() {
+                w.set_show_stats_dialog(!w.get_show_stats_dialog());
             }
         });
     }
-
-    // The Slint timer calls this only during simulated playback.
     {
-        let window_weak = main_window.as_weak();
-        let mut visualizer = SpectrumVisualizer::new(16);
-        let mut phase = 0.0f32;
-
-        main_window.on_advance_preview(move || {
-            let Some(window) = window_weak.upgrade() else {
-                return;
-            };
-            phase += 0.15;
-            {
-                let mut state = playback_state_ref.lock().unwrap();
-                let duration = state.duration_millis;
-                if duration > 0 {
-                    state.position_millis += 33;
-                    if let Some(start) = ab_loop_ref.lock().unwrap().check_loop(state.position_millis) {
-                        state.position_millis = start;
+        let weak = main_window.as_weak();
+        main_window.on_refresh_player(move || {
+            let Some(w) = weak.upgrade() else { return };
+            while let Ok(event) = player.rx.try_recv() {
+                match event {
+                    Update::Error(error) => {
+                        w.set_notice(error.into());
+                        w.set_is_playing(false);
+                        opened.set(false);
                     }
-                    state.position_millis = state.position_millis.min(duration);
-                    let progress = (state.position_millis as f32 / duration as f32 * 100.0).clamp(0.0, 100.0);
-                    window.set_progress(progress);
-                    window.set_current_time(format_duration(Some(state.position_millis)).into());
+                    Update::End => {
+                        w.set_is_playing(false);
+                        opened.set(false);
+                        if let Some(id) = queue_ref.lock().unwrap().next() {
+                            load(id.to_owned());
+                        }
+                    }
+                    Update::Time(pos, duration, playing) => {
+                        position.set(pos);
+                        w.set_notice("".into());
+                        w.set_is_playing(playing);
+                        w.set_current_time(format_duration(Some(pos)).into());
+                        w.set_total_time(format_duration(Some(duration)).into());
+                        if duration > 0 {
+                            w.set_progress(100. * pos as f32 / duration as f32);
+                            if let Some(start) = ab_loop_ref.lock().unwrap().check_loop(pos) {
+                                let _ = player
+                                    .tx
+                                    .send(Control::Seek(100. * start as f32 / duration as f32));
+                            }
+                        }
+                    }
                 }
             }
-
-            let mut samples = [0.0f32; 512];
-            for (i, sample) in samples.iter_mut().enumerate() {
-                let t = i as f32 / 512.0;
-                *sample = ((t * 8.0 + phase).sin() * 0.6 + (t * 22.0 - phase * 1.5).cos() * 0.4).abs();
-            }
-            let bands = visualizer.process_samples(&samples);
-            let model = Rc::new(slint::VecModel::from(bands.to_vec()));
-            window.set_spectrum_bars(model.into());
         });
     }
-
     println!("Starting Vimivo Desktop Player (Rust + Slint)...");
     main_window.run()
 }

@@ -1,0 +1,18 @@
+{
+  "result": "Passed",
+  "totalTestCount": 95,
+  "passedTests": 95,
+  "failedTests": 0,
+  "skippedTests": 0,
+  "simulator": {
+    "modelName": "iPhone 17",
+    "osVersion": "26.5",
+    "architecture": "arm64",
+    "platform": "iOS Simulator"
+  },
+  "AudioEffectsTests/testABoostToTwiceTheVolumeDoublesTheLevel()": "Passed",
+  "AudioEffectsTests/testFinalizingAudioTapsReleasesTheController()": "Passed",
+  "FormatSupportTests/testMatroskaAdvancesUsingMpv()": "Passed",
+  "IOSDatabaseTests/testQueueIndexFollowsOnlyTheSavedOrder()": "Passed",
+  "TrackSwitchingTests/testSelectingTheSecondAudioTrackChangesTheTonePlayed()": "Passed"
+}

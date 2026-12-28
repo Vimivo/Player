@@ -1,0 +1,14 @@
+{
+  "slices": {
+    "ios-arm64": {
+      "lgpl_2_1": true,
+      "mpv_exported": true
+    },
+    "ios-arm64-simulator": {
+      "lgpl_2_1": true,
+      "mpv_exported": true
+    }
+  },
+  "result": "pass",
+  "failures": []
+}

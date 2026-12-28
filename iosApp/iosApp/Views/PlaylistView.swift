@@ -219,8 +219,7 @@ public struct PlaylistDetailView: View {
     }
 
     private func loadItems() {
-        let all = IOSDatabase.shared.getAllMediaItems()
-        let dict = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
+        let dict = IOSDatabase.shared.mediaItemsByID(playlist.mediaIds)
         items = playlist.mediaIds.compactMap { dict[$0] }
     }
 

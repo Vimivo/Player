@@ -48,6 +48,13 @@ val fetchAndroidMedia by tasks.registering(Exec::class) {
     )
 }
 
+// Local and direct-download APKs may target one ABI. CI and Play bundles retain all supported ABIs.
+val supportedAbis = setOf("arm64-v8a", "armeabi-v7a", "x86_64")
+val apkAbis = providers.gradleProperty("vimivo.apkAbi").orNull?.let { abi ->
+    require(abi in supportedAbis) { "vimivo.apkAbi must be one of $supportedAbis" }
+    setOf(abi)
+} ?: supportedAbis
+
 android {
     namespace = "dev.vimivo.app"
     compileSdk = 36
@@ -60,7 +67,7 @@ android {
         versionCode = providers.gradleProperty("vimivo.versionCode").orElse("1").get().toInt()
         versionName = providers.gradleProperty("vimivo.versionName").orElse("1.0.0").get()
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk { abiFilters += setOf("arm64-v8a", "armeabi-v7a", "x86_64") }
+        ndk { abiFilters += apkAbis }
         externalNativeBuild { cmake { arguments += "-DVIMIVO_ANDROID_MEDIA=${androidMediaDir.absolutePath}" } }
     }
 
@@ -129,6 +136,7 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.datastore.preferences)
     implementation(libs.koin.android)
     implementation(libs.koin.compose.viewmodel)
