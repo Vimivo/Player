@@ -272,8 +272,9 @@ internal fun VimivoTimeline(
                                 abChange(dragging.range)
                                 abDrag = null
                             } else {
-                                millisAt(x)?.let { seek.dragTo(it, monotonicMillis()) }
-                                seek.dragEnd(monotonicMillis())
+                                val target = millisAt(x)
+                                if (target != null && latestEnabled) seek.seekTo(target, monotonicMillis())
+                                else seek.dragCancel(monotonicMillis())
                             }
                         },
                         onCancel = {
@@ -306,10 +307,10 @@ internal fun VimivoTimeline(
         }
         val tipMillis = seekState.scrubMillis ?: pressedMillis ?: hoverX?.let(::millisAt)
         val anchor = hoverAnchor
-        val showPreview = abDrag == null && (hovered || scrubbing)
+        val showPreview = enabled && abDrag == null && (hovered || scrubbing)
         if (showPreview && tipMillis != null && anchor != null) {
             androidx.compose.runtime.key(playback.sessionId) {
-                TimelineTooltip(anchor, tipMillis, chapterAt(playback.chapters, tipMillis), preview)
+                TimelineTooltip(anchor, tipMillis, chapterAt(playback.chapters, tipMillis), if (scrubbing) null else preview)
             }
         }
     }
@@ -330,28 +331,29 @@ private suspend fun PointerInputScope.handleTimelinePointer(
     down.consume()
     onPress(down.position.x, down.position.y)
     var dragging = false
+    var completed = false
     try {
         var tracking = true
         while (tracking) {
             val event = awaitPointerEvent()
             val change = event.changes.firstOrNull { it.id == down.id }
-            if (change == null) {
+            if (change == null || !isEnabled()) {
                 tracking = false
             } else {
                 val x = change.position.x
                 val y = change.position.y
-                if (!dragging && abs(x - down.position.x) >= DESKTOP_DRAG_THRESHOLD_PX) {
+                if (!dragging && startsTimelineDrag(change.pressed, x - down.position.x, density)) {
                     dragging = true
                     onDragStart(x)
                 }
                 if (!change.pressed) {
                     change.consume()
                     if (dragging) {
-                        dragging = false
                         onRelease(x)
                     } else {
                         onTap(x)
                     }
+                    completed = true
                     tracking = false
                 } else if (dragging) {
                     change.consume()
@@ -362,7 +364,7 @@ private suspend fun PointerInputScope.handleTimelinePointer(
             }
         }
     } finally {
-        if (dragging) onCancel()
+        if (!completed) onCancel()
     }
 }
 
@@ -420,7 +422,8 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTimeline(frame:
     if (frame.region.pointA != null) drawAbRange(frame.region, ::x, top, trackHeight)
     val played = TimelineGeometry.xAt(frame.positionMillis, start, width, total, frame.rightToLeft)
     span(PlayerPalette.trackPlayed, played)
-    frame.playback.chapters.drop(1).forEach { chapter ->
+    frame.playback.chapters.forEachIndexed { index, chapter ->
+        if (index == 0) return@forEachIndexed
         drawRect(
             Color.Black.copy(alpha = 0.55f),
             Offset(x(chapter.startPositionMillis), top),
@@ -635,7 +638,8 @@ internal const val PASSIVE_AUDIO_REDRAW_MILLIS = 125L
 internal const val PASSIVE_VIDEO_REDRAW_MILLIS = 100L
 private const val MAX_TIMELINE_REDRAW_MILLIS = 250L
 private val HIT_HEIGHT = 28.dp
-private const val DESKTOP_DRAG_THRESHOLD_PX = 3f
+internal fun startsTimelineDrag(pressed: Boolean, distancePx: Float, density: Float): Boolean =
+    pressed && abs(distancePx) >= 3f * density
 private val AB_HIT_RADIUS = 8.dp
 private const val MIN_REGION_PX = 2f
 private const val AB_CAP_WIDTH_PX = 2f

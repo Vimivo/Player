@@ -74,6 +74,8 @@ export component AppWindow inherits Window {
     callback item-selected(string);
     callback search-changed(string);
     callback progress-seeked(float);
+    callback progress-released(float);
+    in property <bool> seek-enabled: false;
     callback volume-changed(float);
     callback decoder-mode-toggled();
 
@@ -581,16 +583,18 @@ export component AppWindow inherits Window {
                             spacing: 8px;
                             alignment: center;
 
-                            Text { text: root.current-time; font-size: 11px; font-weight: 600; color: #64748b; vertical-alignment: center; }
+                            Text { text: root.current-time; font-size: 12px; font-weight: 500; color: #94a3b8; vertical-alignment: center; }
                             Slider {
                                 accessible-label: "Playback position";
+                                enabled: root.seek-enabled;
                                 value <=> root.progress;
                                 minimum: 0.0;
                                 maximum: 100.0;
                                 horizontal-stretch: 1;
                                 changed(val) => { root.progress-seeked(val); }
+                                released(val) => { root.progress-released(val); }
                             }
-                            Text { text: root.total-time; font-size: 11px; font-weight: 600; color: #64748b; vertical-alignment: center; }
+                            Text { text: root.total-time; font-size: 12px; font-weight: 500; color: #94a3b8; vertical-alignment: center; }
                         }
                     }
 

@@ -6,6 +6,14 @@ import kotlin.test.assertNull
 
 class TimelineRedrawIntervalTest {
     @Test
+    fun releaseNeverStartsAPreviewAndDragThresholdScalesWithDisplay() {
+        assertEquals(false, startsTimelineDrag(false, 100f, 1f))
+        assertEquals(false, startsTimelineDrag(true, 5f, 2f))
+        assertEquals(true, startsTimelineDrag(true, -6f, 2f))
+        assertEquals(true, startsTimelineDrag(true, 3f, 1f))
+    }
+
+    @Test
     fun limitsPassiveAudioRedrawsWithoutSlowingPointerInteraction() {
         assertEquals(125L, timelineRedrawInterval(30_000L, 800f, 1f, minimumMillis = PASSIVE_AUDIO_REDRAW_MILLIS))
         assertEquals(100L, timelineRedrawInterval(30_000L, 800f, 1f, minimumMillis = PASSIVE_VIDEO_REDRAW_MILLIS))

@@ -27,3 +27,11 @@ Linux ARM64 in a Debian Bookworm container passed 76 core tests and the [MP3 clo
 A development executable linked for x86_64-pc-windows-gnu. Windows playback, Linux desktop video presentation, installers, hardware decoder selection, GPU memory, physical phones and a full keyboard and screen reader walkthrough remain unverified.
 
 The second Compose run also stopped after the playback position advanced from 682137 to 697374 ms while the frame count remained 19501. The updated collector continues collecting memory samples across frame stalls and reports failure at completion. A stopped playback clock aborts the run.
+
+## Release blockers from the two-hour test
+
+**Failed.** The packaged macOS Compose app with VIMIVO_HWDEC=videotoolbox ran for 7200.05 seconds. The [direct run](evidence/native-preview/direct.csv) reached 7178.213 seconds of media time but 455 of 477 intervals had no frame progress. Only 6624 presentations were counted. Window visibility was uncontrolled. The evidence cannot distinguish occlusion from a renderer failure or confirm that the requested decoder stayed active.
+
+RSS peaked at 250.12 MiB and ended at 79.38 MiB. The first and last 40 samples had median RSS of 149.54 and 76.44 MiB. Threads ranged from 50 to 57 and numeric file descriptors stayed at 99. No sustained RSS growth was apparent under this workload. Continuous rendering and GPU resource retention remain unverified.
+
+The [default run](evidence/native-preview/full.csv) recorded 1491 seconds before a fatal SIGBUS in bundled libmpv. The JVM native stack included mp_image_pool_get_no_alloc, mp_image_pool_get, mp_image_hw_download and receive_frame. The sampler's lsof failure followed process loss. The stack identifies the crash site only. Keep the release blocked pending reproduction with decoder and window visibility logging, a software decoder control, and continuous foreground rendering for two hours after a fix. Neither run tested the separate SwiftUI preview.

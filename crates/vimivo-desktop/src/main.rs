@@ -18,10 +18,14 @@ slint::include_modules!();
 fn format_duration(millis: Option<i64>) -> String {
     match millis {
         Some(ms) => {
-            let total_sec = ms / 1000;
+            let total_sec = ms.max(0) / 1000;
             let m = total_sec / 60;
             let s = total_sec % 60;
-            format!("{:02}:{:02}", m, s)
+            if m >= 60 {
+                format!("{}:{:02}:{:02}", m / 60, m % 60, s)
+            } else {
+                format!("{:02}:{:02}", m, s)
+            }
         }
         None => "--:--".to_string(),
     }
@@ -185,7 +189,11 @@ fn main() -> Result<(), slint::PlatformError> {
 
     populate_list("");
 
+    let seek_timer = Rc::new(slint::Timer::default());
+    let length = Rc::new(std::cell::Cell::new(0_i64));
     let load = {
+        let timer = seek_timer.clone();
+        let duration = length.clone();
         let weak = main_window.as_weak();
         let db = db_ref.clone();
         let tx = player.tx.clone();
@@ -205,6 +213,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 window.set_ab_loop_active(false);
                 window.set_ab_loop_label("A-B Loop".into());
                 position.set(0);
+                timer.stop();
+                duration.set(0);
+                window.set_seek_enabled(false);
+                window.set_current_time("00:00".into());
+                window.set_total_time("--:--".into());
                 window.set_progress(0.);
                 window.set_now_playing_title(item.title.into());
                 window.set_now_playing_artist(item.artist.unwrap_or_default().into());
@@ -256,8 +269,31 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let tx = player.tx.clone();
+        let timer = seek_timer.clone();
+        let duration = length.clone();
+        let weak = main_window.as_weak();
         main_window.on_progress_seeked(move |percent| {
-            let _ = tx.send(Control::Seek(percent));
+            if let Some(w) = weak.upgrade() {
+                let target = (duration.get() as f64 * percent as f64 / 100.).round() as i64;
+                w.set_current_time(format_duration(Some(target)).into());
+            }
+            // Accessibility actions can change the value without a release.
+            let sender = tx.clone();
+            timer.start(
+                slint::TimerMode::SingleShot,
+                std::time::Duration::from_millis(220),
+                move || {
+                    let _ = sender.send(Control::Seek(percent));
+                },
+            );
+        });
+        let timer = seek_timer.clone();
+        let sender = player.tx.clone();
+        main_window.on_progress_released(move |percent| {
+            if timer.running() {
+                timer.stop();
+                let _ = sender.send(Control::Seek(percent));
+            }
         });
     }
     if let Some(id) = launch {
@@ -495,11 +531,15 @@ fn main() -> Result<(), slint::PlatformError> {
             while let Ok(event) = player.rx.try_recv() {
                 match event {
                     Update::Error(error) => {
+                        seek_timer.stop();
+                        w.set_seek_enabled(false);
                         w.set_notice(error.into());
                         w.set_is_playing(false);
                         opened.set(false);
                     }
                     Update::End => {
+                        seek_timer.stop();
+                        w.set_seek_enabled(false);
                         w.set_is_playing(false);
                         opened.set(false);
                         if let Some(id) = queue_ref.lock().unwrap().next() {
@@ -510,6 +550,11 @@ fn main() -> Result<(), slint::PlatformError> {
                         position.set(pos);
                         w.set_notice("".into());
                         w.set_is_playing(playing);
+                        length.set(duration);
+                        w.set_seek_enabled(duration > 0);
+                        if seek_timer.running() {
+                            continue;
+                        }
                         w.set_current_time(format_duration(Some(pos)).into());
                         w.set_total_time(format_duration(Some(duration)).into());
                         if duration > 0 {
@@ -527,4 +572,19 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     println!("Starting Vimivo Desktop Player (Rust + Slint)...");
     main_window.run()
+}
+
+#[cfg(test)]
+mod time_tests {
+    #[test]
+    fn player_clock_boundaries() {
+        for (input, expected) in [
+            (None, "--:--"),
+            (Some(-1), "00:00"),
+            (Some(3599999), "59:59"),
+            (Some(3600000), "1:00:00"),
+        ] {
+            assert_eq!(super::format_duration(input), expected);
+        }
+    }
 }

@@ -613,11 +613,14 @@ class MpvPlayerEngine : PlayerEngine {
     /** True while the window system animates a fullscreen change and would ignore another one. */
     internal fun windowTransitioning(): Boolean = renderer?.windowTransitioning() == true
 
-    // Keep AUTO compatible with software filters. Explicit hardware preference uses
-    // direct frames on a Mac with a renderer and switches locally for snapshots.
+    // Avoid the hardware download path that crashed during the macOS soak.
     private fun hwdecValue(mode: HardwareAccelerationMode): String = when (mode) {
         HardwareAccelerationMode.AUTO ->
-            if (desktopPlatform == DesktopPlatform.MACOS) "videotoolbox-copy" else "auto-safe"
+            when {
+                desktopPlatform != DesktopPlatform.MACOS -> "auto-safe"
+                videoSurface != null -> "videotoolbox"
+                else -> "no"
+            }
         HardwareAccelerationMode.SOFTWARE -> "no"
         HardwareAccelerationMode.HARDWARE_PREFERRED -> when (desktopPlatform) {
             DesktopPlatform.MACOS -> if (videoSurface != null) "videotoolbox" else "videotoolbox-copy"
