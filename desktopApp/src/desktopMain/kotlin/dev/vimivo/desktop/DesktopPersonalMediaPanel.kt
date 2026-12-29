@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -77,78 +79,285 @@ internal fun DesktopPlaylistsPanel(
     onExportM3u: ((String, java.io.File) -> Unit)? = null,
     onImportM3u: ((java.io.File) -> Unit)? = null,
 ) {
+    val colors = MaterialTheme.colorScheme
     var newName by remember { mutableStateOf("") }
     var pendingDelete by remember { mutableStateOf<String?>(null) }
-    val mediaById = state.personalMedia
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(newName, { newName = it }, label = { Text("Playlist name") }, singleLine = true)
-        Button(
-            enabled = newName.isNotBlank(),
-            onClick = { onCreate(newName); newName = "" },
-        ) { Text("Create") }
-        if (onImportM3u != null) {
-            OutlinedButton(onClick = { chooseM3uFile()?.let(onImportM3u) }) { Text("Import M3U") }
+    var renamingId by remember { mutableStateOf<String?>(null) }
+    // Resolve playlist items from personalMedia AND local indexed audio/video so tracks always display richly.
+    val mediaById = remember(state.personalMedia, state.audio, state.video) {
+        buildMap {
+            state.audio.forEach { put(it.id, it) }
+            state.video.forEach { put(it.id, it) }
+            putAll(state.personalMedia)
         }
     }
-    if (state.playlists.isEmpty()) Text("No playlists yet. Create one, then add media from Music or Videos.")
-    LazyColumn(Modifier.fillMaxWidth().heightIn(max = 360.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+
+    // Sleek Create & Import header bar
+    Surface(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+        color = colors.surfaceContainerLow,
+        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = newName,
+                onValueChange = { newName = it },
+                placeholder = { Text("New playlist name…") },
+                singleLine = true,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                modifier = Modifier.weight(1f),
+            )
+            Surface(
+                onClick = {
+                    if (newName.isNotBlank()) {
+                        onCreate(newName.trim())
+                        newName = ""
+                    }
+                },
+                enabled = newName.isNotBlank(),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                color = if (newName.isNotBlank()) colors.primary else colors.surfaceContainerHigh,
+                contentColor = if (newName.isNotBlank()) colors.onPrimary else colors.onSurfaceVariant,
+                border = androidx.compose.foundation.BorderStroke(
+                    1.dp,
+                    if (newName.isNotBlank()) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.28f) else colors.outlineVariant,
+                ),
+            ) {
+                Text(
+                    "+ Create Playlist",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
+                )
+            }
+            if (onImportM3u != null) {
+                OutlinedButton(
+                    onClick = { chooseM3uFile()?.let(onImportM3u) },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                ) { Text("Import M3U") }
+            }
+        }
+    }
+
+    if (state.playlists.isEmpty()) {
+        Surface(
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+            color = colors.surfaceContainerLow,
+            border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text("No playlists yet", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
+                Text(
+                    "Create a playlist above, then add songs or videos from your library.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
+    LazyColumn(
+        Modifier.fillMaxWidth().heightIn(max = 640.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
         items(state.playlists, key = { it.id }) { playlist ->
             var editedName by remember(playlist.id, playlist.name) { mutableStateOf(playlist.name) }
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(editedName, { editedName = it }, modifier = Modifier.weight(1f), singleLine = true)
-                        OutlinedButton(onClick = { onRename(playlist.id, editedName) }, enabled = editedName.isNotBlank()) { Text("Rename") }
+            val resolvedItems = remember(playlist.items, mediaById) { playlist.items.mapNotNull(mediaById::get) }
+            val totalMillis = remember(resolvedItems) { resolvedItems.sumOf { it.durationMillis ?: 0L } }
+            val coverArtwork = resolvedItems.firstOrNull { !it.artworkUri.isNullOrBlank() }?.artworkUri
+
+            Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                color = colors.surfaceContainerLow,
+                border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Playlist Header: Cover art + Title & Meta + Clean Action Controls
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        DesktopArtwork(coverArtwork, playlist.name, 56.dp, cornerRadius = 12.dp)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            if (renamingId == playlist.id) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedTextField(
+                                        value = editedName,
+                                        onValueChange = { editedName = it },
+                                        singleLine = true,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Button(
+                                        onClick = {
+                                            if (editedName.isNotBlank()) onRename(playlist.id, editedName.trim())
+                                            renamingId = null
+                                        },
+                                        enabled = editedName.isNotBlank(),
+                                    ) { Text("Save") }
+                                    TextButton(onClick = { renamingId = null }) { Text("Cancel") }
+                                }
+                            } else {
+                                Text(
+                                    playlist.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    buildString {
+                                        append("${playlist.items.size} ${if (playlist.items.size == 1) "item" else "items"}")
+                                        if (totalMillis > 0L) append(" · ${dev.vimivo.desktop.player.ui.playerClock(totalMillis)}")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        // Compact, uncluttered action row
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Surface(
+                                onClick = { if (playlist.items.isNotEmpty()) onPlay(playlist.id) },
+                                enabled = playlist.items.isNotEmpty(),
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                                color = colors.primary,
+                                contentColor = colors.onPrimary,
+                                border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color.White.copy(alpha = 0.28f)),
+                            ) {
+                                Text(
+                                    "Play",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                )
+                            }
+                            if (onShufflePlay != null) {
+                                OutlinedButton(
+                                    onClick = { onShufflePlay(playlist.id) },
+                                    enabled = playlist.items.isNotEmpty(),
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                                ) { Text("Shuffle") }
+                            }
+                            if (onPlayNext != null) {
+                                TextButton(
+                                    onClick = { onPlayNext(playlist.id) },
+                                    enabled = playlist.items.isNotEmpty(),
+                                ) { Text("Play Next") }
+                            }
+                            if (onAddToQueue != null) {
+                                OutlinedButton(
+                                    onClick = { onAddToQueue(playlist.id) },
+                                    enabled = playlist.items.isNotEmpty(),
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                                ) { Text("+ Queue") }
+                            }
+                            TextButton(onClick = { renamingId = if (renamingId == playlist.id) null else playlist.id }) {
+                                Text("Rename")
+                            }
+                            TextButton(onClick = { onDuplicate(playlist.id) }) { Text("Duplicate") }
+                            if (onExportM3u != null) {
+                                TextButton(onClick = { saveM3uFile(playlist.name)?.let { file -> onExportM3u(playlist.id, file) } }) {
+                                    Text("Export")
+                                }
+                            }
+                            TextButton(onClick = { pendingDelete = playlist.id }) {
+                                Text("Delete", color = colors.error)
+                            }
+                        }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onPlay(playlist.id) }, enabled = playlist.items.isNotEmpty()) { Text("Play All") }
-                        if (onShufflePlay != null) {
-                            OutlinedButton(onClick = { onShufflePlay(playlist.id) }, enabled = playlist.items.isNotEmpty()) { Text("Shuffle") }
-                        }
-                        if (onPlayNext != null) {
-                            OutlinedButton(onClick = { onPlayNext(playlist.id) }, enabled = playlist.items.isNotEmpty()) { Text("Play Next") }
-                        }
-                        if (onAddToQueue != null) {
-                            OutlinedButton(onClick = { onAddToQueue(playlist.id) }, enabled = playlist.items.isNotEmpty()) { Text("+ Queue") }
-                        }
-                        if (onExportM3u != null) {
-                            OutlinedButton(onClick = { saveM3uFile(playlist.name)?.let { file -> onExportM3u(playlist.id, file) } }) {
-                                Text("Export…")
+
+                    // Clean Track List inside Playlist
+                    if (playlist.items.isNotEmpty()) {
+                        androidx.compose.material3.HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.4f))
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            playlist.items.forEachIndexed { index, mediaId ->
+                                val media = mediaById[mediaId]
+                                Surface(
+                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                                    color = colors.surfaceContainer.copy(alpha = 0.55f),
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            "${index + 1}",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = colors.onSurfaceVariant,
+                                            modifier = Modifier.width(20.dp),
+                                        )
+                                        DesktopArtwork(media?.artworkUri, media?.title ?: "?", 34.dp, cornerRadius = 7.dp)
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                media?.title ?: "Unavailable media",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                                                color = if (media != null) colors.onSurface else colors.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            val meta = listOfNotNull(media?.artist, media?.album).filter { it.isNotBlank() }.joinToString(" · ")
+                                            if (meta.isNotEmpty()) {
+                                                Text(
+                                                    meta,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = colors.onSurfaceVariant,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                            }
+                                        }
+                                        media?.durationMillis?.takeIf { it > 0 }?.let { dur ->
+                                            Text(
+                                                dev.vimivo.desktop.player.ui.playerClock(dur),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.onSurfaceVariant,
+                                            )
+                                        }
+                                        if (media != null && onPlayMedia != null) {
+                                            TextButton(onClick = {
+                                                onPlayMedia(resolvedItems, resolvedItems.indexOf(media).coerceAtLeast(0))
+                                            }) { Text("Play") }
+                                        }
+                                        if (media != null && onPlayMediaNext != null) {
+                                            TextButton(onClick = { onPlayMediaNext(media) }) { Text("Next") }
+                                        }
+                                        if (media != null && onAddMediaToQueue != null) {
+                                            TextButton(onClick = { onAddMediaToQueue(media) }) { Text("+Q") }
+                                        }
+                                        TextButton(
+                                            onClick = { onMove(playlist.id, mediaId, index - 1) },
+                                            enabled = index > 0,
+                                            modifier = Modifier.semantics { contentDescription = "Move ${media?.title ?: "track"} up in playlist" },
+                                        ) { Text("↑") }
+                                        TextButton(
+                                            onClick = { onMove(playlist.id, mediaId, index + 1) },
+                                            enabled = index < playlist.items.lastIndex,
+                                            modifier = Modifier.semantics { contentDescription = "Move ${media?.title ?: "track"} down in playlist" },
+                                        ) { Text("↓") }
+                                        TextButton(
+                                            onClick = { onRemove(playlist.id, mediaId) },
+                                            modifier = Modifier.semantics { contentDescription = "Remove ${media?.title ?: "track"} from playlist" },
+                                        ) { Text("×", color = colors.onSurfaceVariant) }
+                                    }
+                                }
                             }
-                        }
-                        OutlinedButton(onClick = { onDuplicate(playlist.id) }) { Text("Duplicate") }
-                        OutlinedButton(onClick = { pendingDelete = playlist.id }) { Text("Delete") }
-                    }
-                    playlist.items.forEachIndexed { index, mediaId ->
-                        val media = mediaById[mediaId]
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text(media?.title ?: "Unavailable media", modifier = Modifier.weight(1f))
-                            if (media != null && onPlayMedia != null) {
-                                OutlinedButton(onClick = {
-                                    val playlistMedia = playlist.items.mapNotNull(mediaById::get)
-                                    onPlayMedia(playlistMedia, playlistMedia.indexOf(media))
-                                }) { Text("Play") }
-                            }
-                            if (media != null && onPlayMediaNext != null) {
-                                OutlinedButton(onClick = { onPlayMediaNext(media) }) { Text("Next") }
-                            }
-                            if (media != null && onAddMediaToQueue != null) {
-                                OutlinedButton(onClick = { onAddMediaToQueue(media) }) { Text("+ Queue") }
-                            }
-                            OutlinedButton(
-                                onClick = { onMove(playlist.id, mediaId, index - 1) },
-                                enabled = index > 0,
-                                modifier = Modifier.semantics { contentDescription = "Move ${media?.title ?: "track"} up in playlist" },
-                            ) { Text("↑") }
-                            OutlinedButton(
-                                onClick = { onMove(playlist.id, mediaId, index + 1) },
-                                enabled = index < playlist.items.lastIndex,
-                                modifier = Modifier.semantics { contentDescription = "Move ${media?.title ?: "track"} down in playlist" },
-                            ) { Text("↓") }
-                            OutlinedButton(
-                                onClick = { onRemove(playlist.id, mediaId) },
-                                modifier = Modifier.semantics { contentDescription = "Remove ${media?.title ?: "track"} from playlist" },
-                            ) { Text("Remove") }
                         }
                     }
                 }

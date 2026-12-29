@@ -21,6 +21,7 @@ import coil3.compose.AsyncImage
 
 internal data class ArtworkPlaceholderColors(val background: Color, val foreground: Color)
 
+@Suppress("LongParameterList")
 @Composable
 internal fun DesktopArtwork(
     uri: String?,
@@ -31,12 +32,14 @@ internal fun DesktopArtwork(
         MaterialTheme.colorScheme.surfaceContainerHighest,
         MaterialTheme.colorScheme.onSurface,
     ),
+    modifier: Modifier = Modifier,
+    cornerRadius: Dp = (size / 6).coerceIn(6.dp, 20.dp),
 ) {
-    val shape = remember(size) { RoundedCornerShape(size / 6) }
+    val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val fallbackLetter = remember(title) { title.trim().firstOrNull()?.uppercase() ?: "♪" }
+    val sizingModifier = if (modifier === Modifier) Modifier.size(size) else modifier
     Box(
-        modifier = Modifier
-            .size(size)
+        modifier = sizingModifier
             .clip(shape)
             .background(placeholder.background),
         contentAlignment = Alignment.Center,

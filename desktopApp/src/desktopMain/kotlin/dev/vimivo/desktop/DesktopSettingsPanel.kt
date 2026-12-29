@@ -90,6 +90,9 @@ internal fun DesktopSettingsPanel(
     onLanguageSelected: ((String) -> Unit)? = null,
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
+    var selectedCategory by remember { mutableStateOf("All") }
+    val categories = remember { listOf("All", "Appearance", "Video & Keys", "Audio & DSP", "Playback", "System") }
+    val colors = MaterialTheme.colorScheme
 
     if (showResetDialog) {
         VimivoConfirmationDialog(
@@ -105,230 +108,188 @@ internal fun DesktopSettingsPanel(
         )
     }
 
+    // Sleek Category Filter Bar (macOS System Settings / VLC Preferences style)
+    androidx.compose.material3.Surface(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+        color = colors.surfaceContainerLow,
+        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        androidx.compose.foundation.layout.FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            categories.forEach { category ->
+                val active = selectedCategory == category
+                androidx.compose.material3.Surface(
+                    onClick = { selectedCategory = category },
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(9.dp),
+                    color = if (active) colors.primaryContainer else androidx.compose.ui.graphics.Color.Transparent,
+                    border = if (active) androidx.compose.foundation.BorderStroke(1.dp, colors.primary.copy(alpha = 0.65f)) else null,
+                ) {
+                    Text(
+                        text = category,
+                        color = if (active) colors.primary else colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (active) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                    )
+                }
+            }
+        }
+    }
+
+    val showAppearance = selectedCategory == "All" || selectedCategory == "Appearance"
+    val showVideo = selectedCategory == "All" || selectedCategory == "Video & Keys"
+    val showAudio = selectedCategory == "All" || selectedCategory == "Audio & DSP"
+    val showPlayback = selectedCategory == "All" || selectedCategory == "Playback"
+    val showSystem = selectedCategory == "All" || selectedCategory == "System"
+
     LazyColumn(
-        modifier = Modifier.fillMaxWidth().heightIn(max = 640.dp).padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(max = 760.dp).padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // Category 1: Appearance & Theme
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        if (showAppearance) item {
+            androidx.compose.material3.Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                color = colors.surfaceContainerLow,
+                border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
                 modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
                     contentDescription = "Appearance and theme settings"
                 },
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     VimivoSettingsSectionHeader(
                         title = "Appearance & Theme",
-                        subtitle = "Select an interface theme matching your display. AMOLED provides pure black background.",
+                        subtitle = "Match your display with Light, Dark, or pure black AMOLED surfaces.",
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        ThemeMode.entries.forEach { mode ->
-                            val isSelected = state.themeMode == mode
-                            val label = mode.name.lowercase().replaceFirstChar { it.uppercase() }
-                            if (isSelected) {
-                                Button(
-                                    onClick = { onThemeSelected(mode) },
-                                    modifier = Modifier.semantics {
-                                        contentDescription = "$label theme, currently active"
-                                    },
-                                ) {
-                                    Text(label)
-                                }
-                            } else {
-                                OutlinedButton(
-                                    onClick = { onThemeSelected(mode) },
-                                    modifier = Modifier.semantics {
-                                        contentDescription = "Switch to $label theme"
-                                    },
-                                ) {
-                                    Text(label)
-                                }
-                            }
-                        }
+                    ChoiceRow(
+                        label = "Theme Mode",
+                        options = ThemeMode.entries,
+                        selected = state.themeMode,
+                        name = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+                        onSelect = onThemeSelected,
+                    )
+                    if (language != null && onLanguageSelected != null) {
+                        val choices = listOf("system" to "Same as computer", "en" to "English", "bn" to "বাংলা")
+                        val currentChoice = choices.firstOrNull { it.first == language } ?: choices.first()
+                        ChoiceRow(
+                            label = "Language / ভাষা",
+                            options = choices,
+                            selected = currentChoice,
+                            name = { it.second },
+                            onSelect = { onLanguageSelected(it.first) },
+                        )
                     }
+                    ChoiceRow(
+                        label = "Default Library View",
+                        options = LibraryViewMode.entries,
+                        selected = state.libraryViewMode,
+                        name = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+                        onSelect = { onLibraryViewModeSelected?.invoke(it) },
+                    )
+                    ChoiceRow(
+                        label = "Default Library Sort",
+                        options = listOf(LibrarySort.TITLE, LibrarySort.ARTIST, LibrarySort.ALBUM, LibrarySort.DURATION),
+                        selected = state.defaultSort,
+                        name = { it.name.lowercase().replace('_', ' ').replaceFirstChar { c -> c.uppercase() } },
+                        onSelect = { onDefaultSortSelected?.invoke(it) },
+                    )
                 }
             }
         }
 
-        if (language != null && onLanguageSelected != null) item { LanguageCard(language, onLanguageSelected) }
-
         // Picture quality and keyboard: these used to live only in the menu bar, where few people look.
-        if (videoQuality != null && onVideoQualityChanged != null) item {
+        if (showVideo && videoQuality != null && onVideoQualityChanged != null) item {
             VideoAndKeyboardCard(videoQuality, onVideoQualityChanged, hotkeyPreset, onHotkeyPresetSelected)
         }
 
-        // Category 2: Library & Presentation
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-                modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
-                    contentDescription = "Library presentation preferences"
-                },
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    VimivoSettingsSectionHeader(
-                        title = "Library & Layout",
-                        subtitle = "Customize the default presentation mode and sorting for local media browsing.",
-                    )
-                    VimivoSettingsRow(
-                        title = "Default View Mode",
-                        subtitle = "Choose between standard compact list rows or rich artwork grid cards.",
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LibraryViewMode.entries.forEach { mode ->
-                                val isSelected = state.libraryViewMode == mode
-                                val label = mode.name.lowercase().replaceFirstChar { it.uppercase() }
-                                if (isSelected) {
-                                    Button(onClick = { onLibraryViewModeSelected?.invoke(mode) }) { Text(label) }
-                                } else {
-                                    OutlinedButton(onClick = { onLibraryViewModeSelected?.invoke(mode) }) { Text(label) }
-                                }
-                            }
-                        }
-                    }
-                    VimivoSettingsRow(
-                        title = "Default Library Sort",
-                        subtitle = "Preferred order when navigating audio and video collections.",
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(LibrarySort.TITLE, LibrarySort.ARTIST, LibrarySort.ALBUM, LibrarySort.DURATION).forEach { sort ->
-                                val isSelected = state.defaultSort == sort
-                                val label = sort.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
-                                if (isSelected) {
-                                    Button(onClick = { onDefaultSortSelected?.invoke(sort) }) { Text(label) }
-                                } else {
-                                    OutlinedButton(onClick = { onDefaultSortSelected?.invoke(sort) }) { Text(label) }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
         // Category 3: Playback Profiles & Audio DSP
-        if (onPlaybackProfileSelected != null) {
+        if (showAudio && onPlaybackProfileSelected != null) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                androidx.compose.material3.Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    color = colors.surfaceContainerLow,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
                     modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
                         contentDescription = "Playback profiles"
                     },
                 ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         VimivoSettingsSectionHeader(
                             title = "Playback Profiles",
                             subtitle = "Instant configuration presets optimizing speed, equalizer curves, ReplayGain, and aspect ratios.",
                         )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            PlaybackProfile.BUILTIN_PROFILES.forEach { profile ->
-                                val isSelected = activeProfile == profile
-                                if (isSelected) {
-                                    Button(onClick = { onPlaybackProfileSelected(profile) }) {
-                                        Text(profile.name)
-                                    }
-                                } else {
-                                    OutlinedButton(onClick = { onPlaybackProfileSelected(profile) }) {
-                                        Text(profile.name)
-                                    }
-                                }
-                            }
-                        }
-                        Text(activeProfile.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        ChoiceRow(
+                            label = "Active Profile",
+                            options = PlaybackProfile.BUILTIN_PROFILES,
+                            selected = activeProfile,
+                            name = { it.name },
+                            onSelect = onPlaybackProfileSelected,
+                        )
+                        Text(activeProfile.description, style = MaterialTheme.typography.bodySmall, color = colors.primary)
                     }
                 }
             }
         }
 
-        if (onEqualizerPresetSelected != null || onReplayGainModeSelected != null) {
+        if (showAudio && (onEqualizerPresetSelected != null || onReplayGainModeSelected != null)) {
             item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                androidx.compose.material3.Surface(
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                    color = colors.surfaceContainerLow,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
                     modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
                         contentDescription = "Audio Equalizer and ReplayGain settings"
                     },
                 ) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         VimivoSettingsSectionHeader(
                             title = "Audio DSP: Equalizer & ReplayGain",
-                            subtitle = "10-band graphic equalizer with auto-attenuating preamp safety headroom (0 to -12 dB) preventing digital clipping.",
+                            subtitle = "10-band graphic equalizer with auto-attenuating preamp safety headroom (0 to -12 dB).",
                         )
                         if (onEqualizerPresetSelected != null) {
-                            Text("Equalizer Preset:", style = MaterialTheme.typography.labelMedium)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                EqualizerPreset.entries.take(6).forEach { preset ->
-                                    val isSelected = activePreset == preset
-                                    val label = preset.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
-                                    if (isSelected) {
-                                        Button(onClick = { onEqualizerPresetSelected(preset) }) { Text(label) }
-                                    } else {
-                                        OutlinedButton(onClick = { onEqualizerPresetSelected(preset) }) { Text(label) }
-                                    }
-                                }
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                EqualizerPreset.entries.drop(6).forEach { preset ->
-                                    val isSelected = activePreset == preset
-                                    val label = preset.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() }
-                                    if (isSelected) {
-                                        Button(onClick = { onEqualizerPresetSelected(preset) }) { Text(label) }
-                                    } else {
-                                        OutlinedButton(onClick = { onEqualizerPresetSelected(preset) }) { Text(label) }
-                                    }
-                                }
-                            }
+                            ChoiceRow(
+                                label = "Equalizer Preset",
+                                options = EqualizerPreset.entries,
+                                selected = activePreset,
+                                name = { it.name.lowercase().replace('_', ' ').replaceFirstChar { c -> c.uppercase() } },
+                                onSelect = onEqualizerPresetSelected,
+                            )
                         }
-
                         if (onReplayGainModeSelected != null) {
-                            Text("ReplayGain Loudness Normalization:", style = MaterialTheme.typography.labelMedium)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                ReplayGainMode.entries.forEach { mode ->
-                                    val isSelected = activeReplayGain == mode
-                                    val label = mode.name.lowercase().replaceFirstChar { it.uppercase() }
-                                    if (isSelected) {
-                                        Button(onClick = { onReplayGainModeSelected(mode) }) { Text(label) }
-                                    } else {
-                                        OutlinedButton(onClick = { onReplayGainModeSelected(mode) }) { Text(label) }
-                                    }
-                                }
-                            }
+                            ChoiceRow(
+                                label = "ReplayGain Loudness Normalization",
+                                options = ReplayGainMode.entries,
+                                selected = activeReplayGain,
+                                name = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+                                onSelect = onReplayGainModeSelected,
+                            )
                         }
                     }
                 }
             }
         }
 
-        if (sleepTimer != null) {
+        if (showPlayback && sleepTimer != null) {
             item { SleepTimerCard(sleepTimer) }
         }
 
         // Category 4: Playback Defaults
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        if (showPlayback) item {
+            androidx.compose.material3.Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                color = colors.surfaceContainerLow,
+                border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
                 modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
                     contentDescription = "Playback behavior defaults"
                 },
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     VimivoSettingsSectionHeader(
-                        title = "Playback & Video Defaults",
+                        title = "Playback & Queue Defaults",
                         subtitle = "Configure speed, resumption, and default queue loop modes.",
                     )
                     VimivoSettingsRow(
@@ -343,61 +304,37 @@ internal fun DesktopSettingsPanel(
                             },
                         )
                     }
-                    VimivoSettingsRow(
-                        title = "Default Playback Speed",
-                        subtitle = "Base speed applied to new media sessions.",
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).forEach { speed ->
-                                val isSelected = kotlin.math.abs(state.defaultSpeed - speed) < 0.05f
-                                if (isSelected) {
-                                    Button(onClick = { onDefaultSpeedSelected?.invoke(speed) }) { Text("${speed}x") }
-                                } else {
-                                    OutlinedButton(onClick = { onDefaultSpeedSelected?.invoke(speed) }) { Text("${speed}x") }
-                                }
-                            }
-                        }
-                    }
-                    VimivoSettingsRow(
-                        title = "Default Repeat Behavior",
-                        subtitle = "Queue loop policy on startup.",
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            RepeatBehavior.entries.forEach { behavior ->
-                                val isSelected = state.repeatBehavior == behavior
-                                val label = behavior.name.lowercase().replaceFirstChar { it.uppercase() }
-                                if (isSelected) {
-                                    Button(onClick = { onRepeatBehaviorSelected?.invoke(behavior) }) { Text(label) }
-                                } else {
-                                    OutlinedButton(onClick = { onRepeatBehaviorSelected?.invoke(behavior) }) { Text(label) }
-                                }
-                            }
-                        }
-                    }
-                    VimivoSettingsRow(
-                        title = "Default Shuffle Behavior",
-                        subtitle = "Queue randomization policy on startup.",
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            ShuffleBehavior.entries.forEach { behavior ->
-                                val isSelected = state.shuffleBehavior == behavior
-                                val label = behavior.name.lowercase().replaceFirstChar { it.uppercase() }
-                                if (isSelected) {
-                                    Button(onClick = { onShuffleBehaviorSelected?.invoke(behavior) }) { Text(label) }
-                                } else {
-                                    OutlinedButton(onClick = { onShuffleBehaviorSelected?.invoke(behavior) }) { Text(label) }
-                                }
-                            }
-                        }
-                    }
+                    ChoiceRow(
+                        label = "Default Playback Speed",
+                        options = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f),
+                        selected = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f).minBy { kotlin.math.abs(it - state.defaultSpeed) },
+                        name = { "${it}×" },
+                        onSelect = { onDefaultSpeedSelected?.invoke(it) },
+                    )
+                    ChoiceRow(
+                        label = "Default Repeat Behavior",
+                        options = RepeatBehavior.entries,
+                        selected = state.repeatBehavior,
+                        name = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+                        onSelect = { onRepeatBehaviorSelected?.invoke(it) },
+                    )
+                    ChoiceRow(
+                        label = "Default Shuffle Behavior",
+                        options = ShuffleBehavior.entries,
+                        selected = state.shuffleBehavior,
+                        name = { it.name.lowercase().replaceFirstChar { c -> c.uppercase() } },
+                        onSelect = { onShuffleBehaviorSelected?.invoke(it) },
+                    )
                 }
             }
         }
 
         // Category 5: Accessibility & Motion
-        item {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        if (showAppearance || showSystem) item {
+            androidx.compose.material3.Surface(
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                color = colors.surfaceContainerLow,
+                border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
                 modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {
                     contentDescription = "Accessibility and visual comfort settings"
                 },
@@ -781,42 +718,37 @@ private fun CustomHotkeyEditorSection() {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun <T> ChoiceRow(label: String, options: List<T>, selected: T, name: (T) -> String, onSelect: (T) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.onSurfaceVariant,
+        )
         androidx.compose.foundation.layout.FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             options.forEach { option ->
-                androidx.compose.material3.FilterChip(
-                    selected = option == selected,
+                val isSelected = option == selected
+                androidx.compose.material3.Surface(
                     onClick = { onSelect(option) },
-                    label = { Text(name(option)) },
-                )
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+                    color = if (isSelected) colors.primaryContainer else colors.surfaceContainerHigh,
+                    border = androidx.compose.foundation.BorderStroke(
+                        1.dp,
+                        if (isSelected) colors.primary.copy(alpha = 0.8f) else colors.outline.copy(alpha = 0.4f),
+                    ),
+                ) {
+                    Text(
+                        text = name(option),
+                        color = if (isSelected) colors.primary else colors.onSurface,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium,
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                    )
+                }
             }
-        }
-    }
-}
-
-@Composable
-private fun LanguageCard(selected: String, onSelect: (String) -> Unit) {
-    var changed by remember { mutableStateOf(false) }
-    val strings = dev.vimivo.desktop.ui.desktopStrings()
-    val choices = listOf("system" to "Same as computer", "en" to "English", "bn" to "বাংলা")
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Language settings" },
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            VimivoSettingsSectionHeader(
-                title = "Language / ভাষা",
-                subtitle = strings.languageSubtitle,
-            )
-            ChoiceRow("Language", choices, choices.first { it.first == selected }, { it.second }) {
-                changed = it.first != selected
-                onSelect(it.first)
-            }
-            if (changed) Text("Restart Vimivo to use the new language.", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

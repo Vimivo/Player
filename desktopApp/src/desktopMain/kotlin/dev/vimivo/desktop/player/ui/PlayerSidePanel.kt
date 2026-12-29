@@ -97,17 +97,14 @@ internal fun PlayerSidePanel(
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            val scroll = rememberScrollState()
-            Box(Modifier.weight(1f).horizontalScroll(scroll)) {
-                SegmentedChoice(
-                    options = PlayerPanel.entries,
-                    selected = panel,
-                    label = PlayerPanel::title,
-                    onSelect = { onIntent(PlayerIntent.ShowPanel(it)) },
-                    modifier = Modifier.width(if (compact) 360.dp else 400.dp),
-                    weight = { it.title.length + TAB_PADDING_CHARS },
-                )
-            }
+            SegmentedChoice(
+                options = PlayerPanel.entries,
+                selected = panel,
+                label = { TAB_LABELS.getValue(it) },
+                onSelect = { onIntent(PlayerIntent.ShowPanel(it)) },
+                modifier = Modifier.weight(1f),
+                weight = { 1f },
+            )
             Spacer(Modifier.width(6.dp))
             PlayerIconButton(Icons.Outlined.Close, "Close panel") { onIntent(PlayerIntent.ShowPanel(null)) }
         }
@@ -441,7 +438,7 @@ private fun SubtitlesTab(playback: PlaybackState, engine: MpvPlayerEngine, comma
         SegmentedChoice(
             options = listOf(null, "#80000000", "#FF000000"),
             selected = style.backgroundColorHex,
-            label = { when (it) { null -> "None"; "#80000000" -> "Translucent"; else -> "Solid" } },
+            label = { when (it) { null -> "None"; "#80000000" -> "Glass"; else -> "Solid" } },
             onSelect = { restyle(style.copy(backgroundColorHex = it)) },
             modifier = Modifier.fillMaxWidth(),
         )
@@ -625,8 +622,16 @@ private fun chooseSubtitleFile(): File? {
     return dialog.files?.firstOrNull() ?: dialog.file?.let { File(dialog.directory, it) }
 }
 
+private val TAB_LABELS = mapOf(
+    PlayerPanel.PLAYLIST to "Queue",
+    PlayerPanel.VIDEO to "Video",
+    PlayerPanel.AUDIO to "Audio",
+    PlayerPanel.SUBTITLES to "Subs",
+    PlayerPanel.SYNC to "Sync",
+    PlayerPanel.BOOKMARKS to "Marks",
+)
+
 private val PANEL_WIDTH = 380.dp
-private const val TAB_PADDING_CHARS = 2f
 private val VALUE_WIDTH = 64.dp
 private val COLOUR_RANGE = -50f..50f
 private val SUBTITLE_SIZE_RANGE = 12f..64f

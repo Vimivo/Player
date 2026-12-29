@@ -21,6 +21,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -263,19 +264,45 @@ internal fun DesktopSidebarView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    // Glossy Vimivo brand squircle with precision vector Play-V mark
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(colors.primary),
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(
+                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                    listOf(Color(0xFF0E233A), Color(0xFF091524)),
+                                ),
+                            )
+                            .border(
+                                1.dp,
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    listOf(Color(0x8855CEFF), Color(0x2238BDF8)),
+                                ),
+                                RoundedCornerShape(9.dp),
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.Headphones,
-                            contentDescription = "Vimivo Emblem",
-                            tint = colors.onPrimary,
-                            modifier = Modifier.size(16.dp),
-                        )
+                        Canvas(Modifier.size(18.dp)) {
+                            val w = size.width
+                            val h = size.height
+                            val path = androidx.compose.ui.graphics.Path().apply {
+                                moveTo(w * 0.14f, h * 0.18f)
+                                lineTo(w * 0.44f, h * 0.84f)
+                                lineTo(w * 0.56f, h * 0.84f)
+                                lineTo(w * 0.88f, h * 0.22f)
+                                lineTo(w * 0.68f, h * 0.22f)
+                                lineTo(w * 0.50f, h * 0.60f)
+                                lineTo(w * 0.34f, h * 0.18f)
+                                close()
+                            }
+                            drawPath(
+                                path = path,
+                                brush = androidx.compose.ui.graphics.Brush.linearGradient(
+                                    listOf(Color(0xFF7BE4FF), Color(0xFF38BDF8), Color(0xFF0284C7)),
+                                ),
+                            )
+                        }
                     }
                     if (!collapsed) {
                         Column {
@@ -283,29 +310,16 @@ internal fun DesktopSidebarView(
                                 text = "Vimivo",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.5.sp,
+                                    letterSpacing = 0.4.sp,
                                 ),
                                 color = colors.onSurface,
                             )
                             Text(
                                 text = "Every Sound. Every Frame.",
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                                 color = colors.onSurfaceVariant,
                             )
                         }
-                    }
-                }
-                if (!collapsed) {
-                    IconButton(
-                        onClick = onToggleCollapse,
-                        modifier = Modifier.size(24.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Menu,
-                            contentDescription = "Collapse sidebar",
-                            tint = colors.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
-                        )
                     }
                 }
             }
@@ -920,53 +934,232 @@ internal fun DesktopHomeScreenView(
                 }
             }
         } else {
-            // Quick Action Toolbar
-            Row(
+            // Quick Action Toolbar (Glossy primary CTA + clean frosted secondary pills)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(onClick = onOpenFile, shape = RoundedCornerShape(8.dp)) {
-                    Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(16.dp))
+                Surface(
+                    onClick = onOpenFile,
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.primary,
+                    contentColor = colors.onPrimary,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.30f)),
+                ) {
+                    Row(
+                        Modifier
+                            .background(
+                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                    listOf(Color.White.copy(alpha = 0.22f), Color.Transparent),
+                                ),
+                            )
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(16.dp))
+                        Text("Open Media", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
+                    }
+                }
+                OutlinedButton(
+                    onClick = onAddFolder,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.55f)),
+                ) {
+                    Text("Add Folder", maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(
+                    onClick = onOpenStreamDialog,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.55f)),
+                ) {
+                    Icon(Icons.Outlined.Link, null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Open File(s)")
+                    Text("Open Stream", maxLines = 1, softWrap = false)
                 }
-                OutlinedButton(onClick = onAddFolder, shape = RoundedCornerShape(8.dp)) {
-                    Text("Add Folder")
-                }
-                OutlinedButton(onClick = onOpenStreamDialog, shape = RoundedCornerShape(8.dp)) {
-                    Text("Open Stream…")
-                }
-                OutlinedButton(onClick = onOpenShare, shape = RoundedCornerShape(8.dp)) {
-                    Text("Network Share…")
+                OutlinedButton(
+                    onClick = onOpenShare,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, colors.outline.copy(alpha = 0.55f)),
+                ) {
+                    Icon(Icons.Outlined.Dns, null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Network Share", maxLines = 1, softWrap = false)
                 }
             }
 
-            // Compact Insights Stat Chips
-            state.listeningInsights?.let { insights ->
-                Text("Library Statistics", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold))
+            // Compact Library Summary Strip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                DesktopStatCard(
+                    icon = Icons.Outlined.Videocam,
+                    label = "Videos",
+                    value = "${state.video.size}",
+                    modifier = Modifier.weight(1f),
+                )
+                DesktopStatCard(
+                    icon = Icons.Outlined.MusicNote,
+                    label = "Music Tracks",
+                    value = "${state.audio.size}",
+                    modifier = Modifier.weight(1f),
+                )
+                DesktopStatCard(
+                    icon = Icons.Outlined.Album,
+                    label = "Albums",
+                    value = "${state.albums.size}",
+                    modifier = Modifier.weight(1f),
+                )
+                DesktopStatCard(
+                    icon = Icons.Outlined.FolderOpen,
+                    label = "Media Folders",
+                    value = "${state.roots.size}",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            // Videos Spotlight Row
+            if (state.video.isNotEmpty()) {
+                Text(
+                    text = "Continue Watching & Videos",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.onSurface,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    val featuredVideos = state.video.take(4)
+                    featuredVideos.forEachIndexed { idx, video ->
+                        Surface(
+                            onClick = { onPlayFrom(featuredVideos, idx) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(14.dp),
+                            color = colors.surfaceContainerLow,
+                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
+                        ) {
+                            Column {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(118.dp)
+                                        .background(colors.surfaceContainerHighest),
+                                ) {
+                                    DesktopArtwork(
+                                        uri = video.artworkUri,
+                                        title = video.title,
+                                        size = 240.dp,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(
+                                                androidx.compose.ui.graphics.Brush.verticalGradient(
+                                                    listOf(Color.Transparent, Color.Black.copy(alpha = 0.65f)),
+                                                ),
+                                            ),
+                                    )
+                                    video.width?.let { w ->
+                                        val res = if (w >= 3800) "4K" else if (w >= 1900) "1080p" else "HD"
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = Color(0xB809121F),
+                                            border = BorderStroke(1.dp, Color(0x4455CEFF)),
+                                            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+                                        ) {
+                                            Text(
+                                                res,
+                                                color = Color(0xFF9BE7FF),
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                    video.durationMillis?.let { dur ->
+                                        Surface(
+                                            shape = RoundedCornerShape(5.dp),
+                                            color = Color(0xCC000000),
+                                            modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp),
+                                        ) {
+                                            Text(
+                                                formatDuration(dur),
+                                                color = Color.White,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = video.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = listOfNotNull(video.album, video.artist).joinToString(" · ").ifBlank { "Local video" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Music Quick-Play Row
+            if (state.audio.isNotEmpty()) {
+                Text(
+                    text = "Recently Added Music",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.onSurface,
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    DesktopStatCard(
-                        icon = Icons.Outlined.Headphones,
-                        label = "Listening Time",
-                        value = formatDuration(insights.totalListeningDurationMillis),
-                        modifier = Modifier.weight(1f),
-                    )
-                    DesktopStatCard(
-                        icon = Icons.Outlined.MusicNote,
-                        label = "Tracks Played",
-                        value = "${insights.totalTracksPlayed}",
-                        modifier = Modifier.weight(1f),
-                    )
-                    DesktopStatCard(
-                        icon = Icons.Outlined.FolderOpen,
-                        label = "Library Size",
-                        value = "${state.audio.size + state.video.size} items",
-                        modifier = Modifier.weight(1f),
-                    )
+                    val featuredAudio = state.audio.take(4)
+                    featuredAudio.forEachIndexed { idx, track ->
+                        Surface(
+                            onClick = { onPlayFrom(featuredAudio, idx) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            color = colors.surfaceContainerLow,
+                            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                DesktopArtwork(track.artworkUri, track.title, 48.dp)
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = track.title,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = track.artist ?: "Unknown Artist",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -1328,20 +1521,34 @@ internal fun DesktopPlaybackBarView(
                             )
                         }
 
-                        // Play/Pause circular primary button
+                        // Glossy Apple Liquid Glass Play/Pause circular orb
                         Box(
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(CircleShape)
-                                .background(colors.primary)
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                                        listOf(colors.primary.copy(alpha = 0.96f), colors.primary),
+                                    ),
+                                )
+                                .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape)
                                 .clickable { onTogglePlayback() },
                             contentAlignment = Alignment.Center,
                         ) {
+                            Box(
+                                Modifier
+                                    .matchParentSize()
+                                    .background(
+                                        androidx.compose.ui.graphics.Brush.verticalGradient(
+                                            listOf(Color.White.copy(alpha = 0.28f), Color.Transparent),
+                                        ),
+                                    ),
+                            )
                             Icon(
                                 imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
                                 contentDescription = if (isPlaying) "Pause" else "Play",
                                 tint = colors.onPrimary,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(21.dp),
                             )
                         }
 
@@ -1457,42 +1664,57 @@ internal fun DesktopPlaybackBarView(
                         )
                     }
 
-                    // Above 100% the track switches to the warning colour so amplification is never a surprise.
+                    // Sleek slim cinema volume bar matching the desktop player (turns warm amber above 100% boost)
                     val boosted = state.volume > 1f
-                    val volumeTint = if (boosted) colors.error else colors.primary
-                    Slider(
-                        value = state.volume,
-                        onValueChange = onSetVolume,
-                        valueRange = 0f..maxVolume,
-                        colors = SliderDefaults.colors(thumbColor = volumeTint, activeTrackColor = volumeTint),
-                        modifier = Modifier.width(72.dp).height(20.dp)
+                    val volumeTint = if (boosted) Color(0xFFF59E0B) else colors.primary
+                    DesktopBarVolumeSlider(
+                        volume = state.volume,
+                        maxVolume = maxVolume,
+                        activeColor = volumeTint,
+                        trackColor = colors.onSurfaceVariant.copy(alpha = 0.24f),
+                        onVolumeChange = onSetVolume,
+                        modifier = Modifier.width(84.dp)
                             .semantics { stateDescription = "Volume ${(state.volume * 100).roundToInt()} percent" },
                     )
                     Text(
                         text = "${(state.volume * 100).roundToInt()}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                        color = if (boosted) colors.error else colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = if (boosted) Color(0xFFF59E0B) else colors.onSurfaceVariant,
                         modifier = Modifier.width(36.dp),
                         textAlign = TextAlign.End,
                     )
 
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(8.dp))
 
-                    // Speed button
+                    // Frosted glass Speed pill (highlights cleanly when speed != 1.0x)
                     val speeds = dev.vimivo.playback.PlaybackSpeeds.PRESETS
+                    val customSpeed = kotlin.math.abs(state.speed - 1.0f) > 0.01f
                     Surface(
                         onClick = {
                             val nextIdx = (speeds.indexOfFirst { kotlin.math.abs(it - state.speed) < 0.05f } + 1) % speeds.size
                             onSetSpeed(speeds[nextIdx])
                         },
-                        shape = RoundedCornerShape(6.dp),
-                        color = colors.surfaceContainerHigh,
+                        shape = RoundedCornerShape(10.dp),
+                        color = if (customSpeed) colors.primaryContainer else colors.surfaceContainerHigh,
+                        border = BorderStroke(
+                            1.dp,
+                            if (customSpeed) colors.primary.copy(alpha = 0.65f) else colors.outline.copy(alpha = 0.45f),
+                        ),
                         modifier = Modifier.padding(horizontal = 2.dp),
                     ) {
                         Text(
-                            text = "${state.speed}x",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            text = "${state.speed}×",
+                            color = if (customSpeed) colors.primary else colors.onSurface,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
 
@@ -1709,5 +1931,78 @@ private fun DesktopBarSeekbar(
             drawCircle(colors.primary.copy(alpha = 0.25f), thumbRadius * 1.7f, Offset(playedX, size.height / 2f))
             drawCircle(colors.primary, thumbRadius, Offset(playedX, size.height / 2f))
         }
+    }
+}
+
+/** Slim cinema-matched volume slider for the desktop library dock (replaces chunky Material3 Slider). */
+@Composable
+private fun DesktopBarVolumeSlider(
+    volume: Float,
+    maxVolume: Float,
+    activeColor: Color,
+    trackColor: Color,
+    onVolumeChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    var dragging by remember { mutableStateOf(false) }
+    var widthPx by remember { mutableStateOf(1f) }
+    val latestMax by rememberUpdatedState(maxVolume.coerceAtLeast(0.1f))
+    val latestOnChange by rememberUpdatedState(onVolumeChange)
+
+    fun volumeAt(x: Float): Float {
+        val inset = 6f
+        val usable = (widthPx - inset * 2f).coerceAtLeast(1f)
+        val frac = ((x - inset) / usable).coerceIn(0f, 1f)
+        return (frac * latestMax).coerceIn(0f, latestMax)
+    }
+
+    Canvas(
+        modifier
+            .height(22.dp)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .hoverable(interaction)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    dragging = true
+                    latestOnChange(volumeAt(down.position.x))
+                    try {
+                        var tracking = true
+                        while (tracking) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null) {
+                                tracking = false
+                            } else {
+                                change.consume()
+                                latestOnChange(volumeAt(change.position.x))
+                                if (!change.pressed) tracking = false
+                            }
+                        }
+                    } finally {
+                        dragging = false
+                    }
+                }
+            },
+    ) {
+        val thumbR = if (hovered || dragging) 5.5.dp.toPx() else 4.5.dp.toPx()
+        val trackH = if (hovered || dragging) 4.5.dp.toPx() else 3.5.dp.toPx()
+        val start = 6.dp.toPx()
+        val trackW = (size.width - start * 2f).coerceAtLeast(1f)
+        val top = (size.height - trackH) / 2f
+        val radius = CornerRadius(trackH / 2f)
+        val frac = (volume / maxVolume.coerceAtLeast(0.1f)).coerceIn(0f, 1f)
+        val filledX = start + trackW * frac
+
+        drawRoundRect(trackColor, Offset(start, top), Size(trackW, trackH), radius)
+        if (filledX > start) {
+            drawRoundRect(activeColor, Offset(start, top), Size(filledX - start, trackH), radius)
+        }
+        drawCircle(Color.Black.copy(alpha = 0.25f), thumbR + 1f, Offset(filledX, size.height / 2f + 1f))
+        drawCircle(Color.White, thumbR, Offset(filledX, size.height / 2f))
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Audiotrack
@@ -31,7 +32,10 @@ import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FastRewind
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Subtitles
@@ -158,17 +162,17 @@ internal fun FullscreenController(
                     liveOffset = ControllerOffset(liveOffset.x + amount.x.toInt(), liveOffset.y + amount.y.toInt())
                 }
             }
-            ControllerContent(state, onIntent, adjustVolume, dragHeader)
+            FullscreenControllerContent(state, onIntent, adjustVolume, dragHeader)
         }
     }
 }
 
 @Composable
-private fun ControllerContent(
+internal fun FullscreenControllerContent(
     state: PlayerState,
     onIntent: (PlayerIntent) -> Unit,
     adjustVolume: (Float) -> Unit,
-    dragHeader: Modifier,
+    dragHeader: Modifier = Modifier,
 ) {
     val playback = state.playback
     val playing = playback.status == PlaybackStatus.Playing
@@ -225,6 +229,13 @@ private fun ControllerContent(
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 PlayerIconButton(
+                    Icons.Outlined.Shuffle,
+                    if (state.queue.shuffleEnabled) "Shuffle: On (S)" else "Shuffle: Off (S)",
+                    selected = state.queue.shuffleEnabled,
+                    size = 30.dp,
+                    iconSize = 16.dp,
+                ) { onIntent(PlayerIntent.Command(DesktopPlayerCommand.TOGGLE_SHUFFLE)) }
+                PlayerIconButton(
                     Icons.Outlined.SkipPrevious,
                     stringResource(Res.string.player_previous)
                 ) { onIntent(PlayerIntent.Previous) }
@@ -251,6 +262,18 @@ private fun ControllerContent(
                     Icons.Outlined.SkipNext,
                     stringResource(Res.string.player_next)
                 ) { onIntent(PlayerIntent.Next) }
+                val repeatIcon = if (state.queue.repeatMode == dev.vimivo.playback.QueueRepeatMode.ONE) {
+                    Icons.Outlined.RepeatOne
+                } else {
+                    Icons.Outlined.Repeat
+                }
+                PlayerIconButton(
+                    repeatIcon,
+                    "Cycle repeat (R)",
+                    selected = state.queue.repeatMode != dev.vimivo.playback.QueueRepeatMode.OFF,
+                    size = 30.dp,
+                    iconSize = 16.dp,
+                ) { onIntent(PlayerIntent.Command(DesktopPlayerCommand.CYCLE_REPEAT)) }
             }
             Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 PlayerIconButton(
@@ -266,6 +289,13 @@ private fun ControllerContent(
                     selected = state.panel == PlayerPanel.AUDIO,
                 ) {
                     onIntent(PlayerIntent.ShowPanel(if (state.panel == PlayerPanel.AUDIO) null else PlayerPanel.AUDIO))
+                }
+                PlayerIconButton(
+                    Icons.AutoMirrored.Outlined.QueueMusic,
+                    "Playlist / Up Next",
+                    selected = state.panel == PlayerPanel.PLAYLIST,
+                ) {
+                    onIntent(PlayerIntent.ShowPanel(if (state.panel == PlayerPanel.PLAYLIST) null else PlayerPanel.PLAYLIST))
                 }
                 PlayerIconButton(
                     Icons.Outlined.Settings,

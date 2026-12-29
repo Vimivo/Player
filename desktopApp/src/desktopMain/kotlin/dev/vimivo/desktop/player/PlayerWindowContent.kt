@@ -101,7 +101,7 @@ import dev.vimivo.desktop.player.ui.PlayerSidePanel
 import dev.vimivo.desktop.player.ui.PlayerVolumeControl
 import dev.vimivo.desktop.player.ui.VimivoTimeline
 import dev.vimivo.desktop.player.ui.playerClock
-import dev.vimivo.desktop.player.ui.playerControlSurface
+import dev.vimivo.desktop.player.ui.playerDockedControlSurface
 import dev.vimivo.desktop.player.ui.verticalWheelRotation
 import dev.vimivo.desktop.player.ui.wheelAdjustment
 import dev.vimivo.desktop.player.ui.LocalSeekController
@@ -409,11 +409,17 @@ private fun PlayerControlBar(
     val controlsLabel = stringResource(Res.string.player_controls)
     Column(
         modifier.fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp)
-            .playerControlSurface(appearance)
-            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .playerDockedControlSurface(appearance)
             .semantics { contentDescription = controlsLabel },
     ) {
+        androidx.compose.material3.HorizontalDivider(
+            thickness = 1.dp,
+            color = if (appearance.highContrast) Color(0xFFE2E8F0) else Color.White.copy(alpha = 0.12f),
+        )
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             VimivoTimeline(
                 playback = playback,
@@ -481,6 +487,7 @@ private fun PlayerControlBar(
                     onIntent = onIntent,
                 )
             }
+        }
         }
     }
 }

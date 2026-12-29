@@ -53,3 +53,13 @@ internal fun Modifier.playerControlSurface(appearance: PlayerAppearance): Modifi
         fill.border(1.dp, PlayerPalette.controlEdge, shape)
     }
 }
+
+/** Full-width VLC-style docked bottom control bar for windowed playback (edge-to-edge below video). */
+internal fun Modifier.playerDockedControlSurface(appearance: PlayerAppearance): Modifier {
+    val fill = when {
+        appearance.amoled -> background(Color(0xFF050608))
+        appearance.reduceTransparency || appearance.highContrast -> background(Color(0xFF141A24))
+        else -> background(Brush.verticalGradient(listOf(Color(0xFF151C29), Color(0xFF0C1018))))
+    }
+    return fill
+}

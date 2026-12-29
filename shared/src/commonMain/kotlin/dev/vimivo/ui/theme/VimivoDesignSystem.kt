@@ -230,28 +230,28 @@ val LocalWindowSizeClass = staticCompositionLocalOf { WindowSizeClass.MEDIUM }
 val LocalTouchTargetScale = staticCompositionLocalOf { 1.0f }
 
 object VimivoColors {
-    // Primary Brand Accents: Neon Cyan and Electric Violet
-    val NeonCyan = Color(0xFF00E5FF)
-    val NeonCyanDark = Color(0xFF00B4D8)
-    val ElectricViolet = Color(0xFF8B5CF6)
-    val ElectricVioletLight = Color(0xFFA78BFA)
+    // Primary Brand Accents: Refined Apple-Studio Aurora Cyan & Ice Sky
+    val NeonCyan = Color(0xFF38BDF8)
+    val NeonCyanDark = Color(0xFF0284C7)
+    val ElectricViolet = Color(0xFF55CEFF)
+    val ElectricVioletLight = Color(0xFF7DD3FC)
 
     // Neutral Surfaces & Backgrounds
-    val DarkBackground = Color(0xFF0A0A0C)
-    val DarkSurface = Color(0xFF141418)
-    val DarkSurfaceElevated = Color(0xFF1B1B21)
-    val DarkBorder = Color(0xFF24242C)
-    val DarkBorderLight = Color(0xFF32323D)
+    val DarkBackground = Color(0xFF0B0E14)
+    val DarkSurface = Color(0xFF101520)
+    val DarkSurfaceElevated = Color(0xFF171E2C)
+    val DarkBorder = Color(0xFF232D40)
+    val DarkBorderLight = Color(0xFF303E56)
 
     // Typography Tokens
-    val TextPrimary = Color(0xFFF5F5F7)
-    val TextSecondary = Color(0xFFA1A1AA)
-    val TextTertiary = Color(0xFF71717A)
+    val TextPrimary = Color(0xFFF4F7FB)
+    val TextSecondary = Color(0xFF9AA7BC)
+    val TextTertiary = Color(0xFF6B7890)
 
     // Legacy Aurora brand accents for backward compatibility
-    val AuroraTeal = Color(0xFF007F78)
-    val AuroraTealLight = Color(0xFF71DBD2)
-    val AuroraWarm = Color(0xFFC97852)
+    val AuroraTeal = Color(0xFF0284C7)
+    val AuroraTealLight = Color(0xFF55CEFF)
+    val AuroraWarm = Color(0xFFF59E0B)
 
     // Semantic Status
     val Success = Color(0xFF10B981)
@@ -264,93 +264,96 @@ object VimivoColors {
     val InfoContainer = Color(0xFF0C4A6E)
 
     // Focus Outline Token (High-visibility for keyboard navigation)
-    val FocusOutlineLight = Color(0xFF4D56C7)
-    val FocusOutlineDark = Color(0xFF00E5FF)
+    val FocusOutlineLight = Color(0xFF0284C7)
+    val FocusOutlineDark = Color(0xFF38BDF8)
 }
 
 val VimivoLightColorScheme = lightColorScheme(
-    primary = Color(0xFF006B66),
+    primary = Color(0xFF0284C7),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFA0F2E9),
-    onPrimaryContainer = Color(0xFF00201E),
-    secondary = Color(0xFF536471),
+    primaryContainer = Color(0xFFD9F0FF),
+    onPrimaryContainer = Color(0xFF06253A),
+    secondary = Color(0xFF0369A1),
     onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFD7E3EC),
-    onSecondaryContainer = Color(0xFF101C27),
-    tertiary = Color(0xFF8B4F35),
+    secondaryContainer = Color(0xFFE0F2FE),
+    onSecondaryContainer = Color(0xFF0C2D48),
+    tertiary = Color(0xFF0EA5E9),
     onTertiary = Color(0xFFFFFFFF),
-    background = Color(0xFFF6FAF9),
-    onBackground = Color(0xFF171D1C),
-    surface = Color(0xFFF6FAF9),
-    onSurface = Color(0xFF171D1C),
-    surfaceVariant = Color(0xFFE4E1EC),
-    onSurfaceVariant = Color(0xFF46464F),
+    background = Color(0xFFF5F7FB),
+    onBackground = Color(0xFF0F172A),
+    surface = Color(0xFFF8FAFC),
+    onSurface = Color(0xFF0F172A),
+    surfaceVariant = Color(0xFFE6ECF4),
+    onSurfaceVariant = Color(0xFF475569),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF4F3F7),
-    surfaceContainer = Color(0xFFEEEEF2),
-    surfaceContainerHigh = Color(0xFFE8E7EC),
-    surfaceContainerHighest = Color(0xFFE2E2E6),
-    error = Color(0xFFBA1A1A),
+    surfaceContainerLow = Color(0xFFF1F5F9),
+    surfaceContainer = Color(0xFFEAF0F7),
+    surfaceContainerHigh = Color(0xFFE2E8F0),
+    surfaceContainerHighest = Color(0xFFD8E1EC),
+    error = Color(0xFFDC2626),
     onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF410002),
-    outline = Color(0xFF777680),
+    errorContainer = Color(0xFFFEE2E2),
+    onErrorContainer = Color(0xFF450A0A),
+    outline = Color(0xFFCBD5E1),
+    outlineVariant = Color(0xFFE2E8F0),
 )
 
 val VimivoDarkColorScheme = darkColorScheme(
-    primary = Color(0xFF00E5FF),
-    onPrimary = Color(0xFF00363D),
-    primaryContainer = Color(0xFF004E57),
-    onPrimaryContainer = Color(0xFF9CF4FF),
-    secondary = Color(0xFFA78BFA),
-    onSecondary = Color(0xFF281157),
-    secondaryContainer = Color(0xFF3C2278),
-    onSecondaryContainer = Color(0xFFEBDDFF),
-    tertiary = Color(0xFF38BDF8),
-    onTertiary = Color(0xFF003549),
-    background = Color(0xFF0A0A0C),
-    onBackground = Color(0xFFF5F5F7),
-    surface = Color(0xFF141418),
-    onSurface = Color(0xFFF5F5F7),
-    surfaceVariant = Color(0xFF1B1B21),
-    onSurfaceVariant = Color(0xFFA1A1AA),
-    surfaceContainerLowest = Color(0xFF0A0A0C),
-    surfaceContainerLow = Color(0xFF101014),
-    surfaceContainer = Color(0xFF141418),
-    surfaceContainerHigh = Color(0xFF1B1B21),
-    surfaceContainerHighest = Color(0xFF24242C),
+    primary = Color(0xFF38BDF8),
+    onPrimary = Color(0xFF04131D),
+    primaryContainer = Color(0xFF103147),
+    onPrimaryContainer = Color(0xFFC5EEFF),
+    secondary = Color(0xFF7DD3FC),
+    onSecondary = Color(0xFF061B29),
+    secondaryContainer = Color(0xFF132D42),
+    onSecondaryContainer = Color(0xFFD9F3FF),
+    tertiary = Color(0xFF55CEFF),
+    onTertiary = Color(0xFF04131D),
+    background = Color(0xFF0B0E14),
+    onBackground = Color(0xFFF4F7FB),
+    surface = Color(0xFF0F131C),
+    onSurface = Color(0xFFF4F7FB),
+    surfaceVariant = Color(0xFF182030),
+    onSurfaceVariant = Color(0xFF9AA7BC),
+    surfaceContainerLowest = Color(0xFF090C12),
+    surfaceContainerLow = Color(0xFF121824),
+    surfaceContainer = Color(0xFF161D2B),
+    surfaceContainerHigh = Color(0xFF1D2638),
+    surfaceContainerHighest = Color(0xFF253046),
     error = Color(0xFFEF4444),
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF7F1D1D),
     onErrorContainer = Color(0xFFFEE2E2),
-    outline = Color(0xFF24242C),
-    outlineVariant = Color(0xFF1E1E26),
+    outline = Color(0xFF2C384E),
+    outlineVariant = Color(0xFF1E283A),
 )
 
 val VimivoAmoledColorScheme = darkColorScheme(
-    primary = Color(0xFF00E5FF),
-    onPrimary = Color(0xFF00363D),
-    primaryContainer = Color(0xFF004E57),
-    onPrimaryContainer = Color(0xFF9CF4FF),
-    secondary = Color(0xFFA78BFA),
-    onSecondary = Color(0xFF281157),
+    primary = Color(0xFF38BDF8),
+    onPrimary = Color(0xFF04131D),
+    primaryContainer = Color(0xFF0D2A3D),
+    onPrimaryContainer = Color(0xFFC5EEFF),
+    secondary = Color(0xFF7DD3FC),
+    onSecondary = Color(0xFF061B29),
+    secondaryContainer = Color(0xFF112638),
+    onSecondaryContainer = Color(0xFFD9F3FF),
     background = Color.Black,
-    onBackground = Color(0xFFF5F5F7),
+    onBackground = Color(0xFFF4F7FB),
     surface = Color.Black,
-    onSurface = Color(0xFFF5F5F7),
-    surfaceVariant = Color(0xFF101014),
-    onSurfaceVariant = Color(0xFFA1A1AA),
+    onSurface = Color(0xFFF4F7FB),
+    surfaceVariant = Color(0xFF0F141E),
+    onSurfaceVariant = Color(0xFF9AA7BC),
     surfaceContainerLowest = Color.Black,
-    surfaceContainerLow = Color(0xFF070709),
-    surfaceContainer = Color(0xFF0E0E12),
-    surfaceContainerHigh = Color(0xFF16161C),
-    surfaceContainerHighest = Color(0xFF202028),
+    surfaceContainerLow = Color(0xFF080B10),
+    surfaceContainer = Color(0xFF0E131D),
+    surfaceContainerHigh = Color(0xFF151C2A),
+    surfaceContainerHighest = Color(0xFF1E2738),
     error = Color(0xFFEF4444),
     onError = Color(0xFF450A0A),
     errorContainer = Color(0xFF7F1D1D),
     onErrorContainer = Color(0xFFFEE2E2),
-    outline = Color(0xFF202028),
-    outlineVariant = Color(0xFF16161E),
+    outline = Color(0xFF222C3E),
+    outlineVariant = Color(0xFF161D2B),
 )
 
 val VimivoHighContrastLightColorScheme = lightColorScheme(

@@ -61,11 +61,27 @@ internal fun DesktopMiniPlayerView(
 
     Surface(
         modifier = modifier.fillMaxWidth().height(110.dp),
-        color = Color(0xFF141416),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp),
+        color = Color(0xF0111826),
         contentColor = Color.White,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            androidx.compose.ui.graphics.Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.24f), Color.White.copy(alpha = 0.06f)),
+            ),
+        ),
         shadowElevation = 12.dp,
     ) {
-        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    androidx.compose.ui.graphics.Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.06f), Color.Transparent),
+                    ),
+                )
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        ) {
             // Seek bar across the top of mini player
             VimivoTimeline(
                 playback = state.playback,
@@ -88,7 +104,7 @@ internal fun DesktopMiniPlayerView(
                     size = 48.dp,
                 )
 
-                Spacer(Modifier.width(10.dp))
+                Spacer(Modifier.width(12.dp))
 
                 // Title and Artist
                 Column(Modifier.weight(1f)) {
@@ -102,7 +118,7 @@ internal fun DesktopMiniPlayerView(
                     Text(
                         media?.artist ?: "Vimivo Player",
                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                        color = Color.LightGray,
+                        color = Color(0xFFA7B8CE),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -111,19 +127,36 @@ internal fun DesktopMiniPlayerView(
                 Spacer(Modifier.width(8.dp))
 
                 // Transport Controls
-                IconButton(onClick = { onIntent(PlayerIntent.Previous) }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.SkipPrevious, "Previous track", modifier = Modifier.size(20.dp))
+                IconButton(onClick = { onIntent(PlayerIntent.Previous) }, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Outlined.SkipPrevious, "Previous track", tint = Color.White, modifier = Modifier.size(19.dp))
                 }
-                IconButton(onClick = { onIntent(PlayerIntent.TogglePlayback) }, modifier = Modifier.size(36.dp)) {
-                    Icon(
-                        if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
-                        if (playing) "Pause" else "Play",
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp),
-                    )
+                Spacer(Modifier.width(4.dp))
+                Surface(
+                    onClick = { onIntent(PlayerIntent.TogglePlayback) },
+                    shape = androidx.compose.foundation.shape.CircleShape,
+                    color = Color(0xFF38BDF8),
+                    contentColor = Color(0xFF04131D),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                    modifier = Modifier.size(36.dp),
+                ) {
+                    Box(
+                        Modifier.fillMaxSize().background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(
+                                listOf(Color.White.copy(alpha = 0.30f), Color.Transparent),
+                            ),
+                        ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow,
+                            if (playing) "Pause" else "Play",
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
                 }
-                IconButton(onClick = { onIntent(PlayerIntent.Next) }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Outlined.SkipNext, "Next track", modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(4.dp))
+                IconButton(onClick = { onIntent(PlayerIntent.Next) }, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Outlined.SkipNext, "Next track", tint = Color.White, modifier = Modifier.size(19.dp))
                 }
 
                 Spacer(Modifier.width(4.dp))
@@ -131,17 +164,17 @@ internal fun DesktopMiniPlayerView(
                 // Expand back to standard window
                 IconButton(
                     onClick = { onIntent(PlayerIntent.ToggleMiniPlayer) },
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(30.dp),
                 ) {
-                    Icon(Icons.Outlined.OpenInFull, "Restore full player", modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.OpenInFull, "Restore full player", tint = Color(0xFFA7B8CE), modifier = Modifier.size(17.dp))
                 }
 
                 // Close
                 IconButton(
                     onClick = { onIntent(PlayerIntent.ClosePlayer) },
-                    modifier = Modifier.size(32.dp),
+                    modifier = Modifier.size(30.dp),
                 ) {
-                    Icon(Icons.Outlined.Close, "Close player", modifier = Modifier.size(18.dp))
+                    Icon(Icons.Outlined.Close, "Close player", tint = Color(0xFFA7B8CE), modifier = Modifier.size(17.dp))
                 }
             }
         }

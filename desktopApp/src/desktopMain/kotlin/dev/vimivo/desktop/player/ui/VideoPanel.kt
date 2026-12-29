@@ -53,23 +53,23 @@ internal fun VideoTab(
         adjust("Pan", adjustments.copy(panY = it))
     }
     PanelRow("360° Pan") {
-        PanelButton("◀ Left", Modifier.weight(1f)) {
+        PanelButton("◀", Modifier.weight(1f)) {
             adjust("Pan Left", adjustments.copy(panX = (adjustments.panX - 0.1f).coerceIn(-1f, 1f)))
         }
         Spacer(Modifier.width(4.dp))
-        PanelButton("▲ Up", Modifier.weight(1f)) {
+        PanelButton("▲", Modifier.weight(1f)) {
             adjust("Pan Up", adjustments.copy(panY = (adjustments.panY - 0.1f).coerceIn(-1f, 1f)))
         }
         Spacer(Modifier.width(4.dp))
-        PanelButton("▼ Down", Modifier.weight(1f)) {
+        PanelButton("▼", Modifier.weight(1f)) {
             adjust("Pan Down", adjustments.copy(panY = (adjustments.panY + 0.1f).coerceIn(-1f, 1f)))
         }
         Spacer(Modifier.width(4.dp))
-        PanelButton("Right ▶", Modifier.weight(1f)) {
+        PanelButton("▶", Modifier.weight(1f)) {
             adjust("Pan Right", adjustments.copy(panX = (adjustments.panX + 0.1f).coerceIn(-1f, 1f)))
         }
         Spacer(Modifier.width(4.dp))
-        PanelButton("↺ Reset", Modifier.weight(1f)) {
+        PanelButton("↺", Modifier.weight(1f)) {
             adjust("Reset Pan", adjustments.copy(panX = 0f, panY = 0f, zoom = 0f))
         }
     }

@@ -297,8 +297,9 @@ internal fun DesktopCommandPalette(
                 items(filtered, key = { "${it.category}-${it.title}" }) { item ->
                     val highlighted = filtered.getOrNull(safeIndex) == item
                     Surface(
-                        color = if (highlighted) MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f) else Color.Transparent,
-                        shape = RoundedCornerShape(8.dp),
+                        color = if (highlighted) Color(0xFF123047) else Color.Transparent,
+                        border = if (highlighted) androidx.compose.foundation.BorderStroke(1.dp, Color(0x6655CEFF)) else null,
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -313,15 +314,15 @@ internal fun DesktopCommandPalette(
                             Icon(
                                 item.icon,
                                 contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
+                                tint = if (highlighted) Color(0xFF55CEFF) else MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp),
                             )
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     item.title,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (highlighted) FontWeight.SemiBold else FontWeight.Medium,
                                 )
                                 Text(
                                     item.category,
@@ -331,16 +332,18 @@ internal fun DesktopCommandPalette(
                             }
                             if (item.shortcut != null) {
                                 Surface(
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    shape = RoundedCornerShape(4.dp),
+                                    color = Color(0xFF1C2738),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x33FFFFFF)),
+                                    shape = RoundedCornerShape(6.dp),
                                 ) {
                                     Text(
                                         item.shortcut,
+                                        color = Color(0xFFD9F3FF),
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.SemiBold,
                                         ),
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                     )
                                 }
                             }

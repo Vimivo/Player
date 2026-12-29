@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -92,10 +93,10 @@ internal fun DesktopCinemaPosterWall(
     }
 
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(176.dp),
-        modifier = modifier.fillMaxWidth().heightIn(min = 380.dp, max = 900.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalArrangement = Arrangement.spacedBy(18.dp),
+        columns = GridCells.Adaptive(248.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 380.dp, max = 960.dp),
+        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        verticalArrangement = Arrangement.spacedBy(22.dp),
     ) {
         items(entries, key = { it.id }) { entry ->
             DesktopCinemaCard(
@@ -186,97 +187,179 @@ internal fun DesktopCinemaPosterWall(
 
 @Composable
 private fun DesktopCinemaCard(entry: CinemaEntry, onClick: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(VimivoRadius.md))
-            .clickable(onClick = onClick),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = colors.surfaceContainerLow,
+        border = androidx.compose.foundation.BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
     ) {
-        Surface(
-            shape = RoundedCornerShape(VimivoRadius.md),
-            tonalElevation = 2.dp,
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
-        ) {
-            Box(Modifier.fillMaxSize()) {
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(16f / 10f)
+                    .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp)),
+            ) {
                 DesktopArtwork(
                     uri = entry.posterUri,
                     title = entry.title,
-                    size = 220.dp,
+                    size = 240.dp,
+                    modifier = Modifier.fillMaxSize(),
+                    cornerRadius = 0.dp,
                 )
                 Box(
                     Modifier.fillMaxSize().background(
                         Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.2f),
-                            0.6f to Color.Transparent,
+                            0f to Color.Black.copy(alpha = 0.12f),
+                            0.55f to Color.Transparent,
                             1f to Color.Black.copy(alpha = 0.78f),
                         ),
                     ),
                 )
-                Box(Modifier.align(Alignment.TopEnd).padding(8.dp)) {
+                // Top-right badge (4K / 1080p / Series episodes / Watched)
+                Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
                     when {
                         entry.watched -> Icon(
                             Icons.Outlined.CheckCircle,
                             contentDescription = "Watched",
-                            tint = MaterialTheme.colorScheme.primary,
+                            tint = colors.primary,
                         )
-                        entry is CinemaEntry.Series -> VimivoBadge(
-                            text = "${entry.watchedEpisodes}/${entry.totalEpisodes} EP",
-                            variant = VimivoBadgeVariant.CYAN,
-                        )
-                        entry is CinemaEntry.Movie && entry.year != null -> VimivoBadge(
-                            text = entry.year.toString(),
-                            variant = VimivoBadgeVariant.DEFAULT,
-                        )
-                    }
-                }
-                Column(
-                    modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    if (entry is CinemaEntry.Series) {
-                        Text(
-                            text = "Next · S%02dE%02d".format(entry.nextUp.season, entry.nextUp.episode),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    val progress = when (entry) {
-                        is CinemaEntry.Movie -> entry.progressFraction
-                        is CinemaEntry.Series -> if (entry.totalEpisodes > 0) {
-                            entry.watchedEpisodes.toFloat() / entry.totalEpisodes.toFloat()
-                        } else {
-                            0f
+                        entry is CinemaEntry.Series -> Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = Color(0xCC0A1626),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x6655CEFF)),
+                        ) {
+                            Text(
+                                "${entry.watchedEpisodes}/${entry.totalEpisodes} EP",
+                                color = Color(0xFF9BE7FF),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            )
+                        }
+                        entry is CinemaEntry.Movie -> {
+                            val quality = entry.item.width?.let { w ->
+                                when {
+                                    w >= 3800 -> "4K"
+                                    w >= 1900 -> "1080p"
+                                    w >= 1200 -> "720p"
+                                    else -> null
+                                }
+                            } ?: entry.year?.toString()
+                            if (quality != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color(0xCC0A1626),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x5555CEFF)),
+                                ) {
+                                    Text(
+                                        quality,
+                                        color = Color(0xFFD9F3FF),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                    )
+                                }
+                            }
                         }
                     }
-                    if (progress > 0.02f && !entry.watched) {
-                        LinearProgressIndicator(
-                            progress = { progress.coerceIn(0f, 1f) },
-                            modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
-                        )
+                }
+                // Bottom-left Play orb + Bottom-right Duration / Next episode
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Surface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = Color(0x660B1626),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                        modifier = Modifier.size(30.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    when (entry) {
+                        is CinemaEntry.Movie -> entry.item.durationMillis?.takeIf { it > 0 }?.let { dur ->
+                            Surface(
+                                shape = RoundedCornerShape(5.dp),
+                                color = Color(0xCC000000),
+                            ) {
+                                Text(
+                                    dev.vimivo.desktop.player.ui.playerClock(dur),
+                                    color = Color.White,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                        is CinemaEntry.Series -> Surface(
+                            shape = RoundedCornerShape(5.dp),
+                            color = Color(0xCC0A1626),
+                        ) {
+                            Text(
+                                "Next · S%02dE%02d".format(entry.nextUp.season, entry.nextUp.episode),
+                                color = Color(0xFF7DD3FC),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
                     }
                 }
+                val progress = when (entry) {
+                    is CinemaEntry.Movie -> entry.progressFraction
+                    is CinemaEntry.Series -> if (entry.totalEpisodes > 0) {
+                        entry.watchedEpisodes.toFloat() / entry.totalEpisodes.toFloat()
+                    } else {
+                        0f
+                    }
+                }
+                if (progress > 0.02f && !entry.watched) {
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
+                        color = colors.primary,
+                        trackColor = Color.White.copy(alpha = 0.2f),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Text(
+                    text = entry.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = when (entry) {
+                        is CinemaEntry.Movie -> listOfNotNull(
+                            entry.year?.toString(),
+                            entry.item.artist?.takeIf { it.isNotBlank() },
+                            entry.item.album?.takeIf { it.isNotBlank() },
+                        ).ifEmpty { listOf("Movie") }.joinToString(" · ")
+                        is CinemaEntry.Series -> "${entry.seasons.size} Season" +
+                            (if (entry.seasons.size == 1) "" else "s") +
+                            " · ${entry.totalEpisodes} Episodes"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
-        Text(
-            text = entry.title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = when (entry) {
-                is CinemaEntry.Movie -> entry.year?.toString() ?: "Movie"
-                is CinemaEntry.Series -> "${entry.seasons.size} Season" +
-                    (if (entry.seasons.size == 1) "" else "s") +
-                    " · ${entry.totalEpisodes} Episodes"
-            },
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-        )
     }
 }
 
