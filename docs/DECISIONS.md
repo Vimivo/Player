@@ -205,3 +205,9 @@
 **Decision:** Android's fallback engine is Vimivo's own LGPL-only libmpv 0.41.0 + FFmpeg 9.0.2 (`scripts/build_media` release `media-2`: arm64-v8a, armeabi-v7a, x86_64), behind the same `PlayerEngine` contract, selected by the unchanged engine manager. LibVLC is removed from the build, the settings enum (`PreferredEngine.LIBVLC` becomes `LIBMPV`; stored values migrate on read), the notices and the ProGuard rules. Details and the iOS plan: [ADR-005](adr/ADR-005-MOBILE-MEDIA-ENGINE.md).
 
 **Reason:** LibVLC 3.7.7 contains GPL modules (x264, dvdnav/dvdread, postproc), so the Android app could not ship under MIT. One libmpv/FFmpeg stack with one verified licence switch and one filter set now serves desktop and Android. Automatic decoding uses software because FFmpeg's MediaCodec path stalled on the emulator's H.264 decoder; MediaCodec remains the explicit hardware choice until real-device testing says otherwise.
+
+## ADR-032 — Local macOS libVLC comparison target
+
+The SwiftUI preview can also be built with `bash macApp/build-libvlc.sh`. This separate, ad hoc signed target links the locally installed VLC 3 SDK in `/Applications/VLC.app`. It requires that installation at runtime. It uses the existing Rust queue and native preview storage, a serialized libVLC C client and a native AppKit video surface. It ignores VLC preferences and disables network metadata lookup. The AVKit build remains available via `bash macApp/build.sh`.
+
+This experiment measures the cost of the shell with the same engine as VLC. No VLC libraries or plugins are redistributed. Module licensing, packaging, feature parity and library migration need separate review before switching releases. The shipping macOS, Linux and Windows desktop shell uses the libmpv client API and the shared window fitting and menu actions. Linux and Windows have no libVLC preview. Android retains Media3 and the fallback in ADR-031. iOS uses AVFoundation.

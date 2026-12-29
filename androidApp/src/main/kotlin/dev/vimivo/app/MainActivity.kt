@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
     private val permissionPolicy: MediaPermissionPolicy by inject()
     private val libraryViewModel: LibraryViewModel by viewModel()
     private val folderSiblings by lazy { AndroidFolderSiblings(applicationContext) }
+    private var pendingOpen: kotlinx.coroutines.Job? = null
     private var videoPlayerActive = false
     private var videoPlaying = false
     private var videoAspectRatio: Rational = Rational(16, 9)
@@ -102,7 +103,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun playFromSearch(intent: Intent) {
-        lifecycleScope.launch {
+        pendingOpen?.cancel()
+        pendingOpen = lifecycleScope.launch {
             val query = externalAudioQuery(
                 intent.getStringExtra(SearchManager.QUERY).orEmpty(),
                 settingsRepository.settings.first().hiddenFolders,
@@ -126,7 +128,8 @@ class MainActivity : ComponentActivity() {
 
     private fun openExternalMedia(intent: Intent?) {
         val data = intent?.data ?: return
-        lifecycleScope.launch {
+        pendingOpen?.cancel()
+        pendingOpen = lifecycleScope.launch {
             val (displayName, mimeType) = try {
                 withContext(Dispatchers.IO) {
                     val name = displayName(data)

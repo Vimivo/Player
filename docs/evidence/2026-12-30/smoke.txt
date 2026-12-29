@@ -1,0 +1,25 @@
+VIMIVO_SMOKE PASS video_landscape.mp4 position=1533ms videoTracks=1 picture=[lit=0.74 colours=15 size=800x385]
+VIMIVO_SMOKE PASS video_sample.mkv position=1500ms videoTracks=1 picture=[lit=0.74 colours=15 size=800x385]
+VIMIVO_SMOKE PASS track2_lunar.mp3 position=1693ms videoTracks=1
+VIMIVO_SMOKE PASS track1_solaris.flac position=1692ms videoTracks=1
+VIMIVO_SMOKE PASS 1920x1080.mkv position=1583ms videoTracks=1 picture=[lit=0.83 colours=23 size=800x385]
+VIMIVO_SMOKE PASS 2048x1080.mkv position=1500ms videoTracks=1 picture=[lit=0.83 colours=20 size=800x385]
+VIMIVO_SMOKE PASS 2560x1440.mkv position=1583ms videoTracks=1 picture=[lit=0.83 colours=23 size=800x385]
+VIMIVO_SMOKE PASS 3840x2160.mkv position=1583ms videoTracks=1 picture=[lit=0.83 colours=25 size=800x385]
+VIMIVO_SMOKE PASS 7680x4320.mkv position=1500ms videoTracks=1 picture=[lit=0.83 colours=20 size=800x385]
+VIMIVO_SMOKE PASS hdr10_tiny.mkv position=1583ms videoTracks=1 picture=[lit=0.82 colours=24 size=800x385]
+VIMIVO_SMOKE PASS hlg_tiny.mkv position=1500ms videoTracks=1 picture=[lit=0.83 colours=28 size=800x385]
+VIMIVO_SMOKE PASS interlaced_tiny.ts position=1533ms videoTracks=1 picture=[lit=0.66 colours=4 size=800x385]
+VIMIVO_SMOKE PASS av1.mkv position=1500ms videoTracks=1 picture=[lit=0.83 colours=23 size=800x385]
+VIMIVO_SMOKE PASS vp9.webm position=1500ms videoTracks=1 picture=[lit=0.83 colours=21 size=800x385]
+VIMIVO_SMOKE PASS opus.ogg position=1503ms videoTracks=1
+VIMIVO_SMOKE PASS good.avi position=1600ms videoTracks=1 picture=[lit=0.83 colours=25 size=800x385]
+VIMIVO_SMOKE PASS mov.mov position=1600ms videoTracks=1 picture=[lit=0.83 colours=24 size=800x385]
+VIMIVO_SMOKE PASS flv.flv position=1640ms videoTracks=1 picture=[lit=0.83 colours=27 size=800x385]
+VIMIVO_SMOKE PASS hires.flac position=1986ms videoTracks=1
+VIMIVO_SMOKE PASS video_landscape.mp4#fullscreen-enter position=0ms videoTracks=1 picture=[lit=0.36 colours=23 size=800x520]
+VIMIVO_SMOKE PASS video_landscape.mp4#fullscreen-exit position=0ms videoTracks=1 picture=[lit=0.87 colours=19 size=800x433]
+VIMIVO_SMOKE PASS video_landscape.mp4#resize position=0ms videoTracks=1 picture=[lit=0.74 colours=15 size=800x385]
+VIMIVO_SMOKE PASS video_sample.mkv#snapshot-subtitles position=0ms videoTracks=1
+VIMIVO_SMOKE PASS video_landscape.mp4#always-on-top position=0ms videoTracks=1
+VIMIVO_SMOKE INFO rendering=Apple M4

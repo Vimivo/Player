@@ -6,7 +6,11 @@ import UniformTypeIdentifiers
 extension FfiDatabase: @unchecked Sendable {}
 
 @MainActor final class Playback: ObservableObject {
+#if VIMIVO_LIBVLC
+    let player = VLCPlayback()
+#else
     let player = AVPlayer()
+#endif
     private let queue = FfiPlayQueue()
     private let writer = DispatchQueue(label: "dev.vimivo.native.storage")
     private var db: FfiDatabase?
@@ -26,9 +30,15 @@ extension FfiDatabase: @unchecked Sendable {}
         let args = CommandLine.arguments.dropFirst()
         if args.contains("--volume=0") { player.isMuted = true }
         let files = args.filter { $0.hasPrefix("/") }.map { URL(fileURLWithPath: $0) }
+#if VIMIVO_LIBVLC
+        player.onEnd = { [weak self] in self?.move(true, completed: true) }
+        player.onFailure = { [weak self] in self?.problem = "Playback failed. Check this local file or try another format." }
+        player.onCheckpoint = { [weak self] in self?.checkpoint() }
+#else
         periodic = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 10, preferredTimescale: 600), queue: .main) { [weak self] _ in
             Task { @MainActor in self?.checkpoint() }
         }
+#endif
         let testing = ProcessInfo.processInfo.environment["VIMIVO_BENCHMARK"] == "1"
         do {
             if testing { db = try FfiDatabase.openInMemory() }
@@ -57,6 +67,9 @@ extension FfiDatabase: @unchecked Sendable {}
     func choose() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.audio, .movie]
+#if VIMIVO_LIBVLC
+        panel.allowedContentTypes += ["mkv", "webm", "flac", "ogg", "ts"].compactMap { UTType(filenameExtension: $0) }
+#endif
         panel.allowsMultipleSelection = true
         panel.begin { [weak self] result in
             if result == .OK { self?.open(panel.urls) }
@@ -64,8 +77,13 @@ extension FfiDatabase: @unchecked Sendable {}
     }
 
     func checkpoint(completed: Bool = false) {
+#if VIMIVO_LIBVLC
+        guard let db, items.indices.contains(index) else { return }
+        let seconds = player.position
+#else
         guard let db, items.indices.contains(index), player.currentItem?.status == .readyToPlay else { return }
         let seconds = player.currentTime().seconds
+#endif
         guard seconds.isFinite, seconds > 0 else { return }
         let id = items[index]
         writer.async {
@@ -79,21 +97,29 @@ extension FfiDatabase: @unchecked Sendable {}
     func finish() {
         checkpoint()
         writer.sync {}
+#if VIMIVO_LIBVLC
+        player.close()
+#else
         if let periodic { player.removeTimeObserver(periodic) }
         periodic = nil
         if let end { NotificationCenter.default.removeObserver(end) }
         end = nil
         failure = nil
         player.pause()
+#endif
     }
 
     func toggle() {
+#if VIMIVO_LIBVLC
+        player.toggle()
+#else
         if player.timeControlStatus == .paused {
             if let item = player.currentItem, item.duration.isNumeric, player.currentTime() >= item.duration {
                 player.seek(to: .zero)
             }
             player.play()
         } else { player.pause() }
+#endif
     }
 
     func move(_ forward: Bool, completed: Bool = false) {
@@ -132,9 +158,13 @@ extension FfiDatabase: @unchecked Sendable {}
     }
 
     private func load(autoplay: Bool = true, resume: Bool = true) {
+#if VIMIVO_LIBVLC
+        player.clear()
+#else
         if let end { NotificationCenter.default.removeObserver(end) }
         failure = nil
         player.replaceCurrentItem(with: nil)
+#endif
         syncOrder()
         guard let id = queue.getCurrentId(), let url = URL(string: id), url.isFileURL,
               FileManager.default.isReadableFile(atPath: url.path) else {
@@ -142,6 +172,11 @@ extension FfiDatabase: @unchecked Sendable {}
             return
         }
         problem = nil
+#if VIMIVO_LIBVLC
+        let saved = resume ? try? db?.getResumeState(mediaId: id) : nil
+        let offset = saved?.completed == false ? saved?.positionMillis ?? 0 : 0
+        player.open(url, offset: offset, autoplay: autoplay)
+#else
         let item = AVPlayerItem(url: url)
         failure = item.observe(\.status, options: [.new]) { [weak self] observed, _ in
             guard observed.status == .failed else { return }
@@ -162,9 +197,11 @@ extension FfiDatabase: @unchecked Sendable {}
             player.seek(to: CMTime(value: saved.positionMillis, timescale: 1000))
         }
         if autoplay { player.play() }
+#endif
     }
 }
 
+#if !VIMIVO_LIBVLC
 struct Surface: NSViewRepresentable {
     let player: AVPlayer
     func makeNSView(context: Context) -> AVPlayerView {
@@ -221,6 +258,8 @@ struct Surface: NSViewRepresentable {
     func updateNSView(_ view: AVPlayerView, context: Context) {}
 }
 
+#endif
+
 @main struct VimivoNative: App {
     @StateObject private var model = Playback()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -229,11 +268,13 @@ struct Surface: NSViewRepresentable {
     var body: some Scene {
         Window("Vimivo Native", id: "player") {
             VStack(spacing: 0) {
+#if !VIMIVO_LIBVLC
                 if model.items.indices.contains(model.index) {
                     Text(URL(string: model.items[model.index])?.lastPathComponent ?? "Local media")
                         .font(.headline).lineLimit(1).truncationMode(.middle).padding(8)
                         .accessibilityAddTraits(.isHeader)
                 }
+#endif
                 if let error = model.problem {
                     Text(error).foregroundStyle(.red).padding().accessibilityLabel("Playback error. " + error)
                 }
@@ -256,6 +297,9 @@ struct Surface: NSViewRepresentable {
                     }
                 }
                 Divider()
+#if VIMIVO_LIBVLC
+                VLCTransport(player: model.player)
+#endif
                 HStack {
                     Button("Open…", action: model.choose).keyboardShortcut("o")
                     Spacer()
@@ -281,5 +325,8 @@ struct Surface: NSViewRepresentable {
             .onOpenURL { model.open([$0]) }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.willTerminateNotification)) { _ in model.finish() }
         }.defaultSize(width: 960, height: 600)
+#if VIMIVO_LIBVLC
+        .commands { VLCMenus(model: model, player: model.player) }
+#endif
     }
 }

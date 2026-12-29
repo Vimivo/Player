@@ -1,0 +1,17 @@
+vimivo_scaling,width,scenario,player,cpu_median_pct,cpu_peak_pct,rss_median_mib,rss_peak_mib,agx_median_counter_delta_per_second
+High,,idle,Vimivo,0.00,0.99,252.86,255.55,
+High,,idle,VLC,0.00,0.00,109.95,113.14,
+High,,audio,Vimivo,14.35,17.73,283.24,285.22,
+High,,audio,VLC,1.98,1.99,151.30,151.41,
+High,1920,video,Vimivo,14.37,16.80,245.91,253.89,
+High,1920,video,VLC,3.47,3.97,120.23,121.42,19957616
+High,3840,video,Vimivo,19.79,24.68,272.27,276.42,189023934
+High,3840,video,VLC,3.98,6.95,140.20,140.58,23219843
+High,7680,video,Vimivo,19.84,21.78,338.96,341.17,478537386
+High,7680,video,VLC,7.43,7.94,99.77,111.56,32389424
+Standard,7680,video,Vimivo,21.27,25.83,331.78,332.73,221590345
+Standard,7680,video,VLC,5.96,8.90,137.91,138.64,38030181
+Standard,3840,video,Vimivo,18.33,20.81,303.33,307.89,100255879
+Standard,3840,video,VLC,4.46,5.95,135.06,135.38,25801694
+Standard,1920,video,Vimivo,13.39,13.89,292.36,293.56,43972603
+Standard,1920,video,VLC,4.47,5.93,137.55,138.38,23351089

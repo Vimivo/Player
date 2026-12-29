@@ -318,9 +318,15 @@ private fun AppShell(
 
     LaunchedEffect(externalOpen?.id) {
         when (externalOpen?.kind) {
-            MediaKind.VIDEO -> videoPlayerVisible = true
+            MediaKind.VIDEO -> {
+                nowPlayingVisible = false
+                videoPlayerVisible = true
+            }
             null -> Unit
-            else -> nowPlayingVisible = true
+            else -> {
+                videoPlayerVisible = false
+                nowPlayingVisible = true
+            }
         }
     }
 
@@ -336,139 +342,144 @@ private fun AppShell(
         }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        val navigationMode = VimivoShell.navigationMode(maxWidth)
-        val useRail = navigationMode != ShellNavigationMode.BOTTOM_BAR
-        val useSplitQueue = navigationMode == ShellNavigationMode.RAIL_WITH_SPLIT_VIEW
-        val nav: @Composable () -> Unit = {
-            val navigate: (AppDestination) -> Unit = { searchVisible = false; destination = it }
-            if (useRail) AppRail(destination, navigate) else AppBottomBar(destination, hazeState, navigate)
-        }
-        Row(Modifier.fillMaxSize()) {
-            if (useRail) nav()
-            Scaffold(
-                modifier = Modifier.weight(1f),
-                topBar = {
-                    TopAppBar(
-                        navigationIcon = {
-                            if (!searchVisible && destination == AppDestination.HOME) {
-                                androidx.compose.foundation.Image(
-                                    androidx.compose.ui.res.painterResource(dev.vimivo.app.R.drawable.ic_launcher_foreground),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(56.dp),
+    // A full-screen video covers the library. Detach its blur, mini-player animations and
+    // playback collectors while retaining saveable navigation and scroll state for Back.
+    val libraryState = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    if (!videoPlayerVisible) libraryState.SaveableStateProvider("library") {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val navigationMode = VimivoShell.navigationMode(maxWidth)
+            val useRail = navigationMode != ShellNavigationMode.BOTTOM_BAR
+            val useSplitQueue = navigationMode == ShellNavigationMode.RAIL_WITH_SPLIT_VIEW
+            val nav: @Composable () -> Unit = {
+                val navigate: (AppDestination) -> Unit = { searchVisible = false; destination = it }
+                if (useRail) AppRail(destination, navigate) else AppBottomBar(destination, hazeState, navigate)
+            }
+            Row(Modifier.fillMaxSize()) {
+                if (useRail) nav()
+                Scaffold(
+                    modifier = Modifier.weight(1f),
+                    topBar = {
+                        TopAppBar(
+                            navigationIcon = {
+                                if (!searchVisible && destination == AppDestination.HOME) {
+                                    androidx.compose.foundation.Image(
+                                        androidx.compose.ui.res.painterResource(dev.vimivo.app.R.drawable.ic_launcher_foreground),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(56.dp),
+                                    )
+                                }
+                            },
+                            title = {
+                                Text(
+                                    if (searchVisible) "Search" else if (destination == AppDestination.HOME) "Vimivo" else destination.label,
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    modifier = Modifier.semantics { heading() },
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                            },
+                            actions = {
+                                if (!searchVisible && destination == AppDestination.VIDEOS) {
+                                    IconButton(onClick = { openUrlVisible = true }) {
+                                        Icon(Icons.Outlined.Link, "Open URL or NAS")
+                                    }
+                                }
+                                if (!searchVisible) IconButton(onClick = { searchVisible = true }) {
+                                    Icon(Icons.Outlined.Search, "Global search")
+                                }
+                                IconButton(onClick = { queueVisible = !queueVisible }) {
+                                    Icon(Icons.AutoMirrored.Outlined.QueueMusic, if (queueVisible) "Close queue" else "Open queue")
+                                }
+                            },
+                        )
+                    },
+                    bottomBar = {
+                        val player by playbackViewModel.state.collectAsState()
+                        if (!searchVisible) Column(if (useRail) Modifier.navigationBarsPadding() else Modifier) {
+                            player.current?.let { current ->
+                                val media = remember(current) { current.toDomain() }
+                                MiniPlayer(
+                                    media = media,
+                                    thumbnails = thumbnails,
+                                    isPlaying = player.isPlaying,
+                                    progress = if (player.durationMillis > 0) player.positionMillis.toFloat() / player.durationMillis else 0f,
+                                    onOpen = {
+                                        if (media.kind == MediaKind.VIDEO) videoPlayerVisible = true
+                                        else nowPlayingVisible = true
+                                    },
+                                    onToggle = playbackViewModel::togglePlayback,
+                                    onNext = playbackViewModel::next,
+                                    hazeState = hazeState,
                                 )
                             }
-                        },
-                        title = {
-                            Text(
-                                if (searchVisible) "Search" else if (destination == AppDestination.HOME) "Vimivo" else destination.label,
-                                style = MaterialTheme.typography.headlineSmall,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                modifier = Modifier.semantics { heading() },
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            if (!useRail) nav()
+                        }
+                    },
+                ) { padding ->
+                    val layoutDirection = LocalLayoutDirection.current
+                    Column(
+                        Modifier
+                            .hazeSource(hazeState)
+                            .padding(
+                                start = padding.calculateStartPadding(layoutDirection),
+                                top = padding.calculateTopPadding(),
+                                bottom = padding.calculateBottomPadding(),
+                                end = padding.calculateEndPadding(layoutDirection),
                             )
-                        },
-                        actions = {
-                            if (!searchVisible && destination == AppDestination.VIDEOS) {
-                                IconButton(onClick = { openUrlVisible = true }) {
-                                    Icon(Icons.Outlined.Link, "Open URL or NAS")
+                            .fillMaxSize(),
+                    ) {
+                        if (searchVisible) {
+                            GlobalSearch(
+                                thumbnails = thumbnails,
+                                playback = playback,
+                                onOpenVideo = { videoPlayerVisible = true },
+                                onOpenPlaylists = { destination = AppDestination.PLAYLISTS },
+                                onClose = { searchVisible = false },
+                            )
+                        } else {
+                            val destinationContent: @Composable (AppDestination) -> Unit = { selected ->
+                                when (selected) {
+                                    AppDestination.HOME -> HomeScreen(
+                                        visibleSections = homeSections,
+                                        thumbnails = thumbnails,
+                                        playback = playback,
+                                        openNetwork = { openUrlVisible = true },
+                                        openVideoPlayer = { videoPlayerVisible = true },
+                                        openPlaylists = { destination = AppDestination.PLAYLISTS },
+                                    )
+                                    AppDestination.MUSIC -> MusicScreen(thumbnails, playback, permissions)
+                                    AppDestination.VIDEOS -> VideoScreen(
+                                        thumbnails,
+                                        playback,
+                                        permissions,
+                                        openPlayer = { videoPlayerVisible = true },
+                                    )
+                                    AppDestination.PLAYLISTS -> PlaylistsScreen(thumbnails, playback)
+                                    AppDestination.SETTINGS -> SettingsScreen(settingsViewModel)
                                 }
                             }
-                            if (!searchVisible) IconButton(onClick = { searchVisible = true }) {
-                                Icon(Icons.Outlined.Search, "Global search")
-                            }
-                            IconButton(onClick = { queueVisible = !queueVisible }) {
-                                Icon(Icons.AutoMirrored.Outlined.QueueMusic, if (queueVisible) "Close queue" else "Open queue")
-                            }
-                        },
-                    )
-                },
-                bottomBar = {
-                    val player by playbackViewModel.state.collectAsState()
-                    if (!searchVisible) Column(if (useRail) Modifier.navigationBarsPadding() else Modifier) {
-                        player.current?.let { current ->
-                            val media = remember(current) { current.toDomain() }
-                            MiniPlayer(
-                                media = media,
-                                thumbnails = thumbnails,
-                                isPlaying = player.isPlaying,
-                                progress = if (player.durationMillis > 0) player.positionMillis.toFloat() / player.durationMillis else 0f,
-                                onOpen = {
-                                    if (media.kind == MediaKind.VIDEO) videoPlayerVisible = true
-                                    else nowPlayingVisible = true
-                                },
-                                onToggle = playbackViewModel::togglePlayback,
-                                onNext = playbackViewModel::next,
-                                hazeState = hazeState,
-                            )
-                        }
-                        if (!useRail) nav()
-                    }
-                },
-            ) { padding ->
-                val layoutDirection = LocalLayoutDirection.current
-                Column(
-                    Modifier
-                        .hazeSource(hazeState)
-                        .padding(
-                            start = padding.calculateStartPadding(layoutDirection),
-                            top = padding.calculateTopPadding(),
-                            bottom = padding.calculateBottomPadding(),
-                            end = padding.calculateEndPadding(layoutDirection),
-                        )
-                        .fillMaxSize(),
-                ) {
-                    if (searchVisible) {
-                        GlobalSearch(
-                            thumbnails = thumbnails,
-                            playback = playback,
-                            onOpenVideo = { videoPlayerVisible = true },
-                            onOpenPlaylists = { destination = AppDestination.PLAYLISTS },
-                            onClose = { searchVisible = false },
-                        )
-                    } else {
-                        val destinationContent: @Composable (AppDestination) -> Unit = { selected ->
-                            when (selected) {
-                                AppDestination.HOME -> HomeScreen(
-                                    visibleSections = homeSections,
-                                    thumbnails = thumbnails,
-                                    playback = playback,
-                                    openNetwork = { openUrlVisible = true },
-                                    openVideoPlayer = { videoPlayerVisible = true },
-                                    openPlaylists = { destination = AppDestination.PLAYLISTS },
-                                )
-                                AppDestination.MUSIC -> MusicScreen(thumbnails, playback, permissions)
-                                AppDestination.VIDEOS -> VideoScreen(
-                                    thumbnails,
-                                    playback,
-                                    permissions,
-                                    openPlayer = { videoPlayerVisible = true },
-                                )
-                                AppDestination.PLAYLISTS -> PlaylistsScreen(thumbnails, playback)
-                                AppDestination.SETTINGS -> SettingsScreen(settingsViewModel)
-                            }
-                        }
-                        if (LocalReducedMotion.current) destinationContent(destination) else {
-                            AnimatedContent(destination, label = "primary destination") { selected ->
-                                destinationContent(selected)
+                            if (LocalReducedMotion.current) destinationContent(destination) else {
+                                AnimatedContent(destination, label = "primary destination") { selected ->
+                                    destinationContent(selected)
+                                }
                             }
                         }
                     }
                 }
-            }
-            if (useSplitQueue && queueVisible) {
-                VimivoGlassSurface(
-                    variant = VimivoGlassVariant.SHEET,
-                    modifier = Modifier.width(VimivoShell.desktopQueueWidth).fillMaxHeight().padding(8.dp),
-                ) {
-                    QueueContent(playbackViewModel, thumbnails, Modifier.fillMaxSize())
+                if (useSplitQueue && queueVisible) {
+                    VimivoGlassSurface(
+                        variant = VimivoGlassVariant.SHEET,
+                        modifier = Modifier.width(VimivoShell.desktopQueueWidth).fillMaxHeight().padding(8.dp),
+                    ) {
+                        QueueContent(playbackViewModel, thumbnails, Modifier.fillMaxSize())
+                    }
                 }
             }
+            if (!useSplitQueue && queueVisible) QueueSheet(playbackViewModel, thumbnails) { queueVisible = false }
         }
-        if (!useSplitQueue && queueVisible) QueueSheet(playbackViewModel, thumbnails) { queueVisible = false }
     }
-    if (openUrlVisible) {
+    if (!videoPlayerVisible && openUrlVisible) {
         ModalBottomSheet(
             onDismissRequest = { openUrlVisible = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -481,7 +492,7 @@ private fun AppShell(
             )
         }
     }
-    if (nowPlayingVisible) NowPlayingScreen(
+    if (!videoPlayerVisible && nowPlayingVisible) NowPlayingScreen(
         thumbnails,
         playbackViewModel,
         settingsViewModel,

@@ -36,7 +36,7 @@ class AndroidThumbnailRepository(private val context: Context) {
                 val retriever = MediaMetadataRetriever()
                 try {
                     retriever.setDataSource(context, Uri.parse(uri))
-                    retriever.thumbnailAt(timeMillis * 1000L)
+                    retriever.thumbnailAt(timeMillis * 1000L, THUMBNAIL_SIZE)
                 } finally {
                     retriever.release()
                 }
@@ -101,48 +101,19 @@ class AndroidThumbnailRepository(private val context: Context) {
                 try {
                     retriever.setDataSource(context, uri)
                     retriever.embeddedPicture?.let(::decodeBytes)
-                        ?: retriever.thumbnailAt(0)
+                        ?: retriever.thumbnailAt(0, THUMBNAIL_SIZE)
                 } finally {
                     retriever.release()
                 }
             }
     }.getOrNull()
 
-    private fun decodeUri(uri: Uri): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight) }
-        return context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
+    private fun decodeUri(uri: Uri): Bitmap? = sampledArtwork(THUMBNAIL_SIZE) { options ->
+        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
     }
 
-    private fun decodeBytes(bytes: ByteArray): Bitmap? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-        val options = BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds.outWidth, bounds.outHeight) }
-        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-    }
-
-    private fun MediaMetadataRetriever.thumbnailAt(timeMicros: Long): Bitmap? {
-        val option = MediaMetadataRetriever.OPTION_CLOSEST_SYNC
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            val scaled = runCatching { getScaledFrameAtTime(timeMicros, option, THUMBNAIL_SIZE, THUMBNAIL_SIZE) }.getOrNull()
-            if (scaled != null) return scaled
-        }
-        return getFrameAtTime(timeMicros, option)?.bounded()
-    }
-
-    private fun Bitmap.bounded(): Bitmap {
-        if (width <= THUMBNAIL_SIZE && height <= THUMBNAIL_SIZE) return this
-        val scale = minOf(THUMBNAIL_SIZE.toFloat() / width, THUMBNAIL_SIZE.toFloat() / height)
-        return Bitmap.createScaledBitmap(this, (width * scale).toInt(), (height * scale).toInt(), true).also {
-            if (it !== this) recycle()
-        }
-    }
-
-    private fun sampleSize(width: Int, height: Int): Int {
-        var sample = 1
-        while (width / sample > THUMBNAIL_SIZE * 2 || height / sample > THUMBNAIL_SIZE * 2) sample *= 2
-        return sample
+    private fun decodeBytes(bytes: ByteArray): Bitmap? = sampledArtwork(THUMBNAIL_SIZE) { options ->
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
     }
 
     companion object {

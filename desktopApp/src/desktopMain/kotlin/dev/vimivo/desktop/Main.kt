@@ -177,6 +177,7 @@ import kotlin.system.exitProcess
 import androidx.compose.foundation.lazy.grid.items as gridItems
 
 fun main(args: Array<String>) {
+    if (DesktopPlatform.detect() == DesktopPlatform.MACOS) System.setProperty("apple.laf.useScreenMenuBar", "true")
     StartupTrace.mark("main")
     // The language must be set before the first window; a failure to read preferences just keeps the system language.
     runCatching {
@@ -334,6 +335,11 @@ private fun desktopApplication(
         if (!otherWindowOpen && DesktopPlatform.detect() != DesktopPlatform.MACOS) exitApp()
     }
     val menuActions = AppMenuActions(
+        onFitVideo = {
+            val track = viewModel.state.value.playback.videoTracks.firstOrNull { it.isSelected }
+            val host = javax.swing.SwingUtilities.getWindowAncestor(videoCanvas)
+            if (track != null && host != null) host.fitVideo(track, videoCanvas)
+        },
         onOpenFiles = { files -> if (files.isNotEmpty()) openFileHandler.submit(files) },
         onOpenStream = { openStreamRequested = true },
         onAddFolder = {
@@ -636,13 +642,24 @@ private fun PlayerWindow(
                 onDispose { dev.vimivo.desktop.platform.MacWindows.keepDisplayAwake(false) }
             }
         }
-        // Below this the library and queue cannot lay themselves out; the small mini-player and PiP modes are exempt.
-        LaunchedEffect(window, playerState.miniPlayer, playerState.pipMode) {
-            val compact = playerState.miniPlayer || playerState.pipMode
-            window.minimumSize = if (compact) java.awt.Dimension(1, 1) else java.awt.Dimension(
-                dev.vimivo.desktop.platform.MIN_WINDOW_WIDTH,
-                dev.vimivo.desktop.platform.MIN_WINDOW_HEIGHT,
-            )
+        val compactWindow = playerState.miniPlayer || playerState.pipMode
+        val videoTrack = playerState.playback.videoTracks.firstOrNull { it.isSelected }
+        var fitted by remember(media?.uri) { mutableStateOf(false) }
+        LaunchedEffect(window, showingVideo, compactWindow, visible, videoTrack, playerState.fullscreen) {
+            val area = window.workArea()
+            val limit = when {
+                compactWindow -> java.awt.Dimension(1, 1)
+                showingVideo -> videoMinimum
+                else -> java.awt.Dimension(dev.vimivo.desktop.platform.MIN_WINDOW_WIDTH, dev.vimivo.desktop.platform.MIN_WINDOW_HEIGHT)
+            }
+            window.minimumSize = java.awt.Dimension(minOf(limit.width, area.width), minOf(limit.height, area.height))
+            val normalVideo = visible && showingVideo && !compactWindow && !playerState.fullscreen
+            val needsFit = normalVideo && !fitted && windowState.placement == WindowPlacement.Floating
+            if (needsFit && videoTrack?.width != null && videoTrack.height != null) {
+                withFrameNanos { }
+                window.fitVideo(videoTrack, videoCanvas)
+                fitted = true
+            }
         }
         // Remember the window once it has stopped moving or resizing, but not while it is a mini or PiP window.
         LaunchedEffect(windowState) {

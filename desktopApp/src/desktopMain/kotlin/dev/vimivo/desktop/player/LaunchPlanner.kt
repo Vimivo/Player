@@ -82,7 +82,9 @@ internal object LaunchPlanner {
     }
 
     private fun playlistEntries(playlist: File): List<MediaItem> {
-        val parsed = runCatching { PlaylistFormats.parse(playlist.name, playlist.readText(Charsets.UTF_8)) }.getOrNull()
+        val parsed = runCatching {
+            PlaylistFormats.parse(playlist.name, playlist.readBoundedText(MAX_PLAYLIST_BYTES))
+        }.getOrNull()
         return parsed?.entries.orEmpty().mapNotNull { entry ->
             val scheme = entry.uri.substringBefore("://", "").lowercase()
             when {
@@ -118,4 +120,13 @@ internal object LaunchPlanner {
             fileName = file.name,
         )
     }
+}
+
+private const val MAX_PLAYLIST_BYTES = 8 * 1024 * 1024
+
+internal fun File.readBoundedText(limit: Int): String {
+    require(length() <= limit) { "Media text file too large" }
+    val bytes = inputStream().use { it.readNBytes(limit + 1) }
+    require(bytes.size <= limit) { "Media text file too large" }
+    return bytes.toString(Charsets.UTF_8)
 }

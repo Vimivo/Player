@@ -1,0 +1,30 @@
+12-30 01:00:39.210 19123 19158 I VimivoFormats: track1_solaris.flac (FLAC audio) -> OK on MEDIA3
+12-30 01:00:41.049 19123 19158 I VimivoFormats: track2_lunar.mp3 (MP3 audio) -> OK on MEDIA3
+12-30 01:00:42.891 19123 19158 I VimivoFormats: video_landscape.mp4 (MP4 H.264 + AAC) -> OK on MEDIA3
+12-30 01:00:44.749 19123 19158 I VimivoFormats: video_portrait.mp4 (MP4 portrait) -> OK on MEDIA3
+12-30 01:00:46.657 19123 19158 I VimivoFormats: video_sample.mkv (MKV H.264 + subtitles) -> OK on MEDIA3
+12-30 01:00:48.189 19123 19158 I VimivoFormats: letterbox_tiny.mp4 (MP4 letterboxed) -> OK on MEDIA3
+12-30 01:00:49.595 19123 19158 I VimivoFormats: interlaced_tiny.ts (MPEG-TS MPEG-2 interlaced) -> OK on MEDIA3
+12-30 01:00:51.334 19123 19158 I VimivoFormats: hdr10_tiny.mkv (MKV HEVC 10-bit HDR10 (PQ)) -> OK on MPV
+12-30 01:00:52.906 19123 19158 I VimivoFormats: hlg_tiny.mkv (MKV HEVC 10-bit HLG) -> OK on MPV
+12-30 01:00:54.555 19123 19158 I VimivoFormats: multitrack_tiny.mkv (MKV 2 video + 2 audio tracks) -> OK on MEDIA3
+12-30 00:49:50.692 31237 31503 I VimivoAudit: decoder=c2.mtk.avc.decoder frames=72 ms=3006 drops=0 cpu=47.20558882235529 pssKiB=292658
+12-30 00:50:05.107 31672 31740 I VimivoAudit: decoder=c2.mtk.avc.decoder frames=72 ms=3002 drops=0 cpu=67.65489673550967 pssKiB=311211
+12-30 00:50:18.915 31817 31840 I VimivoAudit: decoder=c2.mtk.avc.decoder frames=72 ms=3001 drops=0 cpu=47.15094968343885 pssKiB=347461
+12-30 00:50:32.705 31941 31964 I VimivoAudit: decoder=c2.mtk.hevc.decoder frames=72 ms=3003 drops=0 cpu=49.11754911754912 pssKiB=396348
+
+dev.vimivo.platform.android.playback.LibmpvPlayerEngineTest:.
+
+Time: 18.672
+
+OK (1 test)
+
+
+
+dev.vimivo.platform.android.playback.FormatMatrixTest:.
+
+Time: 18.942
+
+OK (1 test)
+
+

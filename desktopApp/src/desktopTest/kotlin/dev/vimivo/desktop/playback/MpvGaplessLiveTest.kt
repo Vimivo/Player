@@ -141,7 +141,9 @@ class MpvGaplessLiveTest {
 
     private companion object {
         const val TIMEOUT = 30_000L
-        const val NEAR_END_MILLIS = 1_500L
+        // AVFoundation can queue two seconds. Leave room to observe the seek on the first
+        // file before libmpv advances its clock to the second while the first is still audible.
+        const val NEAR_END_MILLIS = 3_000L
         const val SAMPLE_MILLIS = 5L
         const val SECOND_FILE_PLAYED_MILLIS = 800L
         const val GAPLESS_MAX_IDLE_MILLIS = 120L

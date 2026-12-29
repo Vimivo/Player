@@ -3,14 +3,9 @@ package dev.vimivo.desktop.player.ui
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -54,6 +49,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.LongState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -130,6 +126,7 @@ fun DesktopAudioStage(
     adjustVolume: (Float) -> Unit,
     initialSlide: AudioStageSlide = AudioStageSlide.ARTWORK,
 ) {
+    val motion = rememberArtworkClock(isPlaying)
     val slides = AudioStageSlide.entries
     var slideIndex by remember { mutableIntStateOf(slides.indexOf(initialSlide).coerceAtLeast(0)) }
     var slideDirection by remember { mutableIntStateOf(1) }
@@ -206,7 +203,7 @@ fun DesktopAudioStage(
         val currentSlide = slides[slideIndex]
 
         // Living music-reactive ambient aura backdrop
-        AudioAmbientBackdrop(isPlaying = isPlaying, modifier = Modifier.fillMaxSize())
+        AudioAmbientBackdrop(motion = motion, isPlaying = isPlaying, modifier = Modifier.fillMaxSize())
 
         // Slideable circular stage with directional smooth slide + crossfade
         AnimatedContent(
@@ -230,11 +227,11 @@ fun DesktopAudioStage(
         ) { slide ->
             when (slide) {
                 AudioStageSlide.ARTWORK -> LivingArtworkSlide(
+                    motion = motion,
                     media = media,
                     isPlaying = isPlaying,
                     highContrast = highContrast,
-                    artworkSize = artworkSize,
-                    compact = compact,
+                    layout = ArtworkLayout(artworkSize, compact),
                 )
                 AudioStageSlide.SPECTRUM -> VisualizerSlide(
                     media = media,
@@ -350,23 +347,28 @@ fun DesktopAudioStage(
     }
 }
 
-/** Soft, slowly drifting Aurora light aura that breathes subtly when music plays. */
+// Both slow decorative effects sample one clock. Only draw and layer callbacks observe its ticks.
+private const val ARTWORK_INTERVAL_MS = 50L
+
 @Composable
-private fun AudioAmbientBackdrop(isPlaying: Boolean, modifier: Modifier = Modifier) {
-    val animate = isPlaying && !LocalReducedMotion.current && LocalWindowInfo.current.isWindowFocused
-    val drift = if (animate) {
-        rememberInfiniteTransition(label = "ambientDrift").animateFloat(
-            initialValue = 0f,
-            targetValue = 2f * PI.toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 12000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "ambientAngle",
-        )
-    } else {
-        null
+private fun rememberArtworkClock(isPlaying: Boolean): LongState? {
+    if (!isPlaying || LocalReducedMotion.current || !LocalWindowInfo.current.isWindowFocused) return null
+    val elapsed = remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        val start = kotlin.time.TimeSource.Monotonic.markNow()
+        while (true) {
+            delay(ARTWORK_INTERVAL_MS)
+            elapsed.longValue = start.elapsedNow().inWholeMilliseconds
+        }
     }
+    return elapsed
+}
+
+private fun LongState.phase(periodMillis: Long): Float =
+    (longValue % periodMillis) * (2f * PI.toFloat() / periodMillis)
+
+@Composable
+private fun AudioAmbientBackdrop(motion: LongState?, isPlaying: Boolean, modifier: Modifier = Modifier) {
     val glowStrength by animateFloatAsState(
         targetValue = if (isPlaying) 1f else 0.42f,
         animationSpec = tween(650),
@@ -374,7 +376,7 @@ private fun AudioAmbientBackdrop(isPlaying: Boolean, modifier: Modifier = Modifi
     )
 
     Canvas(modifier = modifier) {
-        val a = drift?.value ?: 0.5f
+        val a = motion?.phase(12_000L) ?: 0.5f
         val cx = size.width * (0.50f + cos(a) * 0.06f)
         val cy = size.height * (0.44f + sin(a) * 0.05f)
         val radius = maxOf(size.width, size.height) * 0.72f
@@ -392,30 +394,19 @@ private fun AudioAmbientBackdrop(isPlaying: Boolean, modifier: Modifier = Modifi
     }
 }
 
+private data class ArtworkLayout(val size: Dp, val compact: Boolean)
+
 /** Slide 0: Iconic, pure Living Album Art with breathing beat aura and zero UI clutter. */
 @Suppress("CyclomaticComplexMethod")
 @Composable
 private fun LivingArtworkSlide(
+    motion: LongState?,
     media: MediaItem,
     isPlaying: Boolean,
     highContrast: Boolean,
-    artworkSize: Dp,
-    compact: Boolean,
+    layout: ArtworkLayout,
 ) {
-    val animate = isPlaying && !LocalReducedMotion.current && LocalWindowInfo.current.isWindowFocused
-    val breathPhase = if (animate) {
-        rememberInfiniteTransition(label = "coverBreath").animateFloat(
-            initialValue = 0f,
-            targetValue = 2f * PI.toFloat(),
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 4400, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "coverPhase",
-        )
-    } else {
-        null
-    }
+    val (artworkSize, compact) = layout
     val restScale by animateFloatAsState(
         targetValue = if (isPlaying) 1.0f else 0.94f,
         animationSpec = spring(
@@ -437,7 +428,7 @@ private fun LivingArtworkSlide(
         // Ultra-soft musical silk ribbon breathing behind the cover art when playing
         if (waveAlpha > 0.01f) {
             CoverBacklightRibbon(
-                phase = { breathPhase?.value ?: 0f },
+                phase = { motion?.phase(4_400L) ?: 0f },
                 alpha = waveAlpha,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -450,13 +441,12 @@ private fun LivingArtworkSlide(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            val pulseScale = if (animate) 1f + sin(breathPhase?.value ?: 0f) * 0.012f else 1f
             val corner = if (compact) 18.dp else 22.dp
 
             Box(contentAlignment = Alignment.Center) {
                 // Soft dynamic halo directly behind cover art
                 Canvas(Modifier.size(artworkSize + if (compact) 32.dp else 52.dp)) {
-                    val p = sin(breathPhase?.value ?: 0f) * 0.5f + 0.5f
+                    val p = sin(motion?.phase(4_400L) ?: 0f) * 0.5f + 0.5f
                     val haloAlpha = if (isPlaying) 0.16f + p * 0.10f else 0.07f
                     drawCircle(
                         brush = Brush.radialGradient(
@@ -480,7 +470,7 @@ private fun LivingArtworkSlide(
                     ),
                     color = Color.Transparent,
                     modifier = Modifier.graphicsLayer {
-                        val s = restScale * pulseScale
+                        val s = restScale * (1f + sin(motion?.phase(4_400L) ?: 0f) * 0.012f)
                         scaleX = s
                         scaleY = s
                     },

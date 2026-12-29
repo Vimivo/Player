@@ -55,7 +55,7 @@ internal class DesktopPreferences(private val file: File) {
     fun loadVideoQuality(): VideoQualitySettings {
         val d = VideoQualitySettings()
         return VideoQualitySettings(
-            upscale = enumValue("quality.upscale", d.upscale),
+            upscale = enumValue("quality.upscale", UpscaleQuality.STANDARD),
             deband = flag("quality.deband", d.deband),
             smoothMotion = flag("quality.smooth", d.smoothMotion),
             toneMapping = enumValue("quality.tone", d.toneMapping),

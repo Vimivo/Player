@@ -87,7 +87,10 @@ class MpvAbLoopLiveTest {
             runBlocking {
                 engine.open(item(), 0).getOrThrow()
                 engine.play().getOrThrow()
-                withTimeout(TIMEOUT) { engine.state.first { it.status == PlaybackStatus.Playing } }
+                // A seek before the demuxer is ready only sets the start option for the next load.
+                withTimeout(TIMEOUT) {
+                    engine.state.first { it.status == PlaybackStatus.Playing && it.isSeekable && it.positionMillis > 0 }
+                }
             }
             block(engine)
         }

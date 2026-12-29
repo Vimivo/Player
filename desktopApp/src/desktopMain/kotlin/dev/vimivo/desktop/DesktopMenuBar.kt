@@ -348,6 +348,14 @@ private fun MenuBarScope.AudioMenu(context: MenuContext) = with(context) {
 @Composable
 private fun MenuBarScope.VideoMenu(context: MenuContext) = with(context) {
     Menu("Video") {
+        val selected = playback.videoTracks.firstOrNull { it.isSelected }
+        Item(
+            "Fit Window to Video",
+            enabled = selected?.width != null && selected.height != null &&
+                !state.fullscreen && !state.miniPlayer && !state.pipMode,
+            onClick = actions.onFitVideo,
+        )
+        Separator()
         trackMenu("Video Track", playback.videoTracks, allowOff = true) { track ->
             viewModel.commands.perform("Video track") { engine.selectVideoTrack(track?.id) }
         }

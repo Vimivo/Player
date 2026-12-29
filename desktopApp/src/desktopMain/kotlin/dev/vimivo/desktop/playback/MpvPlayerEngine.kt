@@ -21,7 +21,6 @@ import dev.vimivo.core.model.MediaKind
 import dev.vimivo.core.streaming.LiveLatencyMode
 import dev.vimivo.desktop.platform.DesktopPlatform
 import dev.vimivo.playback.ABRepeatRange
-import dev.vimivo.playback.AbRegionWatcher
 import dev.vimivo.playback.AudioEnhancementCapabilities
 import dev.vimivo.playback.AudioEnhancementSettings
 import dev.vimivo.playback.AudioEnhancementState
@@ -100,12 +99,6 @@ class MpvPlayerEngine : PlayerEngine {
     /** Set when a track was selected or added, so the next poll refreshes the track lists. */
     @Volatile private var trackListChanged = false
 
-    private val abWatcher = AbRegionWatcher(
-        scope,
-        positionMillis = { doubleProperty("time-pos")?.times(1_000)?.toLong() ?: 0L },
-        isPaused = { flagProperty("pause") ?: true },
-        seekTo = { millis -> command("seek", (millis / 1_000.0).toString(), "absolute+exact") },
-    )
     private var attemptedSoftwareFallback = false
     private val rendererWatch = MpvRendererWatch()
     private var closed = false
@@ -161,7 +154,6 @@ class MpvPlayerEngine : PlayerEngine {
         }
         userStopped = false
         userPaused = false
-        abWatcher.stop()
         preparedNext.clear()
         val previousDeinterlace = mutableState.value.deinterlaceMode
         mutableState.value = PlaybackState(
@@ -212,7 +204,6 @@ class MpvPlayerEngine : PlayerEngine {
         }
         val next = preparedNext.take() ?: return false
         runCatching { command("playlist-remove", "0") }
-        abWatcher.stop()
         growing = GrowingFileTracker.forMedia(next)
         fatalPlaybackText = null
         mutableState.value = PlaybackState(
@@ -370,8 +361,8 @@ class MpvPlayerEngine : PlayerEngine {
     }
 
     override fun setABRepeat(range: ABRepeatRange): Result<Unit> = action {
-        abWatcher.watch(range)
-        mutableState.value = mutableState.value.copy(abRepeat = range)
+        mutableState.update { it.copy(abRepeat = range) }
+        pollWakeup.trySend(Unit)
     }
 
     override fun getChapters(): List<ChapterInfo> {
@@ -830,8 +821,9 @@ class MpvPlayerEngine : PlayerEngine {
                     }
                     val idle = flagProperty("idle-active") ?: false
                     val pausedForCache = flagProperty("paused-for-cache") ?: false
-                    val cacheDurationMs = doubleProperty("demuxer-cache-time")?.times(1_000)?.toLong() ?: 0L
-                    val bufferedPosition = position + cacheDurationMs
+                    // demuxer-cache-time is an absolute end timestamp, including the played portion.
+                    val cacheEnd = doubleProperty("demuxer-cache-time")?.times(1_000)?.toLong()
+                    val bufferedPosition = bufferedEnd(position, cacheEnd, duration)
 
                     val currentTrackCount = longProperty("track-list/count")?.toInt() ?: 0
                     if (currentTrackCount > 0) releaseMacRendererForAudio(expectedSession)
@@ -878,15 +870,27 @@ class MpvPlayerEngine : PlayerEngine {
                     // True from the seek command until playback restarts (mpv's playback-restart) at the new time.
                     val seeking = flagProperty("seeking") ?: false
 
-                    if (sessionGeneration != expectedSession) break
+                    if (sessionGeneration != expectedSession) return@launch
                     val seekIssuedMidPoll = seekGeneration.get() != seekGenBeforePoll
+                    // One clock owns both the loop and the published position. A second coroutine
+                    // could rewind between our property reads and publish a stale post-B timestamp.
+                    val loop = mutableState.value.abRepeat
+                    val remaining = loop.remainingAt(position)
+                    val reachedEnd = remaining != null && remaining <= 0 && !seeking && !seekIssuedMidPoll
+                    if (reachedEnd && (status == PlaybackStatus.Playing || status == PlaybackStatus.Completed)) {
+                        val rewound = rewindLoop(expectedSession, loop)
+                        if (rewound) {
+                            delay(20L)
+                            continue
+                        }
+                    }
 
                     mutableState.update { current ->
                         if (sessionGeneration != expectedSession) return@update current
                         current.copy(
                             status = status,
                             positionMillis = if (seekIssuedMidPoll) current.positionMillis else position,
-                            bufferedPositionMillis = bufferedPosition,
+                            bufferedPositionMillis = if (seekIssuedMidPoll) current.positionMillis else bufferedPosition,
                             durationMillis = duration,
                             speed = speed ?: current.speed,
                             isSeekable = seekable,
@@ -901,7 +905,10 @@ class MpvPlayerEngine : PlayerEngine {
                     }
                     val pollDelay = when {
                         seeking || seekIssuedMidPoll -> 40L
+                        remaining != null && status == PlaybackStatus.Playing ->
+                            (remaining / (speed ?: 1f)).toLong().coerceIn(20L, 120L)
                         status == PlaybackStatus.Completed || status is PlaybackStatus.Error -> 1000L
+                        status == PlaybackStatus.Paused && everLoaded && !pausedForCache -> 500L
                         status == PlaybackStatus.Paused || status == PlaybackStatus.Ready -> 200L
                         // Audio has no video controls to synchronize. Keep fast polls near transitions.
                         status == PlaybackStatus.Playing && cachedVideo.none { it.isSelected } &&
@@ -935,6 +942,16 @@ class MpvPlayerEngine : PlayerEngine {
         }
         messages.firstNotNullOfOrNull(MpvLogEvents::fatalPlaybackText)?.let { fatalPlaybackText = it }
         if (rendererWatch.firstSoftwareRendererReport(messages)) runCatching { command("apply-profile", "fast") }
+    }
+
+    private fun rewindLoop(session: Long, loop: ABRepeatRange): Boolean = synchronized(nativeLock) {
+        if (sessionGeneration != session || userPaused || mutableState.value.abRepeat != loop) return false
+        val result = seekTo(checkNotNull(loop.pointA))
+        if (result.isFailure) {
+            mutableState.update { it.copy(abRepeat = loop.copy(enabled = false)) }
+            result.exceptionOrNull()?.let(::publishFailure)
+        }
+        result.isSuccess
     }
 
     private fun command(vararg arguments: String) {
@@ -1095,3 +1112,12 @@ internal fun PlaybackMetadata.withTags(tags: PlaybackMetadata) = copy(
     artist = tags.artist ?: artist,
     album = tags.album ?: album,
 )
+
+internal fun bufferedEnd(position: Long, cacheEnd: Long?, duration: Long?): Long =
+    (cacheEnd ?: position).coerceIn(position, duration?.takeIf { it >= position } ?: Long.MAX_VALUE)
+
+internal fun ABRepeatRange.remainingAt(position: Long): Long? {
+    val start = pointA ?: return null
+    val end = pointB ?: return null
+    return if (enabled && start >= 0 && end > start) end - position else null
+}

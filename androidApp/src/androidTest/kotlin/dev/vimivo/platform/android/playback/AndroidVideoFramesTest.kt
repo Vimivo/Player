@@ -154,6 +154,26 @@ class AndroidVideoFramesTest {
         }
     }
 
+    /** Push a local MKV to the debug app cache as audit.mkv and pass -e auditVideo true. */
+    @Test
+    fun localVideoResourceSample() {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("auditVideo") == "true")
+        withVideo("audit.mkv") { engine ->
+            val before = rendered(engine)
+            val start = android.os.Process.getElapsedCpuTime()
+            val clock = android.os.SystemClock.elapsedRealtime()
+            Thread.sleep(3_000)
+            val frames = rendered(engine) - before
+            val elapsed = android.os.SystemClock.elapsedRealtime() - clock
+            val cpu = (android.os.Process.getElapsedCpuTime() - start) * 100.0 / elapsed
+            val pss = android.os.Debug.getPss()
+            val dropped = onMain { engine.player.videoDecoderCounters?.droppedBufferCount }
+            val decoder = onMain { engine.getDiagnosticsSnapshot()?.activeDecoder }
+            android.util.Log.i("VimivoAudit", "decoder=$decoder frames=$frames ms=$elapsed drops=$dropped cpu=$cpu pssKiB=$pss")
+            assertTrue("no new video frames", frames > 0)
+        }
+    }
+
     private fun rendered(engine: Media3PlayerEngine): Int = onMain {
         engine.player.videoDecoderCounters?.also { it.ensureUpdated() }?.renderedOutputBufferCount ?: 0
     }
@@ -199,7 +219,9 @@ class AndroidVideoFramesTest {
 
     private fun item(asset: String, kind: MediaKind): MediaItem {
         val file = File(context.cacheDir, asset)
-        instrumentation.context.assets.open("media/$asset").use { input -> file.outputStream().use(input::copyTo) }
+        if (asset != "audit.mkv") {
+            instrumentation.context.assets.open("media/$asset").use { input -> file.outputStream().use(input::copyTo) }
+        }
         return MediaItem(MediaId(asset), file.toURI().toString(), asset, kind, fileName = file.name)
     }
 

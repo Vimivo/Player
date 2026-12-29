@@ -1,0 +1,9 @@
+clip,player,cpu_median_pct,cpu_peak_pct,rss_median_mib,rss_peak_mib
+long1920x1080.mkv,LibVLC,3.46,3.94,139.11,139.11
+long1920x1080.mkv,VLC,8.4,8.91,201.44,201.73
+long3840x2160.mkv,LibVLC,2.97,3.97,110.91,111.2
+long3840x2160.mkv,VLC,4.95,9.89,134.97,142.39
+long7680x4320.mkv,LibVLC,3.97,6.94,108.28,108.42
+long7680x4320.mkv,VLC,9.32,12.8,129.17,129.84
+tone.mp3,LibVLC,0.99,0.99,128.62,131.02
+tone.mp3,VLC,3.94,4.92,215.05,215.12

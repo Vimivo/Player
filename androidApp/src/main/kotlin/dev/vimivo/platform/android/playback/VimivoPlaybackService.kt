@@ -55,6 +55,7 @@ class VimivoPlaybackService : MediaLibraryService() {
     private val settingsRepository: SettingsRepository by inject()
     private val sleepTimer: PlaybackSleepTimer by inject()
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val bitmapLoader = VimivoNotificationBitmapLoader(this)
     private lateinit var sessionPlayer: SessionPlayerAdapter
     private lateinit var mediaSession: MediaLibrarySession
 
@@ -109,7 +110,7 @@ class VimivoPlaybackService : MediaLibraryService() {
         )
         mediaSession = MediaLibrarySession.Builder(this, sessionPlayer, LibraryCallback())
             .setSessionActivity(buildSessionActivityIntent())
-            .setBitmapLoader(VimivoNotificationBitmapLoader(this))
+            .setBitmapLoader(bitmapLoader)
             .build()
         registerNoisyReceiver()
         val audioManager = getSystemService(AudioManager::class.java)
@@ -180,6 +181,7 @@ class VimivoPlaybackService : MediaLibraryService() {
         audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback)
         unregisterReceiver(noisyReceiver)
         mediaSession.release()
+        bitmapLoader.close()
         sessionPlayer.release()
         diagnostics.detach()
         serviceScope.cancel()

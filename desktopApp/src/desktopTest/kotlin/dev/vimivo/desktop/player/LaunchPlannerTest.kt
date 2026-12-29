@@ -10,6 +10,15 @@ import kotlin.test.assertNull
 class LaunchPlannerTest {
     private val folder = Files.createTempDirectory("vimivo-plan").toFile().apply { deleteOnExit() }
 
+    @Test
+    fun oversizedPlaylistIsRejectedWithoutPlayingItsPrefix() {
+        val playlist = touch("mix.m3u")
+        touch("song.mp3")
+        playlist.writeText("song.mp3\n")
+        java.io.RandomAccessFile(playlist, "rw").use { it.setLength(8_388_609) }
+        assertNull(LaunchPlanner.plan(listOf(playlist), includeFolderSiblings = false))
+    }
+
     private fun touch(name: String) = File(folder, name).apply {
         parentFile.mkdirs()
         writeText("x")

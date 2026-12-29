@@ -217,7 +217,9 @@ internal fun PlayerWindowContent(
             }
             var introDismissed by remember(media?.uri) { mutableStateOf(false) }
             if (showsVideo && !state.fullscreen && controlsAwake && !paused &&
-                state.playback.positionMillis in 1_000L..120_000L && !introDismissed
+                state.playback.positionMillis in 1_000L..120_000L && !introDismissed &&
+                (state.playback.durationMillis ?: 0L) > state.playback.positionMillis + dev.vimivo.playback.IntroSkip.FALLBACK_JUMP_MILLIS &&
+                state.playback.chapters.any { it.startPositionMillis > state.playback.positionMillis }
             ) {
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedButton(onClick = {

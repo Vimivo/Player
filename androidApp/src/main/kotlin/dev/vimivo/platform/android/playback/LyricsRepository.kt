@@ -10,6 +10,8 @@ import dev.vimivo.core.lyrics.LyricsSidecar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
+private const val MAX_LYRICS_CHARS = 1_048_576
+
 class LyricsRepository(private val context: Context) {
     suspend fun load(uri: Uri): Result<LyricsDocument> = runCatching {
         withContext(Dispatchers.IO) {
@@ -19,7 +21,17 @@ class LyricsRepository(private val context: Context) {
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION,
                 )
             }
-            val text = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+            val text = context.contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { reader ->
+                val text = StringBuilder()
+                val buffer = CharArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    val count = reader.read(buffer)
+                    if (count < 0) break
+                    require(text.length + count <= MAX_LYRICS_CHARS) { "Lyrics file too large" }
+                    text.append(buffer, 0, count)
+                }
+                text.toString()
+            }
                 ?: error("The lyrics file cannot be opened")
             val lyrics = LrcLyricsParser.parse(text, uri.toString())
             require(lyrics.lines.isNotEmpty()) { "No readable lyrics were found" }

@@ -11,6 +11,24 @@ import kotlin.test.assertFailsWith
 
 class MpvPlayerEngineTest {
     @Test
+    fun onlyAnOrderedActiveLoopSchedulesAWrap() {
+        val range = dev.vimivo.playback.ABRepeatRange(1_000, 2_500, enabled = true)
+        assertEquals(20L, range.remainingAt(2_480))
+        assertEquals(0L, range.remainingAt(2_500))
+        assertEquals(-438L, range.remainingAt(2_938))
+        assertEquals(null, range.copy(enabled = false).remainingAt(2_500))
+        assertEquals(null, range.copy(pointB = 500).remainingAt(2_500))
+    }
+
+    @Test
+    fun cacheEndIsAbsoluteAndStaleSamplesCannotMoveBehindPlayback() {
+        assertEquals(7_000L, bufferedEnd(4_000, 7_000, 10_000))
+        assertEquals(10_000L, bufferedEnd(4_000, 12_000, 10_000))
+        assertEquals(4_000L, bufferedEnd(4_000, 2_000, null))
+        assertEquals(4_000L, bufferedEnd(4_000, null, null))
+    }
+
+    @Test
     fun reportsSupportedDesktopSourcesWithoutLoadingNativeLibrary() {
         val engine = MpvPlayerEngine()
         try {

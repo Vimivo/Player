@@ -860,7 +860,7 @@ internal class PlayerViewModel(
                 val folder = mediaFile.parentFile ?: return@runCatching null
                 val chosen = LyricsSidecar.best(mediaFile.name, folder.list()?.toList().orEmpty())
                 chosen?.let { File(folder, it) }?.takeIf { it.isFile && it.canRead() }?.let { lrc ->
-                    LrcLyricsParser.parse(lrc.readText(Charsets.UTF_8), lrc.toURI().toString())
+                    LrcLyricsParser.parse(lrc.readBoundedText(1_048_576), lrc.toURI().toString())
                 }
             }.getOrNull()
         }

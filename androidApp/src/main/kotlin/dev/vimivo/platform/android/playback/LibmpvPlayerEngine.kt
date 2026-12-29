@@ -82,6 +82,14 @@ class LibmpvPlayerEngine(
         val created = LibmpvNative.create()
         check(created != 0L) { "libmpv could not create a playback context" }
         BASE_OPTIONS.forEach { (name, value) -> LibmpvNative.setOption(created, name, value) }
+        val memory = android.app.ActivityManager.MemoryInfo()
+        appContext.getSystemService(android.app.ActivityManager::class.java)?.getMemoryInfo(memory)
+        if (memory.totalMem in 1L..SMALL_DEVICE_BYTES) {
+            // Avoid full-resolution intermediate scaling passes on memory-constrained GPUs.
+            LibmpvNative.setOption(created, "cscale", "bilinear")
+            LibmpvNative.setOption(created, "dscale", "bilinear")
+            LibmpvNative.setOption(created, "vd-lavc-threads", "2")
+        }
         logFile?.let { LibmpvNative.setOption(created, "log-file", it.absolutePath) }
         check(LibmpvNative.initialize(created) >= 0) {
             LibmpvNative.destroy(created)
@@ -490,6 +498,7 @@ class LibmpvPlayerEngine(
         private const val DUCK_FACTOR = 0.2f
         private const val MILLIS = 1_000.0
         private const val EVENT_WAIT_SECONDS = 0.25
+        private const val SMALL_DEVICE_BYTES = 4L * 1024 * 1024 * 1024
         private const val SHUTDOWN_TIMEOUT_NANOS = 2_000_000_000L
         private const val SHUTDOWN_POLL_MILLIS = 10L
         private const val EVENT_JOIN_POLLS = 100L
@@ -513,6 +522,9 @@ class LibmpvPlayerEngine(
             "audio-display" to "no",
             // Decode on their own threads: a stalled MediaCodec decoder must not block the core (and every call).
             "vd-queue-enable" to "yes",
+            // One 8K YUV420 frame alone is about 47 MiB. Allow the decoder thread to backpressure.
+            "vd-queue-max-bytes" to "24MiB",
+            "vd-queue-max-samples" to "2",
             "ad-queue-enable" to "yes",
             "input-default-bindings" to "no",
             "sub-font-provider" to "none",

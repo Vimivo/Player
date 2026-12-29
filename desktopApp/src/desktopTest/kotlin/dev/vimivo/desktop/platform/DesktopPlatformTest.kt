@@ -7,6 +7,21 @@ import kotlin.test.assertFailsWith
 
 class DesktopPlatformTest {
     @Test
+    fun freshInstallUsesStandardScalingAndHonoursExplicitQuality() {
+        val file = java.nio.file.Files.createTempFile("video-quality", ".properties").toFile()
+        try {
+            val preferences = DesktopPreferences(file)
+            val defaults = preferences.loadVideoQuality()
+            assertEquals(dev.vimivo.playback.UpscaleQuality.STANDARD, defaults.upscale)
+            val high = defaults.copy(upscale = dev.vimivo.playback.UpscaleQuality.HIGH)
+            preferences.saveVideoQuality(high)
+            assertEquals(high, DesktopPreferences(file).loadVideoQuality())
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun detectsSupportedDesktopOperatingSystems() {
         assertEquals(DesktopPlatform.MACOS, DesktopPlatform.detect("Mac OS X"))
         assertEquals(DesktopPlatform.WINDOWS, DesktopPlatform.detect("Windows 11"))

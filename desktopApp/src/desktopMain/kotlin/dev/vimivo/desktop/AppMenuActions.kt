@@ -13,6 +13,7 @@ internal class AppMenuActions(
     val onClearRecent: () -> Unit,
     val onNavigate: (DesktopDestination) -> Unit,
     val onShowLibrary: () -> Unit,
+    val onFitVideo: () -> Unit,
     val onSetTheme: (dev.vimivo.settings.ThemeMode) -> Unit = {},
     val onOpenDisc: () -> Unit = {},
     val onOpenFolder: () -> Unit = {},

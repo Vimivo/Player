@@ -74,7 +74,15 @@ class LibmpvPlayerEngineTest {
     }
 
     @Test
-    fun videoReportsTracksAndShowsAPictureInASurfaceView() = runBlocking {
+    fun videoReportsTracksAndShowsAPictureInASurfaceView() = checkVideo(asset("video_sample.mkv"), true)
+
+    @Test
+    fun localVideoFallbackPicture() {
+        assumeTrue(androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("auditVideo") == "true")
+        checkVideo(File(context.cacheDir, "audit.mkv"), false)
+    }
+
+    private fun checkVideo(file: File, checkTracks: Boolean) = runBlocking {
         val scenario = ActivityScenario.launch(ComponentActivity::class.java)
         val created = CountDownLatch(1)
         lateinit var view: SurfaceView
@@ -91,13 +99,15 @@ class LibmpvPlayerEngineTest {
         try {
             LibmpvPlayerEngine(context, settings, File(context.cacheDir, "mpv-video.log")).use { engine ->
                 engine.setVideoSurfaceHolder(view.holder)
-                engine.open(item(asset("video_sample.mkv"), MediaKind.VIDEO)).getOrThrow()
+                engine.open(item(file, MediaKind.VIDEO)).getOrThrow()
                 engine.setVolume(0f).getOrThrow()
                 engine.play().getOrThrow()
                 val state = withTimeout(TIMEOUT) { engine.state.first { it.positionMillis > 1_000 } }
-                assertEquals("h264", state.videoTracks.single { it.isSelected }.codec)
-                assertEquals(1280, state.videoTracks.single { it.isSelected }.width)
-                assertEquals("eng", state.subtitleTracks.single().language)
+                if (checkTracks) {
+                    assertEquals("h264", state.videoTracks.single { it.isSelected }.codec)
+                    assertEquals(1280, state.videoTracks.single { it.isSelected }.width)
+                    assertEquals("eng", state.subtitleTracks.single().language)
+                }
                 // The compositor can lag the first frames; the last frame stays up (keep-open), so poll for the picture.
                 val shown = withTimeoutOrNull(PICTURE_TIMEOUT) {
                     while (litFraction(view) <= MIN_LIT_FRACTION) kotlinx.coroutines.delay(PICTURE_POLL)
