@@ -6,8 +6,8 @@
     android:background="@drawable/widget_background"
     android:gravity="center_vertical"
     android:orientation="vertical"
-    android:paddingHorizontal="16dp"
-    android:paddingVertical="14dp">
+    android:paddingHorizontal="14dp"
+    android:paddingVertical="10dp">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -17,8 +17,8 @@
 
         <ImageView
             android:id="@+id/widget_artwork"
-            android:layout_width="56dp"
-            android:layout_height="56dp"
+            android:layout_width="44dp"
+            android:layout_height="44dp"
             android:background="@drawable/widget_chip_bg"
             android:contentDescription="@string/app_name"
             android:scaleType="centerCrop"
@@ -39,14 +39,14 @@
                 android:maxLines="1"
                 android:text="@string/widget_nothing_playing"
                 android:textColor="#FFFFFFFF"
-                android:textSize="16sp"
+                android:textSize="15sp"
                 android:textStyle="bold" />
 
             <TextView
                 android:id="@+id/widget_artist"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="1dp"
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:text="@string/app_name"
@@ -55,13 +55,13 @@
         </LinearLayout>
 
         <FrameLayout
-            android:layout_width="28dp"
-            android:layout_height="28dp"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
             android:background="@drawable/widget_badge_pill">
 
             <ImageView
-                android:layout_width="16dp"
-                android:layout_height="16dp"
+                android:layout_width="15dp"
+                android:layout_height="15dp"
                 android:layout_gravity="center"
                 android:contentDescription="@string/app_name"
                 android:src="@drawable/ic_launcher_monochrome"
@@ -74,7 +74,7 @@
         style="@android:style/Widget.ProgressBar.Horizontal"
         android:layout_width="match_parent"
         android:layout_height="4dp"
-        android:layout_marginTop="12dp"
+        android:layout_marginTop="7dp"
         android:indeterminate="false"
         android:max="1000"
         android:progress="0"
@@ -83,7 +83,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="2dp"
         android:orientation="horizontal">
 
         <TextView
@@ -91,6 +91,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:includeFontPadding="false"
             android:text="0:00"
             android:textColor="#99DDF0FF"
             android:textSize="10sp" />
@@ -99,6 +100,7 @@
             android:id="@+id/widget_time_total"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:includeFontPadding="false"
             android:text="—"
             android:textColor="#99DDF0FF"
             android:textSize="10sp" />
@@ -107,70 +109,70 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
+        android:layout_marginTop="4dp"
         android:gravity="center"
         android:orientation="horizontal">
 
         <ImageButton
             android:id="@+id/widget_shuffle"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
             android:background="@drawable/widget_icon_ripple"
             android:contentDescription="@string/shuffle"
             android:minWidth="0dp"
             android:minHeight="0dp"
-            android:padding="8dp"
+            android:padding="7dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_shuffle" />
 
         <ImageButton
             android:id="@+id/widget_previous"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:layout_marginStart="12dp"
             android:background="@drawable/widget_icon_ripple"
             android:contentDescription="@string/previous"
             android:minWidth="0dp"
             android:minHeight="0dp"
-            android:padding="7dp"
+            android:padding="6dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_prev" />
 
         <ImageButton
             android:id="@+id/widget_play_pause"
-            android:layout_width="44dp"
-            android:layout_height="44dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:layout_marginHorizontal="16dp"
             android:background="@drawable/widget_play_circle"
             android:contentDescription="@string/play"
             android:minWidth="0dp"
             android:minHeight="0dp"
-            android:padding="10dp"
+            android:padding="9dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_play" />
 
         <ImageButton
             android:id="@+id/widget_next"
-            android:layout_width="38dp"
-            android:layout_height="38dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:layout_marginEnd="12dp"
             android:background="@drawable/widget_icon_ripple"
             android:contentDescription="@string/next"
             android:minWidth="0dp"
             android:minHeight="0dp"
-            android:padding="7dp"
+            android:padding="6dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_next" />
 
         <ImageButton
             android:id="@+id/widget_repeat"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
             android:background="@drawable/widget_icon_ripple"
             android:contentDescription="@string/repeat"
             android:minWidth="0dp"
             android:minHeight="0dp"
-            android:padding="8dp"
+            android:padding="7dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_repeat" />
     </LinearLayout>

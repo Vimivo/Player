@@ -147,4 +147,6 @@
     <string name="widget_shortcut_videos">Videos</string>
     <string name="widget_shortcut_playlists">Playlists</string>
     <string name="widget_shortcut_search">Search</string>
+    <string name="shuffle">Shuffle</string>
+    <string name="repeat">Repeat</string>
 </resources>
