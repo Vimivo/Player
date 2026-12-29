@@ -40,6 +40,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.distinctUntilChangedBy
@@ -75,8 +76,10 @@ internal class PlayerViewModel(
         ),
     )
 
+    private data class SeekRequest(val session: Long, val position: Long, val exact: Boolean)
+
     /** Coalesced async seek queue so mouse drags never block the Compose/AWT UI thread. */
-    private val seekRequests = kotlinx.coroutines.channels.Channel<Pair<Long, Boolean>>(
+    private val seekRequests = kotlinx.coroutines.channels.Channel<SeekRequest>(
         kotlinx.coroutines.channels.Channel.CONFLATED,
     )
 
@@ -86,8 +89,8 @@ internal class PlayerViewModel(
         dev.vimivo.desktop.playback.DesktopPlayerShortcuts.preset = local.value.hotkeyPreset
         dev.vimivo.desktop.playback.DesktopPlayerShortcuts.setCustomOverrides(preferences.loadCustomHotkeys())
         scope.launch(Dispatchers.IO) {
-            for ((positionMillis, exact) in seekRequests) {
-                engine.seekTo(positionMillis, exact)
+            for ((session, positionMillis, exact) in seekRequests) {
+                if (session == engine.state.value.sessionId) engine.seekTo(positionMillis, exact)
             }
         }
     }
@@ -132,7 +135,7 @@ internal class PlayerViewModel(
 
     /** The one seek path: the timeline, keyboard shortcuts, the wheel and chapter jumps all go through it. */
     internal val seek: SeekController = SeekController(
-        sink = { positionMillis, exact -> seekRequests.trySend(positionMillis to exact) }
+        sink = { positionMillis, exact -> seekRequests.trySend(SeekRequest(engine.state.value.sessionId, positionMillis, exact)) }
     )
 
     internal val commands = DesktopPlayerCommandExecutor(
@@ -276,6 +279,14 @@ internal class PlayerViewModel(
         scope.launch { recordRecentMedia() }
         scope.launch { loadLyricsForCurrentMedia() }
         scope.launch { followSeeks() }
+        scope.launch {
+            seek.state.collectLatest { state ->
+                if (state.pendingMillis != null) {
+                    delay(SeekController.CONFIRM_TIMEOUT_MILLIS)
+                    seek.expirePending(state.seeksIssued, monotonicMillis())
+                }
+            }
+        }
         scope.launch(Dispatchers.IO) { deleteLegacyWaveformCache() }
         scope.launch { clearHudAfterDelay() }
     }

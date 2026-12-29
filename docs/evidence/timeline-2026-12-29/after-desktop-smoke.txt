@@ -1,0 +1,10 @@
+VIMIVO_SMOKE PASS video_landscape.mp4 position=1566ms videoTracks=1 picture=[lit=0.74 colours=17 size=800x380]
+VIMIVO_SMOKE PASS video_sample.mkv position=1500ms videoTracks=1 picture=[lit=0.74 colours=21 size=800x380]
+VIMIVO_SMOKE PASS track2_lunar.mp3 position=1746ms videoTracks=1
+VIMIVO_SMOKE PASS track1_solaris.flac position=1751ms videoTracks=1
+VIMIVO_SMOKE PASS video_landscape.mp4#fullscreen-enter position=0ms videoTracks=1 picture=[lit=0.87 colours=32 size=800x520]
+VIMIVO_SMOKE PASS video_landscape.mp4#fullscreen-exit position=0ms videoTracks=1 picture=[lit=0.69 colours=16 size=800x428]
+VIMIVO_SMOKE PASS video_landscape.mp4#resize position=0ms videoTracks=1 picture=[lit=0.74 colours=17 size=800x380]
+VIMIVO_SMOKE PASS video_sample.mkv#snapshot-subtitles position=0ms videoTracks=1
+VIMIVO_SMOKE PASS video_landscape.mp4#always-on-top position=0ms videoTracks=1
+VIMIVO_SMOKE INFO rendering=Apple M4

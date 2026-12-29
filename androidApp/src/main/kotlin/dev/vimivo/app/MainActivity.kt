@@ -50,6 +50,12 @@ class MainActivity : ComponentActivity() {
     private var videoAspectRatio: Rational = Rational(16, 9)
     private var externalOpen by mutableStateOf<ExternalOpenRequest?>(null)
 
+    private val chooseReadableMedia = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) openExternalMedia(Intent(Intent.ACTION_VIEW, uri))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -116,15 +122,43 @@ class MainActivity : ComponentActivity() {
     private fun openExternalMedia(intent: Intent?) {
         val data = intent?.data ?: return
         lifecycleScope.launch {
-            val displayName = withContext(Dispatchers.IO) { displayName(data) }
-            val mimeType = intent.type ?: contentResolver.getType(data)
+            val (displayName, mimeType) = try {
+                withContext(Dispatchers.IO) {
+                    val name = displayName(data)
+                    // MediaStore can return an empty cursor for items outside a temporary grant.
+                    if (name == null && data.authority == MediaStore.AUTHORITY) {
+                        contentResolver.openFileDescriptor(data, "r")?.close()
+                    }
+                    name to (intent.type ?: contentResolver.getType(data))
+                }
+            } catch (missing: java.io.FileNotFoundException) {
+                Log.w(TAG, "The opened item is no longer available", missing)
+                requestReadableMedia()
+                return@launch
+            } catch (denied: SecurityException) {
+                Log.w(TAG, "Read access to the opened item expired", denied)
+                requestReadableMedia()
+                return@launch
+            }
             val request = ExternalMediaRequest.parse(intent.action, data.toString(), mimeType, displayName)
                 ?: return@launch
+            if (data.scheme == "file" && !withContext(Dispatchers.IO) {
+                    data.path?.let { java.io.File(it).canRead() } == true
+                }
+            ) {
+                requestReadableMedia()
+                return@launch
+            }
             // Like desktop: the opened file, then the rest of its folder ("Up Next"), in natural order.
             val queue = withContext(Dispatchers.IO) { folderSiblings.queueFor(request.media) }
             playbackController.playQueue(queue.items, queue.startIndex)
             externalOpen = ExternalOpenRequest(System.nanoTime(), request.media.kind)
         }
+    }
+
+    private fun requestReadableMedia() {
+        Toast.makeText(this, R.string.choose_readable_media, Toast.LENGTH_LONG).show()
+        chooseReadableMedia.launch(arrayOf("audio/*", "video/*"))
     }
 
     private fun displayName(uri: Uri): String? = if (uri.scheme != "content") {
@@ -134,7 +168,10 @@ class MainActivity : ComponentActivity() {
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) cursor.getString(0) else null
             }
-        }.onFailure { error -> Log.w(TAG, "Could not read the opened file's name", error) }.getOrNull()
+        }.onFailure { error ->
+            if (error is SecurityException && uri.authority == MediaStore.AUTHORITY) throw error
+            Log.w(TAG, "Could not read the opened file's name", error)
+        }.getOrNull()
     }
 
     override fun onUserLeaveHint() {

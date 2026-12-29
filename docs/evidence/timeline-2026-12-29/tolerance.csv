@@ -1,0 +1,8 @@
+old_offset_ms,accepted_50ms,accepted_after_seeking_350ms,pending_ms
+500,true,false,null
+750,true,false,null
+751,false,true,null
+1200,false,true,null
+1500,false,true,null
+1501,false,false,20000
+5000,false,false,20000

@@ -1,0 +1,3 @@
+test tests::native_playback_advances_and_seeks ... ok
+test tests::paused_seek_reports_position_without_resuming ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.94s

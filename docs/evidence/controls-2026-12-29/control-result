@@ -1,0 +1,4 @@
+0-100% filter callbacks=101 distinct=1
+Android release sequence [2000 exact=false, 3000 exact=false, 3000 exact=true]
+Earlier 50s report confirms later 5s target=true
+Target held after 10s of seeking=40000

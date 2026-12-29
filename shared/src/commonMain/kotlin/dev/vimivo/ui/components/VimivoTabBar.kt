@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
@@ -213,6 +214,14 @@ fun VimivoTabBar(
     ) {
         BoxWithConstraints(Modifier.fillMaxSize().padding(VimivoSpacing.xs)) {
             val tabWidth = maxWidth / items.size.coerceAtLeast(1)
+            val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+            val labelStyle = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+            val labelWidth = remember(items, measurer, labelStyle) {
+                items.maxOfOrNull { measurer.measure(it.label, labelStyle, maxLines = 1).size.width } ?: 0
+            }
+            val showLabels = with(androidx.compose.ui.platform.LocalDensity.current) {
+                labelWidth.toDp() + 6.dp <= tabWidth && 20.sp.toDp() + VimivoIconSize.medium <= maxHeight
+            }
             val pillOffset by animateDpAsState(
                 targetValue = tabWidth * selectedIndex.coerceIn(0, items.lastIndex.coerceAtLeast(0)),
                 animationSpec = if (reducedMotion) {
@@ -257,11 +266,11 @@ fun VimivoTabBar(
                     ) {
                         Icon(
                             imageVector = if (selected) item.selectedIcon else item.icon,
-                            contentDescription = null,
+                            contentDescription = if (showLabels) null else item.label,
                             tint = contentColor,
                             modifier = Modifier.size(VimivoIconSize.medium),
                         )
-                        Text(
+                        if (showLabels) Text(
                             text = item.label,
                             color = contentColor,
                             style = MaterialTheme.typography.labelMedium,

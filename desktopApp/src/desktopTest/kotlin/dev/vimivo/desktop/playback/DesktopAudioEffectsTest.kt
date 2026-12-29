@@ -10,6 +10,19 @@ import kotlin.test.assertTrue
 
 class DesktopAudioEffectsTest {
     @Test
+    fun ordinaryVolumeChangesLeaveAudioFiltersAlone() {
+        val filters = mutableListOf<String>()
+        val chain = MpvAudioChain { filters.add(it) }
+        for (step in 0..100) chain.setVolume(step / 100f)
+        kotlin.test.assertEquals(0, filters.size)
+        chain.setVolume(1.2f)
+        chain.setVolume(1.2f)
+        chain.setVolume(0.8f)
+        kotlin.test.assertEquals(2, filters.size)
+        kotlin.test.assertEquals("", filters.last())
+    }
+
+    @Test
     fun disabledEffectsProduceNoFilter() {
         assertNull(DesktopAudioEffects.filter(AudioEnhancementSettings()))
     }

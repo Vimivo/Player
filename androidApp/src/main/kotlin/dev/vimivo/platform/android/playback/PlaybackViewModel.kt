@@ -102,6 +102,8 @@ class PlaybackViewModel(
     private var detectedSubtitleMediaId: String? = null
     private var bookmarkMediaId: String? = null
     private var lyricMediaId: String? = null
+    private var cueJob: Job? = null
+    private var cueIndex: Pair<String, LongArray>? = null
     private var currentMediaId: String? = null
     private var bookmarkJob: Job? = null
 
@@ -384,9 +386,12 @@ class PlaybackViewModel(
     fun setSubtitleDelay(delayMillis: Long) = reportTrackResult(diagnostics.setSubtitleDelay(delayMillis))
     fun setAudioDelay(delayMillis: Long) = reportTrackResult(diagnostics.setAudioDelay(delayMillis))
     fun loadExternalSubtitle(uri: android.net.Uri) {
+        val mediaId = currentMediaId ?: return
         viewModelScope.launch {
             subtitles.inspect(uri).fold(
                 onSuccess = { subtitle ->
+                    if (currentMediaId != mediaId) return@launch
+                    cueIndex = null
                     reportTrackResult(diagnostics.addExternalSubtitle(subtitle))
                     mutableState.value = state.value.copy(
                         externalSubtitleCandidates = (state.value.externalSubtitleCandidates + subtitle)
@@ -402,6 +407,33 @@ class PlaybackViewModel(
         }
     }
     fun loadExternalSubtitle(subtitle: ExternalSubtitle) = reportTrackResult(diagnostics.addExternalSubtitle(subtitle))
+    fun jumpCaption(forward: Boolean, delayMillis: Long) {
+        val source = state.value.indexableCaption() ?: return
+        val mediaId = currentMediaId ?: return
+        cueJob?.cancel()
+        cueJob = viewModelScope.launch {
+            val starts = try {
+                cueIndex?.takeIf { it.first == source.uri }?.second
+                    ?: subtitles.cueStarts(source).also { cueIndex = source.uri to it }
+            } catch (error: java.io.IOException) {
+                reportTrackResult(Result.failure(error))
+                return@launch
+            } catch (error: SecurityException) {
+                reportTrackResult(Result.failure(error))
+                return@launch
+            }
+            if (currentMediaId != mediaId || state.value.indexableCaption() != source) return@launch
+            val position = seek.current.overrideMillis ?: player?.currentPosition ?: return@launch
+            val target = captionTarget(starts, position, delayMillis, forward)
+            if (target == null || target > state.value.durationMillis) {
+                mutableState.value = state.value.copy(trackErrorMessage = "No further subtitle in this direction")
+            } else {
+                clearTrackError()
+                seekTo(target)
+            }
+        }
+    }
+
     fun clearTrackError() { mutableState.value = state.value.copy(trackErrorMessage = null) }
 
     /** Steps one frame while paused; the engine decides how (exact seek on Media3, `frame-step` on libmpv). */
@@ -464,25 +496,41 @@ class PlaybackViewModel(
 
     fun addBookmark(name: String = "Bookmark") {
         val id = state.value.current?.mediaId ?: return
+        val position = seek.current.overrideMillis ?: state.value.positionMillis
+        val bookmark = Bookmark(
+            id = UUID.randomUUID().toString(),
+            mediaId = MediaId(id),
+            name = name,
+            positionMillis = position,
+            createdAtEpochMillis = System.currentTimeMillis(),
+        )
+        if (id.startsWith("external:")) {
+            // A temporary ACTION_VIEW grant does not create a library row.
+            mutableState.value = state.value.copy(bookmarks = state.value.bookmarks + bookmark)
+            return
+        }
         viewModelScope.launch {
-            organization.saveBookmark(
-                Bookmark(
-                    id = UUID.randomUUID().toString(),
-                    mediaId = MediaId(id),
-                    name = name,
-                    positionMillis = state.value.positionMillis,
-                    createdAtEpochMillis = System.currentTimeMillis(),
-                ),
-            ).onFailure { error -> mutableState.value = state.value.copy(errorMessage = error.message) }
+            organization.saveBookmark(bookmark)
+                .onFailure { error -> mutableState.value = state.value.copy(errorMessage = error.message) }
         }
     }
 
     fun renameBookmark(bookmark: Bookmark, name: String) = viewModelScope.launch {
+        if (bookmark.mediaId.value.startsWith("external:")) {
+            mutableState.value = state.value.copy(bookmarks = state.value.bookmarks.map {
+                if (it.id == bookmark.id) it.copy(name = name.trim().ifEmpty { it.name }) else it
+            })
+            return@launch
+        }
         organization.renameBookmark(bookmark.id, name)
             .onFailure { error -> mutableState.value = state.value.copy(errorMessage = error.message) }
     }
 
     fun deleteBookmark(bookmark: Bookmark) = viewModelScope.launch {
+        if (bookmark.mediaId.value.startsWith("external:")) {
+            mutableState.value = state.value.copy(bookmarks = state.value.bookmarks.filterNot { it.id == bookmark.id })
+            return@launch
+        }
         organization.deleteBookmark(bookmark.id)
             .onFailure { error -> mutableState.value = state.value.copy(errorMessage = error.message) }
     }
@@ -541,10 +589,10 @@ class PlaybackViewModel(
             audioTracks = previous.audioTracks,
             videoTracks = previous.videoTracks,
             subtitleTracks = previous.subtitleTracks,
-            externalSubtitleCandidates = previous.externalSubtitleCandidates,
+            externalSubtitleCandidates = previous.externalSubtitleCandidates.takeIf { previous.current?.mediaId == current?.mediaId }.orEmpty(),
             trackErrorMessage = previous.trackErrorMessage,
             snapshotMessage = previous.snapshotMessage,
-            bookmarks = previous.bookmarks,
+            bookmarks = previous.bookmarks.takeIf { previous.current?.mediaId == current?.mediaId }.orEmpty(),
             lyrics = previous.lyrics.takeIf { previous.current?.mediaId == player.currentMediaItem?.mediaId },
             currentLyricIndex = previous.lyrics.takeIf {
                 previous.current?.mediaId == player.currentMediaItem?.mediaId
@@ -559,7 +607,7 @@ class PlaybackViewModel(
             clearAbRepeat()
             bookmarkMediaId = id
             bookmarkJob?.cancel()
-            if (id == null) {
+            if (id == null || id.startsWith("external:")) {
                 mutableState.value = state.value.copy(bookmarks = emptyList())
             } else {
                 bookmarkJob = viewModelScope.launch {
@@ -583,6 +631,8 @@ class PlaybackViewModel(
         }
         val currentId = player.currentMediaItem?.mediaId
         if (currentId != currentMediaId) {
+            cueJob?.cancel()
+            cueIndex = null
             currentMediaId = currentId
             seek.reset()
         }
@@ -612,7 +662,7 @@ class PlaybackViewModel(
                     ),
                 )
                 if (state.value.current?.mediaId == id) {
-                    mutableState.value = state.value.copy(externalSubtitleCandidates = candidates)
+                    mutableState.value = state.value.copy(externalSubtitleCandidates = (state.value.externalSubtitleCandidates + candidates).distinctBy(ExternalSubtitle::uri))
                 }
             }
         }
@@ -638,3 +688,19 @@ class PlaybackViewModel(
 }
 
 private const val POSITION_TICK_MILLIS = 250L
+
+
+internal fun PlaybackUiState.indexableCaption(): ExternalSubtitle? {
+    val selected = subtitleTracks.singleOrNull { it.isSelected } ?: return null
+    return externalSubtitleCandidates.singleOrNull { it.label == selected.label }
+        ?.takeIf { it.mimeType == AndroidSubtitleRepository.MIME_SRT || it.mimeType == AndroidSubtitleRepository.MIME_WEBVTT }
+}
+
+internal fun captionTarget(starts: LongArray, position: Long, delay: Long, forward: Boolean): Long? {
+    val time = position - delay
+    // Skip the currently displayed line when moving backwards, including duplicate timestamps.
+    val current = starts.lastOrNull { it <= time }
+    val start = if (forward) starts.firstOrNull { it > time }
+        else current?.let { active -> starts.lastOrNull { it < active } }
+    return start?.let { (it + delay).coerceAtLeast(0) }
+}

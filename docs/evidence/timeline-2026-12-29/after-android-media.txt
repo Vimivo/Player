@@ -1,0 +1,44 @@
+OK (5 tests)
+Starting: Intent { act=android.intent.action.VIEW dat=content://media/... typ=audio/mpeg flg=0x1 pkg=dev.vimivo.app.debug }
+Playback seekbar [38,969][682,1059]
+0:00 [38,1092][79,1116]
+Play [330,1179][390,1239]
+      state=PlaybackState {state=PLAYING(3), position=32188, buffered position=40093, speed=1.0, updated
+      state=PlaybackState {state=PLAYING(3), position=3945, buffered position=14390, speed=1.0, updated=
+      state=PlaybackState {state=PLAYING(3), position=20059, buffered position=40093, speed=1.0, updated
+      state=PlaybackState {state=PLAYING(3), position=32188, buffered position=40093, speed=1.0, updated
+Total frames rendered: 228
+Janky frames: 90 (39.47%)
+Janky frames (legacy): 215 (94.30%)
+50th percentile: 32ms
+90th percentile: 85ms
+95th percentile: 117ms
+99th percentile: 200ms
+Number Slow UI thread: 87
+50th gpu percentile: 7ms
+90th gpu percentile: 18ms
+95th gpu percentile: 21ms
+99th gpu percentile: 4950ms
+Starting: Intent { act=android.intent.action.VIEW dat=content://media/... typ=video/mp4 flg=0x1 pkg=dev.vimivo.app.debug }
+Play [330,690][390,750]
+0:03 [53,1272][104,1301]
+Playback seekbar [119,1241][601,1331]
+0:35 [597,1242][687,1332]
+      state=PlaybackState {state=PAUSED(2), position=30569, buffered position=35139, speed=0.0, updated=
+      state=PlaybackState {state=PAUSED(2), position=3422, buffered position=35139, speed=0.0, updated=9
+      state=PlaybackState {state=PAUSED(2), position=17569, buffered position=35139, speed=0.0, updated=
+      state=PlaybackState {state=PAUSED(2), position=30569, buffered position=35139, speed=0.0, updated=
+Total frames rendered: 89
+Janky frames: 32 (35.96%)
+Janky frames (legacy): 61 (68.54%)
+50th percentile: 32ms
+90th percentile: 61ms
+95th percentile: 77ms
+99th percentile: 97ms
+Number Slow UI thread: 22
+50th gpu percentile: 10ms
+90th gpu percentile: 19ms
+95th gpu percentile: 23ms
+99th gpu percentile: 4950ms
+OK: killing emulator, bye bye
+OK

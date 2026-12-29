@@ -123,4 +123,5 @@
     <string name="playback_ui_remaining">Toggle remaining time</string>
     <string name="playback_ui_of">%1$s of %2$s</string>
     <string name="playback_ui_preview">Seek preview</string>
+    <string name="choose_readable_media">Vimivo cannot read this file directly. Choose it in Files to allow access.</string>
 </resources>

@@ -116,7 +116,6 @@ import dev.vimivo.desktop.playback.DesktopPlayerCommandExecutor
 import dev.vimivo.desktop.playback.DesktopPlayerShortcuts
 import dev.vimivo.desktop.playback.DesktopVideoCanvas
 import dev.vimivo.desktop.playback.MpvPlayerEngine
-import dev.vimivo.desktop.playback.MpvThumbnailer
 import dev.vimivo.desktop.player.FullscreenController
 import dev.vimivo.desktop.player.FullscreenPanelWindow
 import dev.vimivo.desktop.player.LaunchArguments
@@ -699,18 +698,6 @@ private fun PlayerWindow(
             }
         }
         LaunchedEffect(window) { window.installFileDrop(onOpenFiles) }
-        val thumbnailer = remember { MpvThumbnailer() }
-        DisposableEffect(thumbnailer) { onDispose { thumbnailer.close() } }
-        // Hover previews only for local video files: streams would download, audio has no pictures.
-        val previewPath = media?.takeIf { it.kind == MediaKind.VIDEO && !playerState.audioOnlyMode }?.uri?.takeIf { it.startsWith("file:") }
-            ?.let { uri -> runCatching { File(java.net.URI(uri)).absolutePath }.getOrNull() }
-        LaunchedEffect(thumbnailer, previewPath) {
-            if (previewPath == null) thumbnailer.releasePreviews()
-        }
-        val preview: (suspend (Long) -> androidx.compose.ui.graphics.ImageBitmap?)? =
-            remember(previewPath, thumbnailer) {
-                previewPath?.let { path -> { position: Long -> thumbnailer.thumbnail(path, position) } }
-            }
         DisposableEffect(videoCanvas) {
             val mouseAdapter = object : java.awt.event.MouseAdapter() {
                 override fun mouseClicked(event: java.awt.event.MouseEvent) {
@@ -759,7 +746,6 @@ private fun PlayerWindow(
                         engine = engine,
                         commands = viewModel.commands,
                         onIntent = viewModel::dispatch,
-                        preview = preview,
                         videoComponent = videoCanvas,
                         adjustVolume = viewModel::adjustVolume,
                     )
@@ -785,7 +771,7 @@ private fun PlayerWindow(
                     onOpenFiles = onOpenFiles,
                 )
                 if (visible && playerState.fullscreen && playerState.presentation == PlayerPresentation.VIDEO) {
-                    FullscreenController(viewModel.state.collectAsState().value, appearance, window, videoCanvas, viewModel::dispatch, viewModel::adjustVolume, preview)
+                    FullscreenController(viewModel.state.collectAsState().value, appearance, window, videoCanvas, viewModel::dispatch, viewModel::adjustVolume)
                     playerState.panel?.let { panel ->
                         FullscreenPanelWindow(playerState, panel, window, engine, viewModel.commands, viewModel::dispatch)
                     }

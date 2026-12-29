@@ -407,6 +407,9 @@ private fun Scrubber(ui: NowPlayingUi) {
     val seekState by ui.viewModel.seek.state.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxWidth()) {
         VimivoTimeline(
+            mediaId = timeline.current?.mediaId,
+            playing = timeline.isPlaying,
+            speed = timeline.speed,
             positionMillis = timeline.positionMillis,
             durationMillis = ui.player.durationMillis,
             bufferedPositionMillis = timeline.bufferedPositionMillis,
@@ -526,7 +529,6 @@ private fun SleepSheet(viewModel: PlaybackViewModel, onDismiss: () -> Unit) = Sl
 
 @Composable
 private fun OptionsSheet(player: PlaybackUiState, viewModel: PlaybackViewModel, onDismiss: () -> Unit) {
-    var editing by remember { mutableStateOf<Bookmark?>(null) }
     val lyricsPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let(viewModel::loadLyrics) }
@@ -542,12 +544,24 @@ private fun OptionsSheet(player: PlaybackUiState, viewModel: PlaybackViewModel, 
                 FilterChip(kotlin.math.abs(player.speed - speed) < 0.01f, { viewModel.setSpeed(speed) }, { Text(formatSpeed(speed)) })
             }
         }
+        SettingsRow(Icons.Outlined.Lyrics, stringResource(R.string.playback_ui_lrc), detail = stringResource(R.string.playback_ui_lrc_detail), onClick = {
+            lyricsPicker.launch(arrayOf("text/plain", "application/octet-stream"))
+        })
+        PlaybackBookmarks(player, viewModel, onDismiss)
+    }
+}
+
+@Composable
+internal fun PlaybackBookmarks(player: PlaybackUiState, viewModel: PlaybackViewModel, onDismiss: () -> Unit) {
+    var editing by remember(player.current?.mediaId) { mutableStateOf<Bookmark?>(null) }
+    Column {
+        if (player.current?.mediaId?.startsWith("external:") == true) {
+            Text("Bookmarks for this file last until you switch media or close the session.",
+                Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall)
+        }
         val bookmarkLabel = stringResource(R.string.playback_ui_at, formatClock(player.positionMillis))
         SettingsRow(Icons.Outlined.BookmarkAdd, stringResource(R.string.playback_ui_save), detail = formatClock(player.positionMillis), onClick = {
             viewModel.addBookmark(bookmarkLabel)
-        })
-        SettingsRow(Icons.Outlined.Lyrics, stringResource(R.string.playback_ui_lrc), detail = stringResource(R.string.playback_ui_lrc_detail), onClick = {
-            lyricsPicker.launch(arrayOf("text/plain", "application/octet-stream"))
         })
         if (player.bookmarks.isNotEmpty()) {
             Text(stringResource(R.string.playback_ui_bookmarks), Modifier.padding(20.dp), style = MaterialTheme.typography.titleSmall)

@@ -61,7 +61,15 @@ class MpvGaplessLiveTest {
 
     /** Seeks near the end of the first file and returns the longest run of `core-idle` until the second plays. */
     private fun crossTheBoundary(engine: MpvPlayerEngine): Long = runBlocking {
-        val duration = withTimeout(TIMEOUT) { engine.state.first { (it.durationMillis ?: 0) > 0 } }.durationMillis ?: 0
+        // Playing can be published before libmpv has loaded the seekable stream.
+        // Wait for playback on the first file, otherwise a seek can become a start option.
+        val started = withTimeout(TIMEOUT) {
+            engine.state.first {
+                it.media?.id?.value == "first" && it.status == PlaybackStatus.Playing &&
+                    it.isSeekable && it.positionMillis > 0 && (it.durationMillis ?: 0) > NEAR_END_MILLIS
+            }
+        }
+        val duration = requireNotNull(started.durationMillis)
         engine.seekTo(duration - NEAR_END_MILLIS).getOrThrow()
         val target = (duration - NEAR_END_MILLIS) / 1_000.0
         withTimeout(TIMEOUT) {

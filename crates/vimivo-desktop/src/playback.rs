@@ -138,6 +138,7 @@ impl Player {
             let mut active = false;
             let mut loaded = false;
             let mut idle = 0;
+            let mut seek_checks = 0u8;
             loop {
                 let msg = if active {
                     commands.recv_timeout(Duration::from_millis(200))
@@ -151,6 +152,7 @@ impl Player {
                         active = true;
                         loaded = false;
                         idle = 0;
+                        seek_checks = 0;
                         engine
                             .send(&["loadfile", &path, "replace"])
                             .and_then(|_| engine.send(&["set", "pause", "no"]))
@@ -159,11 +161,16 @@ impl Player {
                         active = true;
                         engine.send(&["cycle", "pause"])
                     }
-                    Ok(Control::Seek(n)) => engine.send(&[
-                        "seek",
-                        &n.clamp(0., 100.).to_string(),
-                        "absolute-percent+exact",
-                    ]),
+                    Ok(Control::Seek(n)) => {
+                        // A paused player normally sleeps. Wake it until the new position settles.
+                        active = true;
+                        seek_checks = 15;
+                        engine.send(&[
+                            "seek",
+                            &n.clamp(0., 100.).to_string(),
+                            "absolute-percent+exact",
+                        ])
+                    }
                     Ok(Control::Volume(v)) => {
                         engine.send(&["set", "volume", &v.clamp(0., 200.).to_string()])
                     }
@@ -191,6 +198,13 @@ impl Player {
                     active = false;
                     let _ = publish(Update::End);
                     continue;
+                }
+                if seek_checks > 0 {
+                    seek_checks -= 1;
+                    if seek_checks > 0 && engine.get(c"seeking").as_deref() == Some("yes") {
+                        continue;
+                    }
+                    seek_checks = 0;
                 }
                 let millis = |name| {
                     engine
@@ -233,6 +247,42 @@ impl Drop for Player {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn paused_seek_reports_position_without_resuming() {
+        let Some(path) = std::env::var_os("VIMIVO_NATIVE_TEST_CLIP") else {
+            return;
+        };
+        let player = Player::start(|| {});
+        let file = std::fs::canonicalize(path).unwrap();
+        player
+            .tx
+            .send(Control::Open(file.to_str().unwrap().into()))
+            .unwrap();
+        let mut paused = false;
+        let mut requested = false;
+        for _ in 0..30 {
+            match player.rx.recv_timeout(Duration::from_secs(5)).unwrap() {
+                Update::Time(_, dur, true) if dur > 0 && !paused => {
+                    player.tx.send(Control::Toggle).unwrap();
+                    paused = true;
+                }
+                Update::Time(pos, dur, false) if paused && dur > 0 => {
+                    if requested && (pos - dur / 2).abs() < 500 {
+                        return;
+                    }
+                    if !requested {
+                        player.tx.send(Control::Seek(50.)).unwrap();
+                        requested = true;
+                    }
+                }
+                Update::Error(message) => panic!("{message}"),
+                Update::End => panic!("Unexpected EOF"),
+                _ => {}
+            }
+        }
+        panic!("Paused seek did not settle");
+    }
 
     #[test]
     fn native_playback_advances_and_seeks() {

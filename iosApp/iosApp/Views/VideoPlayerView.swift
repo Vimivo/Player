@@ -128,6 +128,7 @@ public struct VideoPlayerView: View {
         }
         .onChange(of: engine.state.currentItem?.id) { id in
             // The queue finished (the engine stopped), so leave the player like MX does.
+            model.setTimelineScrubbing(false)
             if id == nil { close() }
         }
         .onChange(of: model.isPlaying) { playing in
@@ -413,6 +414,7 @@ private struct VideoControls: View {
     private var bottomBar: some View {
         VStack(spacing: 0) {
             VideoSeekBar(engine: engine, model: model)
+                .id(engine.state.currentItem?.id)
             HStack(spacing: 6) {
                 PlayerIconButton(systemName: "lock.fill", label: "Lock screen controls", size: 18, action: model.lockControls)
                 Spacer(minLength: 4)
@@ -456,7 +458,10 @@ private struct VideoSeekBar: View {
         let duration = max(state.durationMillis, 0)
         let position = scrubFraction.map { Int64($0 * Double(duration)) } ?? min(state.positionMillis, duration)
         HStack(spacing: 6) {
-            Text(MediaFormatting.clock(millis: position))
+            Text(MediaFormatting.clock(millis: duration))
+                .hidden()
+                .overlay(alignment: .trailing) { Text(MediaFormatting.clock(millis: position)) }
+                .fixedSize()
             WaveformSeekBar(
                 progress: state.progress,
                 positionMillis: state.positionMillis,
@@ -468,32 +473,25 @@ private struct VideoSeekBar: View {
                 onScrub: { fraction in
                     scrubFraction = fraction
                     model.setTimelineScrubbing(fraction != nil)
-                    if let fraction { model.loadSeekThumbnail(at: Int64(fraction * Double(duration))) }
                 },
                 onCommit: { fraction in
+                    guard state.currentItem?.id == engine.state.currentItem?.id else { return }
                     model.touch()
                     engine.seek(toMillis: Int64(fraction * Double(duration)))
                 }
             )
-            .overlay(alignment: .top) {
-                if let thumb = model.seekThumbnail, scrubFraction != nil {
-                    Image(uiImage: thumb)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 136, height: 76)
-                        .clipShape(RoundedRectangle(cornerRadius: 10))
-                        .offset(y: -80)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
             Button {
                 model.touch()
                 model.showRemaining.toggle()
             } label: {
-                Text(model.showRemaining
-                     ? "−" + MediaFormatting.clock(millis: duration - position)
-                     : MediaFormatting.clock(millis: duration))
+                Text("−" + MediaFormatting.clock(millis: duration))
+                    .hidden()
+                    .overlay(alignment: .leading) {
+                        Text(model.showRemaining
+                             ? "−" + MediaFormatting.clock(millis: max(0, duration - position))
+                             : MediaFormatting.clock(millis: duration))
+                    }
+                    .fixedSize()
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())
             }

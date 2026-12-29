@@ -111,7 +111,6 @@ internal fun FullscreenController(
     videoSurface: Component,
     onIntent: (PlayerIntent) -> Unit,
     adjustVolume: (Float) -> Unit,
-    preview: (suspend (Long) -> androidx.compose.ui.graphics.ImageBitmap?)? = null,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -157,7 +156,7 @@ internal fun FullscreenController(
                     liveOffset = ControllerOffset(liveOffset.x + amount.x.toInt(), liveOffset.y + amount.y.toInt())
                 }
             }
-            ControllerContent(state, onIntent, adjustVolume, preview, dragHeader)
+            ControllerContent(state, onIntent, adjustVolume, dragHeader)
         }
     }
 }
@@ -167,7 +166,6 @@ private fun ControllerContent(
     state: PlayerState,
     onIntent: (PlayerIntent) -> Unit,
     adjustVolume: (Float) -> Unit,
-    preview: (suspend (Long) -> androidx.compose.ui.graphics.ImageBitmap?)?,
     dragHeader: Modifier,
 ) {
     val playback = state.playback
@@ -204,7 +202,6 @@ private fun ControllerContent(
             onAbChange = { onIntent(PlayerIntent.SetAbRepeat(it)) },
             alwaysShowThumb = true,
             modifier = Modifier.fillMaxWidth(),
-            preview = preview,
         )
         Box(Modifier.fillMaxWidth()) {
             Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {

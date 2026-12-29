@@ -1,3 +1,5 @@
+<img src="assets/logo.png" alt="" width="80">
+
 # Vimivo — Every Sound. Every Frame.
 
 [![CI Shared](https://github.com/Vimivo/Player/actions/workflows/shared.yml/badge.svg)](https://github.com/Vimivo/Player/actions/workflows/shared.yml)

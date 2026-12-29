@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Vimivo Multiplatform App Icon & Logo Generator
-Derives all official application icons from docs/brand/vimivo-icon-source.png:
+Derives all official application icons from assets/logo.png using BrandIcon.java:
 - iOS AppIcon (1024x1024, RGB no alpha, App Store compliant)
 - macOS icon.icns (Retina 16 to 1024 via iconutil) from a macOS master on Apple's icon grid (rounded 824 px body on a
   transparent 1024 px canvas, scripts/MacIconMaster.java), and the same shape as the macOS window/Dock icon
@@ -166,7 +166,7 @@ def generate_windows_ico():
             for d in data_parts:
                 f.write(d)
 
-def generate_android_mipmaps():
+def generate_android_mipmaps(round_source):
     print("==> Generating Android mipmap fallback icons...")
     base_res = os.path.join(PROJECT_ROOT, "androidApp", "src", "main", "res")
     densities = {
@@ -184,9 +184,17 @@ def generate_android_mipmaps():
         resize_image(SOURCE_ICON, launcher_dst, size, size)
         # Round launcher icon
         round_dst = os.path.join(dir_path, "ic_launcher_round.png")
-        resize_image(SOURCE_ICON, round_dst, size, size)
+        resize_image(round_source, round_dst, size, size)
 
 def main():
+    with tempfile.TemporaryDirectory() as tmpdir:
+        circle = os.path.join(tmpdir, "round.png")
+        subprocess.run(["java", os.path.join(PROJECT_ROOT, "scripts", "BrandIcon.java"), PROJECT_ROOT, circle], check=True)
+        generate_android_mipmaps(circle)
+    brand = os.path.dirname(SOURCE_ICON)
+    resize_image(SOURCE_ICON, os.path.join(brand, "vimivo-play-store-icon.png"), 512, 512)
+    resize_image(os.path.join(brand, "vimivo-icon-foreground-source.png"),
+                 os.path.join(PROJECT_ROOT, "androidApp/src/main/res/drawable-nodpi/ic_launcher_foreground.png"), 432, 432)
     if not os.path.exists(SOURCE_ICON):
         raise FileNotFoundError(f"Source icon not found at {SOURCE_ICON}")
     print(f"Source icon: {SOURCE_ICON}")
@@ -195,7 +203,6 @@ def main():
     generate_desktop_window_icon()
     generate_linux_icons()
     generate_windows_ico()
-    generate_android_mipmaps()
     print("All multiplatform application icons successfully generated!")
 
 if __name__ == "__main__":

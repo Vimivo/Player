@@ -35,3 +35,13 @@ The second Compose run also stopped after the playback position advanced from 68
 RSS peaked at 250.12 MiB and ended at 79.38 MiB. The first and last 40 samples had median RSS of 149.54 and 76.44 MiB. Threads ranged from 50 to 57 and numeric file descriptors stayed at 99. No sustained RSS growth was apparent under this workload. Continuous rendering and GPU resource retention remain unverified.
 
 The [default run](evidence/native-preview/full.csv) recorded 1491 seconds before a fatal SIGBUS in bundled libmpv. The JVM native stack included mp_image_pool_get_no_alloc, mp_image_pool_get, mp_image_hw_download and receive_frame. The sampler's lsof failure followed process loss. The stack identifies the crash site only. Keep the release blocked pending reproduction with decoder and window visibility logging, a software decoder control, and continuous foreground rendering for two hours after a fix. Neither run tested the separate SwiftUI preview.
+
+## Desktop timeline follow-up
+
+The Compose timeline cancels lost presses, applies a density-aware drag threshold, suppresses thumbnail decoding while dragging and sends one exact target at release. The Rust preview delays consecutive seek requests by 220 ms and flushes pending work on release. A pause during dragging can also commit a seek. Unknown durations disable the Rust slider. Long durations use hours.
+
+Visible macOS playback now requests direct VideoToolbox in Auto. Headless decoding and snapshot capture can still use copy mode. The earlier crash and stall require fresh long-session verification. No GPU utilization or VRAM measurement was obtained.
+
+Desktop compilation, Detekt and 444 tests passed on the final run with the packaged libmpv. A preceding gapless control test timed out once. The Homebrew installation lacked libplacebo.360. Use VIMIVO_MPV_PREFIX pointing to build-media/macos-lgpl when building the bridge locally. The current desktop jar with the local LGPL library and matching bridge passed [nine smoke checks](evidence/native-preview/desktop-timeline-smoke.txt). Rust time formatting passed a focused host test. Windows and Linux interaction tests for these changes remain open.
+
+[One paired run](evidence/native-preview/desktop-timeline.csv) measured the updated Compose desktop jar and VLC with ten one-second process samples per scenario after warmup. Playback CPU and RSS were higher than VLC for both formats. This is a development classpath run using release heap settings. Window sizes and external decoder services were uncontrolled. The separate SwiftUI preview numbers do not describe this build. Next profile audio UI updates and renderer callbacks separately, then repeat paired tests with matched windows and verify frame progress.

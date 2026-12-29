@@ -10,6 +10,7 @@ export struct MediaRow {
 
 export component AppWindow inherits Window {
     title: "Vimivo Native Preview";
+    icon: @image-url("../../../desktopApp/src/desktopMain/resources/icon.png");
     preferred-width: 1120px;
     preferred-height: 740px;
     min-width: 880px;
@@ -593,6 +594,19 @@ export component AppWindow inherits Window {
                                 horizontal-stretch: 1;
                                 changed(val) => { root.progress-seeked(val); }
                                 released(val) => { root.progress-released(val); }
+                                // Assistive actions have no subsequent pointer or key release.
+                                function commit-accessible(target: float) {
+                                    if self.enabled {
+                                        self.value = clamp(target, self.minimum, self.maximum);
+                                        root.progress-seeked(self.value);
+                                        root.progress-released(self.value);
+                                    }
+                                }
+                                accessible-action-set-value(v) => {
+                                    if v.is-float() { self.commit-accessible(v.to-float()); }
+                                }
+                                accessible-action-increment => { self.commit-accessible(self.value + 1); }
+                                accessible-action-decrement => { self.commit-accessible(self.value - 1); }
                             }
                             Text { text: root.total-time; font-size: 12px; font-weight: 500; color: #94a3b8; vertical-alignment: center; }
                         }

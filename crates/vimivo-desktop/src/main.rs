@@ -189,10 +189,10 @@ fn main() -> Result<(), slint::PlatformError> {
 
     populate_list("");
 
-    let seek_timer = Rc::new(slint::Timer::default());
+    let scrubbing = Rc::new(std::cell::Cell::new(false));
     let length = Rc::new(std::cell::Cell::new(0_i64));
     let load = {
-        let timer = seek_timer.clone();
+        let dragging = scrubbing.clone();
         let duration = length.clone();
         let weak = main_window.as_weak();
         let db = db_ref.clone();
@@ -213,7 +213,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 window.set_ab_loop_active(false);
                 window.set_ab_loop_label("A-B Loop".into());
                 position.set(0);
-                timer.stop();
+                dragging.set(false);
                 duration.set(0);
                 window.set_seek_enabled(false);
                 window.set_current_time("00:00".into());
@@ -269,7 +269,7 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let tx = player.tx.clone();
-        let timer = seek_timer.clone();
+        let dragging = scrubbing.clone();
         let duration = length.clone();
         let weak = main_window.as_weak();
         main_window.on_progress_seeked(move |percent| {
@@ -277,21 +277,12 @@ fn main() -> Result<(), slint::PlatformError> {
                 let target = (duration.get() as f64 * percent as f64 / 100.).round() as i64;
                 w.set_current_time(format_duration(Some(target)).into());
             }
-            // Accessibility actions can change the value without a release.
-            let sender = tx.clone();
-            timer.start(
-                slint::TimerMode::SingleShot,
-                std::time::Duration::from_millis(220),
-                move || {
-                    let _ = sender.send(Control::Seek(percent));
-                },
-            );
+            dragging.set(true);
         });
-        let timer = seek_timer.clone();
-        let sender = player.tx.clone();
+        let dragging = scrubbing.clone();
+        let sender = tx;
         main_window.on_progress_released(move |percent| {
-            if timer.running() {
-                timer.stop();
+            if dragging.replace(false) {
                 let _ = sender.send(Control::Seek(percent));
             }
         });
@@ -531,14 +522,14 @@ fn main() -> Result<(), slint::PlatformError> {
             while let Ok(event) = player.rx.try_recv() {
                 match event {
                     Update::Error(error) => {
-                        seek_timer.stop();
+                        scrubbing.set(false);
                         w.set_seek_enabled(false);
                         w.set_notice(error.into());
                         w.set_is_playing(false);
                         opened.set(false);
                     }
                     Update::End => {
-                        seek_timer.stop();
+                        scrubbing.set(false);
                         w.set_seek_enabled(false);
                         w.set_is_playing(false);
                         opened.set(false);
@@ -552,7 +543,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         w.set_is_playing(playing);
                         length.set(duration);
                         w.set_seek_enabled(duration > 0);
-                        if seek_timer.running() {
+                        if scrubbing.get() {
                             continue;
                         }
                         w.set_current_time(format_duration(Some(pos)).into());

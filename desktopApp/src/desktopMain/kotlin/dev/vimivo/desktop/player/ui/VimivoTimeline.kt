@@ -7,42 +7,29 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -59,20 +46,13 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
-import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import dev.vimivo.core.model.Bookmark
 import dev.vimivo.core.model.MediaKind
 import dev.vimivo.desktop.player.monotonicMillis
 import dev.vimivo.playback.ABRepeatEnd
 import dev.vimivo.playback.ABRepeatRange
-import dev.vimivo.playback.ChapterInfo
 import dev.vimivo.playback.PlaybackClock
 import dev.vimivo.playback.PlaybackControlPolicy
 import dev.vimivo.playback.PlaybackState
@@ -82,8 +62,6 @@ import dev.vimivo.playback.TimelineGeometry
 import kotlinx.coroutines.delay
 import dev.vimivo.ui.theme.LocalReducedMotion
 import kotlinx.coroutines.isActive
-import java.awt.MouseInfo
-import java.awt.Rectangle
 import kotlin.math.abs
 import kotlin.math.roundToLong
 
@@ -100,10 +78,10 @@ internal val LocalSeekController = staticCompositionLocalOf<SeekController> {
  * Smoothness: the playhead comes from a [PlaybackClock] read only in the draw phase. While playing, the timeline
  * redraws as the playhead moves across pixels, with a capped rate that is independent of the display refresh rate.
  *
- * Input goes through the shared [SeekController]: a click is one exact seek; dragging previews with throttled keyframe
- * seeks and seeks exactly on release; the wheel seeks ±5 s. While a seek is in flight the thumb stays on the target
+ * Input goes through the shared [SeekController]: a click is one exact seek; dragging moves only the thumb and
+ * commits exactly once on release; the wheel seeks ±5 s. While a seek is in flight the thumb stays on the target
  * until the engine confirms it, then interpolation restarts from there (no snap-back). x is mapped against the drawn
- * track, which is inset by the thumb radius inside the 24 dp hit area, and mirrored in right-to-left layouts.
+ * track, which is inset by the thumb radius inside the 28 dp hit area, and mirrored in right-to-left layouts.
  */
 // Click, scrub, wheel, hover, semantics and drawing form one control; detekt counts every branch.
 @Suppress("CyclomaticComplexMethod", "LongMethod")
@@ -115,7 +93,6 @@ internal fun VimivoTimeline(
     modifier: Modifier = Modifier,
     alwaysShowThumb: Boolean = false,
     bookmarks: List<Bookmark> = emptyList(),
-    preview: (suspend (positionMillis: Long) -> ImageBitmap?)? = null,
     onAbChange: (ABRepeatRange) -> Unit = {},
     seek: SeekController = LocalSeekController.current,
 ) {
@@ -141,16 +118,12 @@ internal fun VimivoTimeline(
 
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
-    val latestHovered by rememberUpdatedState(hovered)
-    var hoverX by remember { mutableStateOf<Float?>(null) }
-    var hoverAnchor by remember { mutableStateOf<TooltipAnchor?>(null) }
-    var pressedMillis by remember { mutableStateOf<Long?>(null) }
     var widthPx by remember { mutableStateOf(1f) }
     var abDrag by remember { mutableStateOf<AbDrag?>(null) }
     val abChange by rememberUpdatedState(onAbChange)
     val repeatRange by rememberUpdatedState(playback.abRepeat)
     val region = abDrag?.range ?: playback.abRepeat
-    val scrubbing = seekState.scrubMillis != null || pressedMillis != null
+    val scrubbing = seekState.scrubMillis != null
     val reduceMotion = LocalReducedMotion.current
     val track = animateDpAsState(
         if (hovered || scrubbing) 5.dp else 3.dp,
@@ -194,17 +167,6 @@ internal fun VimivoTimeline(
                 .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
                 .hoverable(interaction)
                 .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
-                .onPointerEvent(PointerEventType.Move) { event ->
-                    val position = event.changes.firstOrNull()?.position
-                    hoverX = position?.x
-                    hoverAnchor = position?.let { TooltipAnchor.fromPointer(it.y) }
-                }
-                .onPointerEvent(PointerEventType.Exit) {
-                    if (!scrubbing) {
-                        hoverX = null
-                        hoverAnchor = null
-                    }
-                }
                 .onPointerEvent(PointerEventType.Scroll) { event ->
                     val change = event.changes.firstOrNull() ?: return@onPointerEvent
                     val delta = wheelAdjustment(event.verticalWheelRotation(), WHEEL_STEP_MILLIS).toLong()
@@ -218,7 +180,7 @@ internal fun VimivoTimeline(
                 .pointerInput(playback.sessionId, seek) {
                     handleTimelinePointer(
                         isEnabled = { latestEnabled && latestDuration != null },
-                        onPress = { x, y ->
+                        onPress = { x ->
                             val dur = latestDuration ?: return@handleTimelinePointer
                             val current = repeatRange
                             val end = AbRegionGeometry.endAt(
@@ -227,64 +189,35 @@ internal fun VimivoTimeline(
                             if (end != null) {
                                 abDrag = AbDrag(end, current)
                             } else {
-                                pressedMillis = millisAt(x)
-                                hoverX = x
-                                hoverAnchor = TooltipAnchor.fromPointer(y)
+                                millisAt(x)?.let(seek::beginScrub)
                             }
                         },
-                        onTap = { x ->
-                            pressedMillis = null
-                            if (abDrag != null) {
-                                abDrag?.let { abChange(it.range) }
-                                abDrag = null
-                            } else {
-                                millisAt(x)?.let { seek.seekTo(it, monotonicMillis()) }
-                            }
-                        },
-                        onDragStart = { x ->
-                            pressedMillis = null
-                            if (abDrag == null) {
-                                millisAt(x)?.let { seek.dragStart(it, monotonicMillis()) }
-                            }
-                        },
-                        onDrag = { x, y ->
+                        onDrag = { x ->
                             val dur = latestDuration ?: return@handleTimelinePointer
                             val at = millisAt(x) ?: return@handleTimelinePointer
-                            hoverX = x
-                            hoverAnchor = TooltipAnchor.fromPointer(y)
                             val dragging = abDrag
                             if (dragging != null) {
                                 abDrag = dragging.copy(
                                     range = PlaybackControlPolicy.moveABPoint(dragging.range, dragging.end, at, dur),
                                 )
                             } else {
-                                seek.dragTo(at, monotonicMillis())
+                                seek.moveScrub(at)
                             }
                         },
                         onRelease = { x ->
-                            pressedMillis = null
-                            if (!latestHovered) {
-                                hoverX = null
-                                hoverAnchor = null
-                            }
                             val dragging = abDrag
                             if (dragging != null) {
                                 abChange(dragging.range)
                                 abDrag = null
                             } else {
                                 val target = millisAt(x)
-                                if (target != null && latestEnabled) seek.seekTo(target, monotonicMillis())
-                                else seek.dragCancel(monotonicMillis())
+                                if (target != null && latestEnabled) seek.finishScrub(target, monotonicMillis())
+                                else seek.cancelScrub()
                             }
                         },
                         onCancel = {
-                            pressedMillis = null
-                            if (!latestHovered) {
-                                hoverX = null
-                                hoverAnchor = null
-                            }
                             abDrag = null
-                            seek.dragCancel(monotonicMillis())
+                            seek.cancelScrub()
                         },
                     )
                 }
@@ -300,18 +233,10 @@ internal fun VimivoTimeline(
                     trackStart = inset,
                     trackWidth = trackWidth,
                     rightToLeft = rtl,
-                    positionMillis = (pressedMillis ?: seekState.overrideMillis)?.toDouble() ?: clock.positionAt(frameNanos),
-                    showThumb = enabled && (alwaysShowThumb || hovered || held || pressedMillis != null),
+                    positionMillis = seekState.overrideMillis?.toDouble() ?: clock.positionAt(frameNanos),
+                    showThumb = enabled && (alwaysShowThumb || hovered || held),
                 ),
             )
-        }
-        val tipMillis = seekState.scrubMillis ?: pressedMillis ?: hoverX?.let(::millisAt)
-        val anchor = hoverAnchor
-        val showPreview = enabled && abDrag == null && (hovered || scrubbing)
-        if (showPreview && tipMillis != null && anchor != null) {
-            androidx.compose.runtime.key(playback.sessionId) {
-                TimelineTooltip(anchor, tipMillis, chapterAt(playback.chapters, tipMillis), if (scrubbing) null else preview)
-            }
         }
     }
 }
@@ -319,17 +244,15 @@ internal fun VimivoTimeline(
 /** Own the pointer from press to release so a seek can finish smoothly even if the mouse drifts vertically. */
 private suspend fun PointerInputScope.handleTimelinePointer(
     isEnabled: () -> Boolean,
-    onPress: (Float, Float) -> Unit,
-    onTap: (Float) -> Unit,
-    onDragStart: (Float) -> Unit,
-    onDrag: (Float, Float) -> Unit,
+    onPress: (Float) -> Unit,
+    onDrag: (Float) -> Unit,
     onRelease: (Float) -> Unit,
     onCancel: () -> Unit,
 ) = awaitEachGesture {
     val down = awaitFirstDown(requireUnconsumed = false)
     if (!isEnabled() || !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
     down.consume()
-    onPress(down.position.x, down.position.y)
+    onPress(down.position.x)
     var dragging = false
     var completed = false
     try {
@@ -337,27 +260,21 @@ private suspend fun PointerInputScope.handleTimelinePointer(
         while (tracking) {
             val event = awaitPointerEvent()
             val change = event.changes.firstOrNull { it.id == down.id }
-            if (change == null || !isEnabled()) {
+            if (change == null || change.isConsumed || !isEnabled()) {
                 tracking = false
             } else {
                 val x = change.position.x
-                val y = change.position.y
                 if (!dragging && startsTimelineDrag(change.pressed, x - down.position.x, density)) {
                     dragging = true
-                    onDragStart(x)
                 }
                 if (!change.pressed) {
                     change.consume()
-                    if (dragging) {
-                        onRelease(x)
-                    } else {
-                        onTap(x)
-                    }
+                    onRelease(x)
                     completed = true
                     tracking = false
                 } else if (dragging) {
                     change.consume()
-                    onDrag(x, y)
+                    onDrag(x)
                 } else {
                     change.consume()
                 }
@@ -513,98 +430,6 @@ internal object AbRegionGeometry {
     }
 }
 
-private fun chapterAt(chapters: List<ChapterInfo>, millis: Long): ChapterInfo? =
-    chapters.lastOrNull { it.startPositionMillis <= millis }
-
-/**
- * Where the pointer is on screen (AWT points) and how far below the timeline's top edge it is, taken at the hover
- * event. Anchoring to the real pointer avoids mapping Compose coordinates to the screen.
- */
-internal data class TooltipAnchor(
-    val screenX: Int,
-    val screenY: Int,
-    val pointerYInTimelinePx: Float,
-    val screenBounds: Rectangle,
-) {
-    /** Centred over the pointer where possible, and kept inside the current display. */
-    fun tooltipPosition(size: DpSize, density: Float, gap: Dp): DpOffset {
-        val timelineTop = screenY - pointerYInTimelinePx / density
-        val minX = screenBounds.x.toFloat()
-        val minY = screenBounds.y.toFloat()
-        val maxX = (minX + screenBounds.width - size.width.value).coerceAtLeast(minX)
-        val maxY = (minY + screenBounds.height - size.height.value).coerceAtLeast(minY)
-        val x = (screenX - size.width.value / 2).coerceIn(minX, maxX)
-        val y = (timelineTop - size.height.value - gap.value).coerceIn(minY, maxY)
-        return DpOffset(x.dp, y.dp)
-    }
-
-    companion object {
-        fun fromPointer(yInTimelinePx: Float): TooltipAnchor? = MouseInfo.getPointerInfo()?.let { pointer ->
-            val bounds = pointer.device.defaultConfiguration.bounds
-            TooltipAnchor(pointer.location.x, pointer.location.y, yInTimelinePx, bounds)
-        }
-    }
-}
-
-/**
- * Time, chapter and (when available) a frame preview above the cursor. It is its own small window: the video is a
- * native layer above Compose, so a popup inside the player window would be hidden behind it.
- */
-@Composable
-private fun TimelineTooltip(
-    anchor: TooltipAnchor,
-    millis: Long,
-    chapter: ChapterInfo?,
-    preview: (suspend (Long) -> ImageBitmap?)?,
-) {
-    val window = LocalHostWindow.current ?: return
-    // Previews are requested per 2 s of hover position, so moving the mouse does not flood the decoder.
-    val bucket = millis / PREVIEW_BUCKET_MILLIS
-    val image by produceState<Pair<Long, ImageBitmap?>?>(null, bucket, preview) {
-        if (preview == null) return@produceState
-        delay(PREVIEW_DEBOUNCE_MILLIS)
-        value = bucket to preview(bucket * PREVIEW_BUCKET_MILLIS)
-    }
-    val size = if (preview != null) PREVIEW_TIP_SIZE else TEXT_TIP_SIZE
-    val position = anchor.tooltipPosition(size, LocalDensity.current.density, TIP_GAP)
-    OverlayWindow(owner = window, position = position, size = size, title = "Timeline preview") {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
-            Column(
-                Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(PlayerPalette.glass)
-                    .padding(4.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                image?.takeIf { it.first == bucket }?.second?.let {
-                    Image(
-                        it,
-                        contentDescription = null,
-                        modifier = Modifier.size(PREVIEW_WIDTH, PREVIEW_HEIGHT).clip(RoundedCornerShape(4.dp))
-                    )
-                }
-                Text(
-                    playerClock(millis),
-                    color = PlayerPalette.trackPlayed,
-                    style = TOOLTIP_TEXT,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-                chapter?.let {
-                    Text(
-                        it.title,
-                        color = PlayerPalette.contentMuted,
-                        style = TOOLTIP_TEXT,
-                        maxLines = 1,
-                        softWrap = false,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.widthIn(max = PREVIEW_WIDTH)
-                    )
-                }
-            }
-        }
-    }
-}
-
 /** Player time: "1:02:03" or "02:03" (two-digit minutes, VLC-style). */
 internal fun playerClock(millis: Long): String {
     val seconds = millis.coerceAtLeast(0) / 1_000
@@ -644,13 +469,5 @@ private val AB_HIT_RADIUS = 8.dp
 private const val MIN_REGION_PX = 2f
 private const val AB_CAP_WIDTH_PX = 2f
 private const val AB_CAP_OVERHANG_PX = 8f
-private val TIP_GAP = 6.dp
-private val TEXT_TIP_SIZE = DpSize(176.dp, 52.dp)
-private val PREVIEW_TIP_SIZE = DpSize(176.dp, 148.dp)
 private val THUMB_RADIUS = 6.dp
-private val PREVIEW_WIDTH = 160.dp
-private val PREVIEW_HEIGHT = 90.dp
-private val TOOLTIP_TEXT = TextStyle(fontSize = 12.sp, fontFeatureSettings = "tnum")
 private const val WHEEL_STEP_MILLIS = 5_000f
-private const val PREVIEW_BUCKET_MILLIS = 2_000L
-private const val PREVIEW_DEBOUNCE_MILLIS = 120L

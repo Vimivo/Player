@@ -1,0 +1,14 @@
+Starting: Intent { act=android.intent.action.VIEW dat=content://media/... typ=video/mp4 flg=0x1 pkg=dev.vimivo.app.debug }
+Play [330,690][390,750]
+0:01 [53,1272][104,1301]
+Playback seekbar [119,1241][601,1331]
+0:35 [597,1242][687,1332]
+      state=PlaybackState {state=PAUSED(2), position=17569, buffered position=35139,
+      state=PlaybackState {state=PAUSED(2), position=17569, buffered position=35139,
+      state=PlaybackState {state=PAUSED(2), position=17569, buffered position=35139,
+      state=PlaybackState {state=PAUSED(2), position=3804, buffered position=35139, s
+Play [330,690][390,750]
+0:03 [53,1272][104,1301]
+Playback seekbar [119,1241][601,1331]
+0:35 [597,1242][687,1332]
+OK

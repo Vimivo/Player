@@ -300,6 +300,7 @@ private fun AppShell(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val navigationMode = VimivoShell.navigationMode(maxWidth)
+        val reserveBottomBar = maxHeight < 660.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
         val useRail = navigationMode != ShellNavigationMode.BOTTOM_BAR
         val useSplitQueue = navigationMode == ShellNavigationMode.RAIL_WITH_SPLIT_VIEW
         val nav: @Composable () -> Unit = {
@@ -311,12 +312,23 @@ private fun AppShell(
                 modifier = Modifier.weight(1f),
                 topBar = {
                     TopAppBar(
+                        navigationIcon = {
+                            if (destination == AppDestination.HOME) {
+                                androidx.compose.foundation.Image(
+                                    androidx.compose.ui.res.painterResource(dev.vimivo.app.R.drawable.ic_launcher_foreground),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(56.dp),
+                                )
+                            }
+                        },
                         title = {
                             Text(
                                 if (destination == AppDestination.HOME) "Vimivo" else destination.label,
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                                 modifier = Modifier.semantics { heading() },
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             )
                         },
                         actions = {
@@ -358,13 +370,14 @@ private fun AppShell(
                 },
             ) { padding ->
                 val layoutDirection = LocalLayoutDirection.current
-                CompositionLocalProvider(LocalBottomChromePadding provides padding.calculateBottomPadding()) {
+                CompositionLocalProvider(LocalBottomChromePadding provides if (reserveBottomBar) 0.dp else padding.calculateBottomPadding()) {
                 Column(
                     Modifier
                         .hazeSource(hazeState)
                         .padding(
                             start = padding.calculateStartPadding(layoutDirection),
                             top = padding.calculateTopPadding(),
+                            bottom = if (reserveBottomBar) padding.calculateBottomPadding() else 0.dp,
                             end = padding.calculateEndPadding(layoutDirection),
                         )
                         .fillMaxSize(),

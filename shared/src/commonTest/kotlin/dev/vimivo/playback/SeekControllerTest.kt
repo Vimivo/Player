@@ -41,18 +41,15 @@ class SeekControllerTest {
     }
 
     @Test
-    fun dragPreviewsWithThrottledKeyframeSeeksThenOneExactSeekOnRelease() {
-        controller.dragStart(20_000, nowMillis = 0)
-        for (step in 1..50) controller.dragTo(20_000L + step * 1_000, nowMillis = step * 10L)
-        controller.dragEnd(nowMillis = 600)
-
-        val fast = seeks.filter { !it.second }
-        val exact = seeks.filter { it.second }
-        assertEquals(listOf(70_000L to true), exact)
-        assertTrue(fast.size in 2..6, "throttled to ~120 ms over 500 ms, got ${fast.size}")
-        assertEquals(20_000L, fast.first().first)
-        assertEquals(seeks.last(), 70_000L to true)
-        assertEquals(70_000L, controller.current.pendingMillis)
+    fun movesUpdateOnlyTheThumbAndReleaseSeeksOnceAtItsOwnCoordinate() {
+        controller.beginScrub(20_000)
+        for (step in 1..50) controller.moveScrub(20_000L + step * 1_000)
+        assertTrue(seeks.isEmpty())
+        assertEquals(70_000L, controller.current.scrubMillis)
+        controller.finishScrub(71_000, 600)
+        controller.finishScrub(72_000, 601)
+        assertEquals(listOf(71_000L to true), seeks)
+        assertEquals(71_000L, controller.current.pendingMillis)
         assertNull(controller.current.scrubMillis)
     }
 
@@ -78,7 +75,7 @@ class SeekControllerTest {
         controller.onEngineReport(0, null, true, false, 0)
         controller.seekTo(1_000, 0)
         controller.onEngineReport(0, DURATION, isSeekable = false, isSeeking = false, nowMillis = 0)
-        controller.dragStart(1_000, 0)
+        controller.beginScrub(1_000)
         assertTrue(seeks.isEmpty())
         assertFalse(controller.canSeek)
     }
@@ -98,25 +95,31 @@ class SeekControllerTest {
     @Test
     fun resetAndUnseekableReportsClearOldInputState() {
         assertTrue(controller.current.canSeek)
-        controller.dragStart(4_000, 0)
+        controller.beginScrub(4_000)
         controller.onEngineReport(0, null, false, false, 1)
         assertFalse(controller.current.canSeek)
         assertNull(controller.current.overrideMillis)
-        controller.dragCancel(2)
-        assertEquals(listOf(4_000L to false), seeks)
+        controller.cancelScrub()
+        assertTrue(seeks.isEmpty())
 
         controller.onEngineReport(0, DURATION, true, false, 3)
         controller.reset()
         controller.seekTo(10_000, 4)
         assertFalse(controller.current.canSeek)
-        assertEquals(1, seeks.size)
+        assertTrue(seeks.isEmpty())
     }
 
     @Test
-    fun aCancelledDragHoldsWhereThePreviewLeftTheEngine() {
-        controller.dragStart(40_000, 0)
-        controller.dragCancel(50)
-        assertEquals(listOf(40_000L to false, 40_000L to true), seeks)
+    fun cancelOrChangeOfMediaNeverCommitsTheDrag() {
+        controller.beginScrub(40_000)
+        controller.cancelScrub()
+        assertNull(controller.current.overrideMillis)
+        controller.beginScrub(50_000)
+        controller.reset()
+        controller.onEngineReport(0, DURATION, true, false, 10)
+        controller.moveScrub(30_000)
+        controller.finishScrub(30_000, 50)
+        assertTrue(seeks.isEmpty())
     }
 
     @Test
@@ -145,6 +148,54 @@ class SeekControllerTest {
         assertFalse(controller.onEngineReport(10_000, DURATION, true, isSeeking = true, nowMillis = 80))
         assertTrue(controller.onEngineReport(78_800, DURATION, true, isSeeking = false, nowMillis = 300))
         assertNull(controller.current.overrideMillis)
+    }
+
+    @Test
+    fun olderCompletionCannotConfirmAReversedSeek() {
+        controller.seekTo(50_000, 400)
+        controller.seekTo(5_000, 420)
+        assertFalse(controller.onEngineReport(0, DURATION, true, true, 430))
+        assertFalse(controller.onEngineReport(50_000, DURATION, true, false, 920))
+        assertEquals(5_000L, controller.current.pendingMillis)
+        assertTrue(controller.onEngineReport(5_020, DURATION, true, false, 950))
+    }
+
+    @Test
+    fun stuckSeekingFlagCannotHoldTheThumbForever() {
+        controller.seekTo(40_000, 0)
+        assertTrue(controller.onEngineReport(5_000, DURATION, true, true, SeekController.CONFIRM_TIMEOUT_MILLIS))
+        assertNull(controller.current.pendingMillis)
+    }
+
+    @Test
+    fun nearbyPreviousClickIsNotAConfirmation() {
+        for (gap in listOf(500L, 750L, 751L, 1_200L, 1_500L)) {
+            controller.seekTo(20_000 + gap, 10)
+            controller.seekTo(20_000, 50)
+            assertFalse(controller.onEngineReport(20_000 + gap, DURATION, true, false, 100))
+            controller.onEngineReport(0, DURATION, true, true, 150)
+            assertFalse(controller.onEngineReport(20_000 + gap, DURATION, true, false, 400))
+            assertTrue(controller.onEngineReport(20_020, DURATION, true, false, 410))
+        }
+    }
+
+    @Test
+    fun silentPausedEngineReleasesOnlyTheExpiredRequest() {
+        controller.seekTo(1_000, 0)
+        val old = controller.current.seeksIssued
+        controller.seekTo(2_000, 50)
+        controller.expirePending(old, 3_100)
+        assertEquals(2_000L, controller.current.pendingMillis)
+        controller.expirePending(controller.current.seeksIssued, 3_100)
+        assertNull(controller.current.pendingMillis)
+    }
+
+    @Test
+    fun clockLabelsStayTheSameWidthAcrossMinuteAndHourChanges() {
+        assertEquals("0:03", TimelineGeometry.clockLabel(3_000, 30_000))
+        assertEquals("09:59", TimelineGeometry.clockLabel(599_000, 600_000))
+        assertEquals("0:59:59", TimelineGeometry.clockLabel(3_599_000, 3_600_000))
+        assertEquals("01:00:00", TimelineGeometry.clockLabel(3_600_000, 36_000_000))
     }
 
     private companion object {

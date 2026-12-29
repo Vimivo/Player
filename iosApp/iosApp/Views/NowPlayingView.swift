@@ -161,6 +161,7 @@ public struct NowPlayingView: View {
     }
 
     private var scrubber: some View {
+        let itemID = engine.state.currentItem?.id
         let duration = engine.state.durationMillis
         let position = scrubFraction.map { Int64($0 * Double(duration)) } ?? engine.state.positionMillis
         let durationLabel = duration <= 0 ? "—" : showRemaining
@@ -174,8 +175,11 @@ public struct NowPlayingView: View {
                 tint: playbackAccent(scheme),
                 onScrub: { scrubFraction = $0 }
             ) { fraction in
+                guard engine.state.currentItem?.id == itemID else { return }
                 engine.seek(toMillis: Int64(fraction * Double(engine.state.durationMillis)))
             }
+            .id(itemID)
+            .onChange(of: itemID) { _ in scrubFraction = nil }
             HStack {
                 Text(formatClock(millis: position))
                 Spacer()

@@ -93,7 +93,7 @@ Each entry is the median of ten one-second app process samples on the same M4 af
 
 #### Timeline and media-session audit
 
-The desktop timeline interpolates at up to ten times per second during passive video playback and eight times per second for passive audio. Pointer interaction retains the faster cadence. Hiding the player shows the library without running the player's timeline. The preview cache holds up to 24 images at 160 pixels wide, previously 120 at 320 pixels, and releases its decoder and cache when leaving local video. For 16:9 RGBA frames that reduces the cache's maximum raw pixel payload from approximately 26 MiB to 1.3 MiB.
+The desktop timeline interpolates at up to ten times per second during passive video playback and eight times per second for passive audio. Pointer interaction retains the faster cadence. Hiding the player shows the library without running the player's timeline. Timeline movement updates the position label and thumb locally. The player sends a single exact seek on release. Hover and scrub gestures no longer open a thumbnail decoder or cache preview frames.
 
 | Apple M4 scenario | Previous CPU / RSS | Updated CPU / RSS |
 | --- | ---: | ---: |

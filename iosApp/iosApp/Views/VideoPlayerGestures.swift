@@ -83,6 +83,7 @@ struct PlayerGestureSurface: UIViewRepresentable {
 
         private enum DragMode { case none, seek, brightness, volume }
         private var mode = DragMode.none
+        private var seekItemID: String?
         private var seekStart: Int64 = 0
         private var seekTarget: Int64 = 0
         private var level: CGFloat = 0
@@ -159,6 +160,7 @@ struct PlayerGestureSurface: UIViewRepresentable {
                 let duration = model.engine.state.durationMillis
                 if abs(velocity.x) > abs(velocity.y) {
                     mode = duration > 0 ? .seek : .none
+                    seekItemID = model.engine.state.currentItem?.id
                     seekStart = model.engine.state.positionMillis
                     seekTarget = seekStart
                 } else if start.x < size.width / 2 {
@@ -177,7 +179,7 @@ struct PlayerGestureSurface: UIViewRepresentable {
                 recognizer.setTranslation(.zero, in: view)
                 applyDrag(delta: delta, in: view)
             case .ended, .cancelled, .failed:
-                if mode == .seek {
+                if recognizer.state == .ended && mode == .seek && seekItemID == model.engine.state.currentItem?.id {
                     model.engine.seek(toMillis: seekTarget)
                 }
                 if mode != .none {
@@ -199,7 +201,6 @@ struct PlayerGestureSurface: UIViewRepresentable {
                 let span = Double(max(90_000, duration / 3))
                 let step = Int64(Double(delta.x / max(size.width, 1)) * span)
                 seekTarget = min(max(seekTarget + step, 0), duration)
-                model.loadSeekThumbnail(at: seekTarget)
                 model.feedback = .seek(target: seekTarget, delta: seekTarget - seekStart, duration: duration)
             case .brightness:
                 level = min(max(level - delta.y / max(size.height, 1) * sensitivity, 0.01), 1)
@@ -208,7 +209,10 @@ struct PlayerGestureSurface: UIViewRepresentable {
                 }
             case .volume:
                 level = min(max(level - delta.y / max(size.height, 1) * sensitivity, 0), 1)
-                hostView?.setSystemVolume(Float(level))
+                guard hostView?.setSystemVolume(Float(level)) == true else {
+                    model.feedback = .message(icon: "speaker.wave.2", text: "Use the device volume buttons")
+                    return
+                }
                 model.feedback = .level(
                     icon: level == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
                     label: "Volume \(Int((level * 100).rounded()))",
@@ -242,9 +246,10 @@ final class GestureHostView: UIView {
         addSubview(volumeView)
     }
 
-    func setSystemVolume(_ value: Float) {
-        guard let slider = volumeView.subviews.compactMap({ $0 as? UISlider }).first else { return }
+    func setSystemVolume(_ value: Float) -> Bool {
+        guard let slider = volumeView.subviews.compactMap({ $0 as? UISlider }).first, slider.isEnabled else { return false }
         slider.value = value
         slider.sendActions(for: .valueChanged)
+        return true
     }
 }

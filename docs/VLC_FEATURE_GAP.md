@@ -222,5 +222,5 @@ universal package (arm64 and x86_64).
 | #21 | `alimiter`, `volume` | — |
 | #24 | `dynaudnorm`, `loudnorm` | — |
 
-Code in use today (`DesktopAudioEffects`, `MpvThumbnailer`, the side panel) only uses LGPL filters and libmpv properties,
+Code in use today (`DesktopAudioEffects`, the side panel) only uses LGPL filters and libmpv properties,
 so the switch changed no shipped behaviour.

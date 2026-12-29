@@ -1,0 +1,11 @@
+media,duration_ms,gesture,position_ms,paused
+mp3,40093,tap_right,32174,true
+mp3,40093,tap_left,3918,true
+mp3,40093,right_left_center,20046,true
+mp3,40093,drag_forward,32303,true
+mp4,35139,tap_right,30569,true
+mp4,35139,tap_left,3422,true
+mp4,35139,tap_center,17569,true
+mp4,35139,drag_backward,6481,true
+mp4,35139,forward_10s,16481,true
+mp4,35139,back_10s,6481,true

@@ -413,6 +413,14 @@ class MpvPlayerEngine : PlayerEngine {
         action { setProperty("video-rotate", rotation.degrees.toString()) }
 
     override fun applyVideoAdjustments(adjustments: VideoAdjustments): Result<Unit> = action {
+        val previous = mutableState.value.videoAdjustments
+        if (previous.brightness != adjustments.brightness &&
+            previous.copy(brightness = adjustments.brightness) == adjustments
+        ) {
+            setProperty("brightness", adjustments.brightness.toString())
+            mutableState.update { it.copy(videoAdjustments = adjustments) }
+            return@action
+        }
         setProperty("brightness", adjustments.brightness.toString())
         setProperty("contrast", adjustments.contrast.toString())
         setProperty("saturation", adjustments.saturation.toString())
@@ -613,13 +621,13 @@ class MpvPlayerEngine : PlayerEngine {
     /** True while the window system animates a fullscreen change and would ignore another one. */
     internal fun windowTransitioning(): Boolean = renderer?.windowTransitioning() == true
 
-    // Avoid the hardware download path that crashed during the macOS soak.
+    // Use direct frames for visible macOS playback. Headless probes require readable frames.
     private fun hwdecValue(mode: HardwareAccelerationMode): String = when (mode) {
         HardwareAccelerationMode.AUTO ->
             when {
                 desktopPlatform != DesktopPlatform.MACOS -> "auto-safe"
                 videoSurface != null -> "videotoolbox"
-                else -> "no"
+                else -> "videotoolbox-copy"
             }
         HardwareAccelerationMode.SOFTWARE -> "no"
         HardwareAccelerationMode.HARDWARE_PREFERRED -> when (desktopPlatform) {

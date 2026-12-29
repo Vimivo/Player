@@ -67,7 +67,6 @@ import dev.vimivo.desktop.player.ui.DesktopToolbarConfig
 import dev.vimivo.desktop.player.ui.DesktopMiniPlayerView
 import dev.vimivo.desktop.player.ui.DesktopPipOverlay
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -132,8 +131,6 @@ internal fun PlayerWindowContent(
     engine: MpvPlayerEngine,
     commands: DesktopPlayerCommandExecutor,
     onIntent: (PlayerIntent) -> Unit,
-    /** Timeline hover preview for the current media, when it has pictures to show. */
-    preview: (suspend (Long) -> ImageBitmap?)? = null,
     /** The native video component: mouse movement over it brings auto-hidden controls back. */
     videoComponent: Component? = null,
     adjustVolume: (Float) -> Unit,
@@ -222,7 +219,7 @@ internal fun PlayerWindowContent(
             }
             PlayerMessages(state, onIntent)
             if (state.showsControlBar() && controlsAwake) {
-                PlayerControlBar(state, appearance, onIntent, adjustVolume, preview, Modifier.hoverable(barInteraction))
+                PlayerControlBar(state, appearance, onIntent, adjustVolume, Modifier.hoverable(barInteraction))
             }
         }
     }
@@ -382,7 +379,6 @@ private fun PlayerControlBar(
     appearance: PlayerAppearance,
     onIntent: (PlayerIntent) -> Unit,
     adjustVolume: (Float) -> Unit,
-    preview: (suspend (Long) -> ImageBitmap?)?,
     modifier: Modifier = Modifier,
 ) {
     val playback = state.playback
@@ -401,7 +397,6 @@ private fun PlayerControlBar(
                 bookmarks = state.bookmarks,
                 onAbChange = { onIntent(PlayerIntent.SetAbRepeat(it)) },
                 modifier = Modifier.weight(1f),
-                preview = preview,
             )
             TimeReadout(state, onIntent)
         }
@@ -534,9 +529,9 @@ internal fun TimeReadout(state: PlayerState, onIntent: (PlayerIntent) -> Unit, m
     val seekState by LocalSeekController.current.state.collectAsState()
     val shownPosition = seekState.overrideMillis ?: playback.positionMillis
     val shown = if (state.showRemainingTime && duration != null) {
-        "-" + playerClock((duration - shownPosition).coerceAtLeast(0L))
+        "-" + dev.vimivo.playback.TimelineGeometry.clockLabel(duration - shownPosition, duration)
     } else {
-        playerClock(shownPosition)
+        dev.vimivo.playback.TimelineGeometry.clockLabel(shownPosition, duration ?: 0L)
     }
     val label = stringResource(Res.string.player_time_toggle)
     Text(

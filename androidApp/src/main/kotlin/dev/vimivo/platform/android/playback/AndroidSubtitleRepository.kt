@@ -16,6 +16,26 @@ class AndroidSubtitleRepository(
     private val context: Context,
     private val dao: LibraryDao,
 ) {
+    // Keep only timestamps. Never read a sidecar until the user asks to jump.
+    suspend fun cueStarts(subtitle: ExternalSubtitle): LongArray = withContext(Dispatchers.IO) {
+        val input = context.contentResolver.openInputStream(Uri.parse(subtitle.uri))
+            ?: throw java.io.IOException("Subtitle unavailable")
+        val text = input.bufferedReader().use { reader ->
+            val buffer = CharArray(8192)
+            val result = StringBuilder()
+            while (true) {
+                coroutineContext.ensureActive()
+                val count = reader.read(buffer)
+                if (count < 0) break
+                if (result.length + count > MAX_INDEX_CHARS) throw java.io.IOException("Subtitle too large")
+                result.append(buffer, 0, count)
+            }
+            result.toString().removePrefix("\uFEFF")
+        }
+        val cues = uniffi.vimivo_ffi.parseSubtitleContent(text)
+        LongArray(cues.size) { cues[it].startMs }.apply { sort() }
+    }
+
     suspend fun inspect(uri: Uri): Result<ExternalSubtitle> = withContext(Dispatchers.IO) {
         runCatching {
             val name = displayName(uri) ?: error("The selected subtitle has no file name")
@@ -78,6 +98,7 @@ class AndroidSubtitleRepository(
         const val MIME_SRT = "application/x-subrip"
         const val MIME_ASS = "text/x-ssa"
         const val MIME_WEBVTT = "text/vtt"
+        private const val MAX_INDEX_CHARS = 1_048_576
         private const val SAMPLE_SIZE = 4_096
         private const val MAX_DOCUMENTS = 5_000
     }

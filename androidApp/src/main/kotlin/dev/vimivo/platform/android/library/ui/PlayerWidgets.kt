@@ -40,6 +40,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.runtime.collectAsState
 import dev.vimivo.playback.SeekController
+import dev.vimivo.playback.PlaybackClock
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -65,7 +73,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -86,11 +93,6 @@ internal fun formatClock(millis: Long): String {
     return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, seconds) else "%d:%02d".format(minutes, seconds)
 }
 
-/**
- * The track's seek bar. With [peaks] (the real loudness of the track, computed in the background) it draws bars; until
- * they exist, or when the visualizer is off, it is a plain thin line with a thumb. Tap or drag to seek; accessibility
- * services see a slider either way.
- */
 private val TIMELINE_HIT_HEIGHT = 48.dp
 private val TIMELINE_THUMB_RADIUS = 6.dp
 
@@ -104,6 +106,9 @@ internal fun VimivoTimeline(
     positionMillis: Long,
     durationMillis: Long,
     bufferedPositionMillis: Long = 0L,
+    mediaId: String? = null,
+    playing: Boolean = false,
+    speed: Float = 1f,
     chapters: List<dev.vimivo.playback.ChapterInfo> = emptyList(),
     seekController: SeekController,
     modifier: Modifier = Modifier,
@@ -112,10 +117,9 @@ internal fun VimivoTimeline(
 ) {
     val duration = durationMillis.takeIf { it > 0 }
     val seekState by seekController.state.collectAsState()
-    var pressedMillis by remember { mutableStateOf<Long?>(null) }
-    val isScrubbing = seekState.scrubMillis != null || pressedMillis != null
-    val isHolding = seekState.overrideMillis != null || pressedMillis != null
-    val displayedMillis = pressedMillis ?: seekState.overrideMillis ?: positionMillis
+    val isScrubbing = seekState.scrubMillis != null
+    val isHolding = seekState.overrideMillis != null
+    val displayedMillis = seekState.overrideMillis ?: positionMillis
 
     val trackHeight by androidx.compose.animation.core.animateDpAsState(
         if (isScrubbing) 5.dp else 3.dp,
@@ -129,7 +133,32 @@ internal fun VimivoTimeline(
     var widthPx by remember { mutableFloatStateOf(1f) }
     val trackWidthPx = (widthPx - 2 * thumbRadiusPx).coerceAtLeast(1f)
     val seekLabel = stringResource(R.string.playback_ui_seek)
-    val timeLabel = stringResource(R.string.playback_ui_of, formatClock(displayedMillis), formatClock(durationMillis))
+    val elapsedText = remember(displayedMillis / 1_000) { formatClock(displayedMillis) }
+    val durationText = remember(durationMillis) { formatClock(durationMillis) }
+    val timeLabel = stringResource(R.string.playback_ui_of, elapsedText, durationText)
+    val clock = remember(mediaId, isHolding) { PlaybackClock() }
+    var reportNanos by remember(clock) { mutableLongStateOf(0L) }
+    var frameNanos by remember(clock) { mutableLongStateOf(0L) }
+    val active = playing && !isHolding && duration != null && speed > 0f
+    LaunchedEffect(clock, active, positionMillis, duration, speed) {
+        val now = System.nanoTime()
+        clock.report(positionMillis, now, active, speed, duration, snap = frameNanos == 0L)
+        reportNanos = now
+        frameNanos = now
+    }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(clock, active, lifecycle, duration, trackWidthPx, speed) {
+        if (!active || duration == null || trackWidthPx <= 1f) return@LaunchedEffect
+        val interval = (duration / (trackWidthPx * speed)).toLong().coerceIn(34L, 250L)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                delay(interval)
+                // Extrapolate at most two player ticks if reports stop.
+                val next = minOf(System.nanoTime(), reportNanos + 500_000_000L)
+                if (next > frameNanos) frameNanos = next
+            }
+        }
+    }
     val latestDuration by rememberUpdatedState(duration)
     val latestThumbRadiusPx by rememberUpdatedState(thumbRadiusPx)
     val latestTrackWidthPx by rememberUpdatedState(trackWidthPx)
@@ -154,60 +183,32 @@ internal fun VimivoTimeline(
                 .fillMaxWidth()
                 .fillMaxHeight()
                 .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-                // Single unified gesture handler keyed only on seekController so width/duration changes never abort a drag.
-                .pointerInput(seekController) {
+                // Cancel the gesture on a track change, but preserve it across layout changes.
+                .pointerInput(seekController, mediaId) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         if (!latestEnabled || latestDuration == null) return@awaitEachGesture
                         down.consume()
-                        pressedMillis = millisAt(down.position.x)
+                        val initial = millisAt(down.position.x) ?: return@awaitEachGesture
+                        seekController.beginScrub(initial)
                         var dragging = false
                         try {
-                            var tracking = true
-                            while (tracking) {
+                            while (true) {
                                 val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull { it.id == down.id }
-                                if (change == null) {
-                                    tracking = false
-                                } else {
-                                    val x = change.position.x
-                                    if (!dragging && abs(x - down.position.x) >= dragThresholdPx) {
-                                        dragging = true
-                                        pressedMillis = null
-                                        millisAt(x)?.let {
-                                            seekController.dragStart(it, android.os.SystemClock.elapsedRealtime())
-                                        }
-                                    }
-                                    if (!change.pressed) {
-                                        change.consume()
-                                        pressedMillis = null
-                                        if (dragging) {
-                                            dragging = false
-                                            millisAt(x)?.let {
-                                                seekController.dragTo(it, android.os.SystemClock.elapsedRealtime())
-                                            }
-                                            seekController.dragEnd(android.os.SystemClock.elapsedRealtime())
-                                        } else {
-                                            millisAt(x)?.let {
-                                                seekController.seekTo(it, android.os.SystemClock.elapsedRealtime())
-                                            }
-                                        }
-                                        tracking = false
-                                    } else if (dragging) {
-                                        change.consume()
-                                        millisAt(x)?.let {
-                                            seekController.dragTo(it, android.os.SystemClock.elapsedRealtime())
-                                        }
-                                    } else {
-                                        change.consume()
-                                    }
+                                val change = event.changes.singleOrNull() ?: return@awaitEachGesture
+                                if (!latestEnabled || change.isConsumed || change.id != down.id) return@awaitEachGesture
+                                val x = change.position.x
+                                val target = millisAt(x) ?: return@awaitEachGesture
+                                change.consume()
+                                if (!change.pressed) {
+                                    seekController.finishScrub(target, android.os.SystemClock.elapsedRealtime())
+                                    break
                                 }
+                                if (abs(x - down.position.x) >= dragThresholdPx) dragging = true
+                                if (dragging) seekController.moveScrub(target)
                             }
                         } finally {
-                            pressedMillis = null
-                            if (dragging) {
-                                seekController.dragCancel(android.os.SystemClock.elapsedRealtime())
-                            }
+                            seekController.cancelScrub()
                         }
                     }
                 }
@@ -245,10 +246,12 @@ internal fun VimivoTimeline(
 
             span(bufferedColor, x(bufferedPositionMillis))
 
-            val playedPx = dev.vimivo.playback.TimelineGeometry.xAt(displayedMillis.toDouble(), start, width, total, rtl)
+            val shown = if (active && frameNanos != 0L) clock.positionAt(frameNanos) else displayedMillis.toDouble()
+            val playedPx = dev.vimivo.playback.TimelineGeometry.xAt(shown, start, width, total, rtl)
             span(playedColor, playedPx)
 
-            chapters.drop(1).forEach { chapter ->
+            chapters.forEachIndexed { index, chapter ->
+                if (index == 0) return@forEachIndexed
                 val chapterX = x(chapter.startPositionMillis)
                 drawRect(
                     Color.Black.copy(alpha = 0.55f),
@@ -299,7 +302,12 @@ internal fun AudioTimeLabels(positionMillis: Long, durationMillis: Long) {
 
 @Composable
 internal fun MobilePlayButton(isPlaying: Boolean, onClick: () -> Unit, onVideo: Boolean = false) {
-    val background = if (onVideo) Color(0xDD141A23) else MaterialTheme.colorScheme.primary
+    val glass = onVideo && !dev.vimivo.ui.theme.LocalReducedTransparency.current
+    val background = when {
+        glass -> Color(0xDA132A48)
+        onVideo -> Color(0xFF132A48)
+        else -> MaterialTheme.colorScheme.primary
+    }
     val foreground = if (onVideo) Color.White else MaterialTheme.colorScheme.onPrimary
     androidx.compose.material3.Surface(
         onClick = onClick,
@@ -309,7 +317,14 @@ internal fun MobilePlayButton(isPlaying: Boolean, onClick: () -> Unit, onVideo: 
         border = if (onVideo) androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)) else null,
         modifier = Modifier.size(64.dp),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        val sheen = if (glass) {
+            Modifier.background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(Color(0x665BE4FF), Color(0x151966AD), Color(0x403960DD)),
+                ),
+            )
+        } else Modifier
+        Box(sheen, contentAlignment = Alignment.Center) {
             Icon(
                 if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 if (isPlaying) "Pause" else "Play",

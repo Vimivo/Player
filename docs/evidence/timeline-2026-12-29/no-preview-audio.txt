@@ -1,0 +1,12 @@
+Playback seekbar [38,969][682,1059]
+0:00 [38,1092][79,1116]
+0:40 [607,1093][648,1117]
+Play [330,1179][390,1239]
+      state=PlaybackState {state=PAUSED(2), position=20046, buffered position=40093,
+      state=PlaybackState {state=PAUSED(2), position=20046, buffered position=40093,
+      state=PlaybackState {state=PAUSED(2), position=20046, buffered position=40093,
+      state=PlaybackState {state=PAUSED(2), position=8434, buffered position=40091, s
+Playback seekbar [38,969][682,1059]
+0:08 [38,1092][79,1116]
+0:40 [607,1093][648,1117]
+Play [330,1179][390,1239]

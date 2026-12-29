@@ -13,8 +13,11 @@ internal class MpvAudioChain(private val setFilter: (String) -> Unit) {
     private var settings = AudioEnhancementSettings()
 
     fun setVolume(volume: Float) {
+        val gain = volume.coerceAtLeast(1f)
+        if (gain != requestedVolume.coerceAtLeast(1f)) {
+            setFilter(DesktopAudioEffects.filter(settings, gain).orEmpty())
+        }
         requestedVolume = volume
-        refresh()
     }
 
     fun setSettings(effective: AudioEnhancementSettings) {

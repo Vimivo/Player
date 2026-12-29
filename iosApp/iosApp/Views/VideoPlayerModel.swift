@@ -185,11 +185,8 @@ final class VideoPlayerModel: ObservableObject {
     @Published var nightModeDim: Double = 0.0
     @Published var audioDelayMillis: Int64 = 0
     @Published var decoderMode: MobileDecoderMode = .hw
-    @Published var seekThumbnail: UIImage?
     @Published private(set) var timelineScrubbing = false
     @Published var showQuickActions = false
-    private var seekThumbnailTime: Int64?
-    private var seekThumbnailTask: Task<Void, Never>?
     @Published var subtitleBottomMargin: CGFloat = 32
     @Published var subtitleFontSize: CGFloat = 18
 
@@ -294,31 +291,6 @@ final class VideoPlayerModel: ObservableObject {
         guard timelineScrubbing != active else { return }
         timelineScrubbing = active
         touch()
-        if !active {
-            seekThumbnailTask?.cancel()
-            seekThumbnailTime = nil
-            seekThumbnail = nil
-        }
-    }
-
-    func loadSeekThumbnail(at millis: Int64) {
-        let bucket = millis / 750 * 750
-        guard bucket != seekThumbnailTime, let item = engine.state.currentItem else { return }
-        let url = item.uri.hasPrefix("/") ? URL(fileURLWithPath: item.uri) : URL(string: item.uri)
-        guard let url, url.isFileURL else { return }
-        seekThumbnailTime = bucket
-        seekThumbnailTask?.cancel()
-        seekThumbnailTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 90_000_000)
-            guard !Task.isCancelled else { return }
-            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
-            generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 160, height: 90)
-            let time = CMTime(seconds: Double(bucket) / 1000, preferredTimescale: 600)
-            guard let image = try? await generator.image(at: time).image,
-                  !Task.isCancelled, self?.seekThumbnailTime == bucket else { return }
-            self?.seekThumbnail = UIImage(cgImage: image)
-        }
     }
 
     func handleSingleTap(x: CGFloat, width: CGFloat) {
