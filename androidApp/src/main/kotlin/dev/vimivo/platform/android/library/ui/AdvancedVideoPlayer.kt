@@ -936,47 +936,36 @@ private fun VideoControls(
         }
     }
     Box(Modifier.fillMaxSize()) {
+        // Subtle full-screen dim when HUD is open so centered transport pops effortlessly over bright scenes
+        if (!opaqueControls) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(Color.Black.copy(alpha = 0.24f)),
+            )
+        }
+
+        // Top Bar: Ultra-clean minimal feathered header
         Row(
             Modifier.fillMaxWidth().background(if (opaqueControls) Color.Black else Color.Transparent)
                 .background(TopScrim).safeDrawingPadding()
-                .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 22.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 24.dp)
                 .then(interactionModifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PlayerIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Close video", onClick = onClose)
-            Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
                 Text(
                     media?.title.orEmpty(),
                     color = Color.White,
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 videoSubtitle(player, media)?.let {
-                    Text(it, color = Color.White.copy(alpha = 0.74f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    Text(it, color = Color.White.copy(alpha = 0.72f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 }
-            }
-            if (wide && sleepRemainingLabel != null) {
-                PlayerPill(
-                    icon = Icons.Outlined.Bedtime,
-                    label = sleepRemainingLabel,
-                    description = "Sleep timer $sleepRemainingLabel",
-                    highlighted = true,
-                    onClick = onSleepTimer,
-                )
-            }
-            if (wide) {
-                PlayerPill(
-                    icon = Icons.Rounded.Speed,
-                    label = formatSpeed(player.speed),
-                    description = "Playback speed ${formatSpeed(player.speed)}",
-                    highlighted = kotlin.math.abs(player.speed - 1.0f) > 0.01f,
-                ) {
-                    onPanel(PlayerPanel.SPEED)
-                }
-            }
-            if (wide && hasQueue) {
-                PlayerIconButton(Icons.AutoMirrored.Rounded.QueueMusic, "Next up") { onPanel(PlayerPanel.QUEUE) }
             }
             if (!compactHeader && player.audioTracks.size > 1) {
                 PlayerIconButton(Icons.Rounded.Audiotrack, "Audio track") { onPanel(PlayerPanel.AUDIO) }
@@ -1009,6 +998,12 @@ private fun VideoControls(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                VideoMenuAction(
+                                    cell,
+                                    "Speed · ${formatSpeed(player.speed)}",
+                                    Icons.Rounded.Speed,
+                                    ::closeMenu,
+                                ) { onPanel(PlayerPanel.SPEED) }
                                 VideoMenuAction(cell, "Playback settings", Icons.Outlined.Settings, ::closeMenu) { onPanel(PlayerPanel.ALL) }
                                 VideoMenuAction(cell, "Video tools", Icons.Outlined.AutoFixHigh, ::closeMenu) { onPanel(PlayerPanel.TOOLS) }
                                 VideoMenuAction(cell, "Decoder · ${player.decoderMode.name}", Icons.Rounded.Build, ::closeMenu) { onPanel(PlayerPanel.DECODER) }
@@ -1050,64 +1045,84 @@ private fun VideoControls(
             }
         }
 
-        BoxWithConstraints(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+        // Center Floating Transport Overlay (Both Portrait & Landscape): Tap-to-show, auto-hides cleanly!
+        Row(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .then(interactionModifier),
+            horizontalArrangement = Arrangement.spacedBy(if (wide) 36.dp else 22.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (hasQueue && wide) {
+                PlayerIconButton(
+                    Icons.Rounded.SkipPrevious,
+                    "Previous",
+                    enabled = player.currentIndex > 0,
+                    size = 26,
+                    onClick = onPrevious,
+                )
+            }
+            PlayerIconButton(Icons.Rounded.Replay10, "Back 10 seconds", size = 28) { onSkip(-10) }
+            MobilePlayButton(player.isPlaying, onToggle, onVideo = true)
+            PlayerIconButton(Icons.Rounded.Forward10, "Forward 10 seconds", size = 28) { onSkip(10) }
+            if (hasQueue && wide) {
+                PlayerIconButton(
+                    Icons.Rounded.SkipNext,
+                    "Next",
+                    enabled = player.currentIndex < player.queue.lastIndex,
+                    size = 26,
+                    onClick = onNext,
+                )
+            }
+        }
+
+        // Bottom Bar: Ultra-slim transparent feathered seekbar + minimal utility row (zero bulky box blocking video/subtitles!)
+        val customSpeed = kotlin.math.abs(player.speed - 1.0f) > 0.01f
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
                 .background(if (opaqueControls) Color.Black else Color.Transparent)
-                .background(BottomScrim).safeDrawingPadding()
-                .padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 8.dp)
+                .background(BottomScrim)
+                .safeDrawingPadding()
+                .padding(
+                    start = if (wide) 24.dp else 16.dp,
+                    end = if (wide) 24.dp else 16.dp,
+                    top = 24.dp,
+                    bottom = if (wide) 10.dp else 8.dp,
+                )
                 .then(interactionModifier),
         ) {
-            val inlineQueue = hasQueue && maxWidth >= (if (wide) 360.dp else 264.dp)
-            Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (!wide) Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    PlayerIconButton(Icons.Rounded.Lock, "Lock screen controls", onClick = onLock)
-                    if (sleepRemainingLabel != null) {
-                        PlayerPill(
-                            icon = Icons.Outlined.Bedtime,
-                            label = sleepRemainingLabel,
-                            description = "Sleep timer $sleepRemainingLabel",
-                            highlighted = true,
-                            onClick = onSleepTimer,
-                        )
-                    }
-                    if (hasQueue) {
-                        PlayerIconButton(Icons.AutoMirrored.Rounded.QueueMusic, "Next up") { onPanel(PlayerPanel.QUEUE) }
-                    }
-                    Spacer(Modifier.weight(1f))
+            VideoSeekBar(timeline, showRemaining, seekController, onToggleRemaining)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                PlayerIconButton(Icons.Rounded.Lock, "Lock screen controls", size = 20, onClick = onLock)
+                if (hasQueue) {
+                    PlayerIconButton(Icons.AutoMirrored.Rounded.QueueMusic, "Next up", size = 20) { onPanel(PlayerPanel.QUEUE) }
+                }
+                Spacer(Modifier.weight(1f))
+                if (sleepRemainingLabel != null) {
+                    PlayerPill(
+                        icon = Icons.Outlined.Bedtime,
+                        label = sleepRemainingLabel,
+                        description = "Sleep timer $sleepRemainingLabel",
+                        highlighted = true,
+                        onClick = onSleepTimer,
+                    )
+                }
+                // Only show speed pill on-screen when user actively changed speed away from 1.0x (keeps 1.0x cinema view spotless!)
+                if (customSpeed) {
                     PlayerPill(
                         icon = Icons.Rounded.Speed,
                         label = formatSpeed(player.speed),
                         description = "Playback speed ${formatSpeed(player.speed)}",
-                        highlighted = kotlin.math.abs(player.speed - 1.0f) > 0.01f,
-                    ) {
-                        onPanel(PlayerPanel.SPEED)
-                    }
-                    PlayerIconButton(Icons.Rounded.AspectRatio, "Aspect ratio ${aspect.label}", onClick = onAspect)
+                        highlighted = true,
+                    ) { onPanel(PlayerPanel.SPEED) }
                 }
-                Box(Modifier.fillMaxWidth()) {
-                    VideoSeekBar(timeline, showRemaining, seekController, onToggleRemaining)
-                }
-                Row(
-                    Modifier.widthIn(max = 440.dp).fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    if (wide) PlayerIconButton(Icons.Rounded.Lock, "Lock screen controls", onClick = onLock)
-                    if (inlineQueue) {
-                        PlayerIconButton(Icons.Rounded.SkipPrevious, "Previous", enabled = player.currentIndex > 0, onClick = onPrevious)
-                    }
-                    PlayerIconButton(Icons.Rounded.Replay10, "Back 10 seconds") { onSkip(-10) }
-                    MobilePlayButton(player.isPlaying, onToggle, onVideo = true)
-                    PlayerIconButton(Icons.Rounded.Forward10, "Forward 10 seconds") { onSkip(10) }
-                    if (inlineQueue) {
-                        PlayerIconButton(Icons.Rounded.SkipNext, "Next", enabled = player.currentIndex < player.queue.lastIndex, onClick = onNext)
-                    }
-                    if (wide) PlayerIconButton(Icons.Rounded.AspectRatio, "Aspect ratio ${aspect.label}", onClick = onAspect)
-                }
+                PlayerIconButton(Icons.Rounded.AspectRatio, "Aspect ratio ${aspect.label}", size = 20, onClick = onAspect)
             }
         }
     }
@@ -1207,11 +1222,40 @@ private fun PlayerIconButton(
     icon: ImageVector,
     description: String,
     enabled: Boolean = true,
-    size: Int = 24,
+    size: Int = 22,
+    glassBackdrop: Boolean = true,
     onClick: () -> Unit,
 ) {
-    IconButton(onClick, enabled = enabled, modifier = Modifier.size((size + 24).dp)) {
-        Icon(icon, description, tint = Color.White.copy(alpha = if (enabled) 1f else 0.35f), modifier = Modifier.size(size.dp))
+    val reduced = dev.vimivo.ui.theme.LocalReducedTransparency.current
+    val circleSize = if (size >= 26) 46.dp else 38.dp
+    IconButton(onClick, enabled = enabled, modifier = Modifier.size(if (size >= 26) 52.dp else 46.dp)) {
+        if (glassBackdrop) {
+            Surface(
+                shape = CircleShape,
+                color = if (reduced) Color(0xCC131B28) else Color(0x4D0D1522),
+                border = androidx.compose.foundation.BorderStroke(
+                    0.75.dp,
+                    Color.White.copy(alpha = if (enabled) 0.16f else 0.06f),
+                ),
+                modifier = Modifier.size(circleSize),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        icon,
+                        description,
+                        tint = Color.White.copy(alpha = if (enabled) 1f else 0.35f),
+                        modifier = Modifier.size(size.dp),
+                    )
+                }
+            }
+        } else {
+            Icon(
+                icon,
+                description,
+                tint = Color.White.copy(alpha = if (enabled) 1f else 0.35f),
+                modifier = Modifier.size(size.dp),
+            )
+        }
     }
 }
 

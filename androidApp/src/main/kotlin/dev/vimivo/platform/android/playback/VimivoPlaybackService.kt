@@ -4,6 +4,7 @@
 
 package dev.vimivo.platform.android.playback
 
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.LibraryParams
@@ -100,7 +102,15 @@ class VimivoPlaybackService : MediaLibraryService() {
                 }
             }
         }
-        mediaSession = MediaLibrarySession.Builder(this, sessionPlayer, LibraryCallback()).build()
+        setMediaNotificationProvider(
+            DefaultMediaNotificationProvider.Builder(this)
+                .build()
+                .apply { setSmallIcon(R.drawable.ic_launcher_monochrome) },
+        )
+        mediaSession = MediaLibrarySession.Builder(this, sessionPlayer, LibraryCallback())
+            .setSessionActivity(buildSessionActivityIntent())
+            .setBitmapLoader(VimivoNotificationBitmapLoader(this))
+            .build()
         registerNoisyReceiver()
         val audioManager = getSystemService(AudioManager::class.java)
         audioManager?.registerAudioDeviceCallback(audioDeviceCallback, android.os.Handler(android.os.Looper.getMainLooper()))
@@ -123,6 +133,10 @@ class VimivoPlaybackService : MediaLibraryService() {
                 )
             }.collect(diagnostics::publishAudio)
         }
+        observePlaybackState(engineManager)
+    }
+
+    private fun observePlaybackState(engineManager: PlaybackEngineManager) {
         serviceScope.launch {
             var lastSavedAt = 0L
             var lastWidgetUpdateAt = 0L
@@ -137,7 +151,7 @@ class VimivoPlaybackService : MediaLibraryService() {
                     widgetFingerprint != lastWidgetFingerprint ||
                     progressRefreshDue
                 ) {
-                    VimivoPlaybackWidget.requestUpdate(this@VimivoPlaybackService)
+                    VimivoPlaybackWidget.requestUpdateAll(this@VimivoPlaybackService)
                     lastWidgetFingerprint = widgetFingerprint
                     lastWidgetUpdateAt = now
                 }
@@ -170,6 +184,17 @@ class VimivoPlaybackService : MediaLibraryService() {
         diagnostics.detach()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun buildSessionActivityIntent(): PendingIntent {
+        val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+            ?: Intent(Intent.ACTION_MAIN).setPackage(packageName)
+        return PendingIntent.getActivity(
+            this,
+            0,
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
     }
 
     private fun registerNoisyReceiver() {

@@ -135,4 +135,15 @@
     <string name="player_gesture_controls">ভিডিও জেসচার</string>
     <string name="player_left_side">বাঁ দিক</string>
     <string name="player_right_side">ডান দিক</string>
+    <string name="widget_now_playing_label">Vimivo · এখন চলছে</string>
+    <string name="widget_compact_label">Vimivo · কম্প্যাক্ট পিল</string>
+    <string name="widget_compact_description">কম্প্যাক্ট ফ্রস্টেড গ্লাস প্লেব্যাক পিল</string>
+    <string name="widget_hub_label">Vimivo · মিডিয়া হাব</string>
+    <string name="widget_hub_description">এখন চলছে এবং মিউজিক, ভিডিও, প্লেলিস্ট ও সার্চ শর্টকাট</string>
+    <string name="widget_square_label">Vimivo · অ্যালবাম টাইল</string>
+    <string name="widget_square_description">আর্টওয়ার্ক টাইল ও দ্রুত প্লে/পজ কন্ট্রোল</string>
+    <string name="widget_shortcut_music">মিউজিক</string>
+    <string name="widget_shortcut_videos">ভিডিও</string>
+    <string name="widget_shortcut_playlists">প্লেলিস্ট</string>
+    <string name="widget_shortcut_search">খুঁজুন</string>
 </resources>

@@ -246,6 +246,7 @@ fun VimivoAndroidApp(
     onVideoPlayerState: (Boolean, Boolean) -> Unit = { _, _ -> },
     enterPictureInPicture: () -> Unit = {},
     externalOpen: ExternalOpenRequest? = null,
+    widgetRoute: Pair<Long, String>? = null,
     settingsViewModel: SettingsViewModel = koinViewModel(),
     playbackViewModel: PlaybackViewModel = koinViewModel(),
 ) {
@@ -263,6 +264,7 @@ fun VimivoAndroidApp(
             onVideoPlayerState,
             enterPictureInPicture,
             externalOpen,
+            widgetRoute,
         )
     }
 }
@@ -284,6 +286,7 @@ private fun AppShell(
     onVideoPlayerState: (Boolean, Boolean) -> Unit,
     enterPictureInPicture: () -> Unit,
     externalOpen: ExternalOpenRequest?,
+    widgetRoute: Pair<Long, String>?,
 ) {
     var destination by rememberSaveable { mutableStateOf(AppDestination.HOME) }
     var searchVisible by rememberSaveable { mutableStateOf(false) }
@@ -292,6 +295,26 @@ private fun AppShell(
     var videoPlayerVisible by rememberSaveable { mutableStateOf(false) }
     var openUrlVisible by rememberSaveable { mutableStateOf(false) }
     val hazeState = rememberHazeState()
+
+    LaunchedEffect(widgetRoute?.first) {
+        when (widgetRoute?.second) {
+            dev.vimivo.platform.android.playback.BaseVimivoWidget.ROUTE_MUSIC -> {
+                searchVisible = false
+                destination = AppDestination.MUSIC
+            }
+            dev.vimivo.platform.android.playback.BaseVimivoWidget.ROUTE_VIDEOS -> {
+                searchVisible = false
+                destination = AppDestination.VIDEOS
+            }
+            dev.vimivo.platform.android.playback.BaseVimivoWidget.ROUTE_PLAYLISTS -> {
+                searchVisible = false
+                destination = AppDestination.PLAYLISTS
+            }
+            dev.vimivo.platform.android.playback.BaseVimivoWidget.ROUTE_SEARCH -> {
+                searchVisible = true
+            }
+        }
+    }
 
     LaunchedEffect(externalOpen?.id) {
         when (externalOpen?.kind) {

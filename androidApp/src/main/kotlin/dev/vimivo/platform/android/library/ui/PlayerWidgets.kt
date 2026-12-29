@@ -346,13 +346,13 @@ internal fun MobilePlayButton(isPlaying: Boolean, onClick: () -> Unit, onVideo: 
         label = "play button press scale",
     )
     val background = when {
-        glass -> Color(0x52FFFFFF)
+        glass -> Color(0x3DFFFFFF)
         onVideo -> Color(0xFF132238)
         else -> MaterialTheme.colorScheme.primary
     }
     val foreground = if (onVideo) Color.White else MaterialTheme.colorScheme.onPrimary
     val borderBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
-        listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.18f)),
+        listOf(Color.White.copy(alpha = 0.58f), Color.White.copy(alpha = 0.16f)),
     )
     androidx.compose.material3.Surface(
         onClick = onClick,
@@ -360,10 +360,10 @@ internal fun MobilePlayButton(isPlaying: Boolean, onClick: () -> Unit, onVideo: 
         shape = CircleShape,
         color = background,
         contentColor = foreground,
-        border = if (onVideo) androidx.compose.foundation.BorderStroke(1.2.dp, borderBrush) else null,
+        border = if (onVideo) androidx.compose.foundation.BorderStroke(1.dp, borderBrush) else null,
         shadowElevation = if (onVideo) 0.dp else 2.dp,
         modifier = Modifier
-            .size(62.dp)
+            .size(if (onVideo) 68.dp else 62.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
@@ -372,7 +372,7 @@ internal fun MobilePlayButton(isPlaying: Boolean, onClick: () -> Unit, onVideo: 
         val sheen = if (glass) {
             Modifier.background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(Color(0x40FFFFFF), Color(0x280D1B2E), Color(0x66081220)),
+                    listOf(Color(0x38FFFFFF), Color(0x180B1626), Color(0x4D07101C)),
                 ),
             )
         } else Modifier
@@ -388,7 +388,7 @@ internal fun MobilePlayButton(isPlaying: Boolean, onClick: () -> Unit, onVideo: 
                 Icon(
                     if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     if (playing) "Pause" else "Play",
-                    Modifier.size(32.dp).offset(x = if (playing) 0.dp else 1.5.dp),
+                    Modifier.size(if (onVideo) 36.dp else 32.dp).offset(x = if (playing) 0.dp else 1.5.dp),
                 )
             }
         }

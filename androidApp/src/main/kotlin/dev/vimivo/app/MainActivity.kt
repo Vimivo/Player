@@ -49,6 +49,7 @@ class MainActivity : ComponentActivity() {
     private var videoPlaying = false
     private var videoAspectRatio: Rational = Rational(16, 9)
     private var externalOpen by mutableStateOf<ExternalOpenRequest?>(null)
+    private var widgetRoute by mutableStateOf<Pair<Long, String>?>(null)
 
     private val chooseReadableMedia = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
@@ -71,6 +72,7 @@ class MainActivity : ComponentActivity() {
                 },
                 enterPictureInPicture = ::enterVideoPictureInPicture,
                 externalOpen = externalOpen,
+                widgetRoute = widgetRoute,
             )
         }
         // A recreated activity must not replay the file it was originally launched with.
@@ -90,6 +92,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleExternalIntent(intent: Intent?) {
+        intent?.getStringExtra(dev.vimivo.platform.android.playback.BaseVimivoWidget.EXTRA_WIDGET_ROUTE)?.let { route ->
+            widgetRoute = System.nanoTime() to route
+        }
         when (intent?.action) {
             Intent.ACTION_VIEW -> openExternalMedia(intent)
             MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH -> playFromSearch(intent)

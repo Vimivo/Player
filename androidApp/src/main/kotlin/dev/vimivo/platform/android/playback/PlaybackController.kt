@@ -134,9 +134,23 @@ fun VimivoMediaItem.toMedia3(): MediaItem = MediaItem.Builder()
     .setMediaMetadata(
         MediaMetadata.Builder()
             .setTitle(title)
-            .setArtist(artist)
+            .setArtist(artist?.takeIf(String::isNotBlank) ?: folderName?.takeIf(String::isNotBlank) ?: "Vimivo")
+            .setSubtitle(
+                if (kind == dev.vimivo.core.model.MediaKind.VIDEO) {
+                    folderName?.takeIf(String::isNotBlank) ?: "Video"
+                } else {
+                    album
+                },
+            )
             .setAlbumTitle(album)
-            .setArtworkUri(artworkUri?.let(android.net.Uri::parse))
+            .setArtworkUri((artworkUri ?: uri).let(android.net.Uri::parse))
+            .setMediaType(
+                if (kind == dev.vimivo.core.model.MediaKind.VIDEO) {
+                    MediaMetadata.MEDIA_TYPE_VIDEO
+                } else {
+                    MediaMetadata.MEDIA_TYPE_MUSIC
+                },
+            )
             .setDurationMs(durationMillis)
             .setIsPlayable(true)
             .build(),

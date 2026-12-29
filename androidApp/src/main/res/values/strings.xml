@@ -136,4 +136,15 @@
     <string name="player_gesture_controls">Video gestures</string>
     <string name="player_left_side">Left side</string>
     <string name="player_right_side">Right side</string>
+    <string name="widget_now_playing_label">Vimivo · Now Playing</string>
+    <string name="widget_compact_label">Vimivo · Compact Pill</string>
+    <string name="widget_compact_description">Compact frosted glass playback pill</string>
+    <string name="widget_hub_label">Vimivo · Media Hub</string>
+    <string name="widget_hub_description">Now playing with quick shortcuts to Music, Videos, Playlists, and Search</string>
+    <string name="widget_square_label">Vimivo · Album Tile</string>
+    <string name="widget_square_description">Square artwork tile with quick play and pause</string>
+    <string name="widget_shortcut_music">Music</string>
+    <string name="widget_shortcut_videos">Videos</string>
+    <string name="widget_shortcut_playlists">Playlists</string>
+    <string name="widget_shortcut_search">Search</string>
 </resources>
