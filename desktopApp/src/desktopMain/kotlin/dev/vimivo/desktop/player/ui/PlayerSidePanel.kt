@@ -25,14 +25,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Audiotrack
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Remove
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material.icons.outlined.Sync
+import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.ui.graphics.Color
@@ -52,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.vimivo.desktop.DesktopBookmarksPanel
 import dev.vimivo.desktop.playback.DesktopPlayerCommandExecutor
 import dev.vimivo.desktop.playback.MpvPlayerEngine
@@ -76,6 +83,7 @@ import kotlin.math.roundToInt
  * content scrolling inside the panel. Every engine call goes through [DesktopPlayerCommandExecutor.perform], so a
  * failure shows on the HUD and playback continues.
  */
+@Suppress("CyclomaticComplexMethod")
 @Composable
 internal fun PlayerSidePanel(
     state: PlayerState,
@@ -91,22 +99,87 @@ internal fun PlayerSidePanel(
         modifier
             .width(if (compact) 268.dp else PANEL_WIDTH)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp))
             .background(PlayerPalette.panelGlass)
-            .border(1.dp, PlayerPalette.glassBorder, RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp))
+            .border(1.dp, PlayerPalette.glassBorder)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            SegmentedChoice(
-                options = PlayerPanel.entries,
-                selected = panel,
-                label = { TAB_LABELS.getValue(it) },
-                onSelect = { onIntent(PlayerIntent.ShowPanel(it)) },
-                modifier = Modifier.weight(1f),
-                weight = { 1f },
-            )
-            Spacer(Modifier.width(6.dp))
-            PlayerIconButton(Icons.Outlined.Close, "Close panel") { onIntent(PlayerIntent.ShowPanel(null)) }
+        if (panel == PlayerPanel.PLAYLIST) {
+            // Dedicated "Up Next" Queue Drawer (IINA / Infuse / VLC 4 international standard — no settings tab clutter!)
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.AutoMirrored.Outlined.QueueMusic, null, tint = PlayerPalette.trackPlayed, modifier = Modifier.size(18.dp))
+                Text(
+                    "Up Next",
+                    color = Color.White,
+                    style = androidx.compose.material3.MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (state.queue.items.isNotEmpty()) {
+                    Text(
+                        "${state.queue.currentIndex + 1} / ${state.queue.items.size}",
+                        color = PlayerPalette.contentMuted,
+                        style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                PlayerIconButton(Icons.Outlined.Close, "Close Up Next") { onIntent(PlayerIntent.ShowPanel(null)) }
+            }
+            androidx.compose.material3.HorizontalDivider(color = PlayerPalette.glassBorder)
+            Spacer(Modifier.height(8.dp))
+        } else {
+            // International Icon + Full-Word Inspector Rail (Video · Audio · Subtitles · Sync · Bookmarks)
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    INSPECTOR_TABS.forEach { (tab, icon, label) ->
+                        val active = panel == tab
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable { onIntent(PlayerIntent.ShowPanel(tab)) }
+                                .padding(vertical = 4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Icon(
+                                icon,
+                                contentDescription = label,
+                                tint = if (active) PlayerPalette.trackPlayed else PlayerPalette.contentMuted,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Text(
+                                label,
+                                color = if (active) Color.White else PlayerPalette.contentMuted,
+                                fontSize = 10.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                            Box(
+                                Modifier
+                                    .width(20.dp)
+                                    .height(2.dp)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(if (active) PlayerPalette.trackPlayed else Color.Transparent),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(4.dp))
+                PlayerIconButton(Icons.Outlined.Close, "Close inspector") { onIntent(PlayerIntent.ShowPanel(null)) }
+            }
+            androidx.compose.material3.HorizontalDivider(color = PlayerPalette.glassBorder)
         }
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             val playback = state.playback
@@ -144,9 +217,6 @@ private fun PlaylistTab(
     val queue = state.queue
     val items = queue.items
     val currentIndex = queue.currentIndex
-    PanelSection(
-        if (items.isEmpty()) "Up Next" else "Up Next · ${currentIndex + 1} of ${items.size}",
-    )
     Row(
         Modifier.fillMaxWidth().padding(bottom = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -220,6 +290,7 @@ private fun PlaylistQueueRow(
                 textAlign = TextAlign.Center,
             )
         }
+        dev.vimivo.desktop.DesktopArtwork(media.artworkUri, media.title, 36.dp, cornerRadius = 7.dp)
         Column(Modifier.weight(1f)) {
             Text(
                 media.title,
@@ -622,16 +693,15 @@ private fun chooseSubtitleFile(): File? {
     return dialog.files?.firstOrNull() ?: dialog.file?.let { File(dialog.directory, it) }
 }
 
-private val TAB_LABELS = mapOf(
-    PlayerPanel.PLAYLIST to "Queue",
-    PlayerPanel.VIDEO to "Video",
-    PlayerPanel.AUDIO to "Audio",
-    PlayerPanel.SUBTITLES to "Subs",
-    PlayerPanel.SYNC to "Sync",
-    PlayerPanel.BOOKMARKS to "Marks",
+private val INSPECTOR_TABS = listOf(
+    Triple(PlayerPanel.VIDEO, Icons.Outlined.Tune, "Video"),
+    Triple(PlayerPanel.AUDIO, Icons.Outlined.Audiotrack, "Audio"),
+    Triple(PlayerPanel.SUBTITLES, Icons.Outlined.ClosedCaption, "Subtitles"),
+    Triple(PlayerPanel.SYNC, Icons.Outlined.Sync, "Sync"),
+    Triple(PlayerPanel.BOOKMARKS, Icons.Outlined.BookmarkBorder, "Bookmarks"),
 )
 
-private val PANEL_WIDTH = 380.dp
+private val PANEL_WIDTH = 388.dp
 private val VALUE_WIDTH = 64.dp
 private val COLOUR_RANGE = -50f..50f
 private val SUBTITLE_SIZE_RANGE = 12f..64f

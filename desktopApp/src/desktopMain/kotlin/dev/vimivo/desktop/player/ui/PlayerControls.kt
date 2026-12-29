@@ -116,6 +116,7 @@ private fun rememberTransportPressScale(emphasized: Boolean, pressed: Boolean): 
     }
 
 /** The look of [PlayerIconButton] without its click handling, for buttons with their own gestures. */
+@Suppress("CyclomaticComplexMethod")
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun PlayerIconFace(
@@ -133,9 +134,8 @@ internal fun PlayerIconFace(
     val pressed by interaction.collectIsPressedAsState()
     val shape = if (emphasized) CircleShape else RoundedCornerShape(8.dp)
     val highlight = when {
-        pressed -> 0.26f
-        focused || hovered -> if (emphasized) 0.16f else 0.13f
-        selected -> 0.08f
+        pressed -> 0.24f
+        focused || hovered -> if (emphasized) 0.16f else 0.12f
         else -> 0f
     }
     val highlightAlpha = if (emphasized) {
@@ -163,7 +163,16 @@ internal fun PlayerIconFace(
                     scaleY = pressScale
                 }
                 .clip(shape)
-                .drawBehind { drawIconBackground(emphasized, focused, highlightAlpha?.value ?: highlight) }
+                .drawBehind {
+                    drawIconBackground(emphasized, focused, highlightAlpha?.value ?: highlight)
+                    if (selected && !emphasized) {
+                        drawCircle(
+                            color = PlayerPalette.trackPlayed,
+                            radius = 1.8.dp.toPx(),
+                            center = Offset(this.size.width / 2f, this.size.height - 3.dp.toPx()),
+                        )
+                    }
+                }
                 .hoverable(interaction)
                 .pointerHoverIcon(PointerIcon.Hand)
                 .semantics {
