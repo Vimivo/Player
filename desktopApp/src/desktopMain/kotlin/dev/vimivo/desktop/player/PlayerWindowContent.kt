@@ -74,7 +74,8 @@ import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.onPointerEvent
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import dev.vimivo.desktop.player.ui.DesktopAudioVisualizer
+import dev.vimivo.desktop.player.ui.AudioStageSlide
+import dev.vimivo.desktop.player.ui.DesktopAudioStage
 import dev.vimivo.desktop.player.ui.DesktopToolbarConfig
 import dev.vimivo.desktop.player.ui.DesktopMiniPlayerView
 import dev.vimivo.desktop.player.ui.DesktopPipOverlay
@@ -147,6 +148,7 @@ internal fun PlayerWindowContent(
     videoComponent: Component? = null,
     sleepRemainingLabel: String? = null,
     adjustVolume: (Float) -> Unit,
+    initialAudioSlide: AudioStageSlide = AudioStageSlide.ARTWORK,
 ) {
     if (state.miniPlayer) {
         Box(Modifier.fillMaxSize()) {
@@ -189,19 +191,15 @@ internal fun PlayerWindowContent(
                     when {
                         state.loadingTitle != null -> PlayerLoadingCard(state.loadingTitle, Modifier.fillMaxSize())
                         (state.presentation == PlayerPresentation.AUDIO || state.audioOnlyMode) && media != null -> {
-                            AudioStage(
+                            DesktopAudioStage(
                                 media = media,
-                                queue = state.queue,
                                 isPlaying = !paused,
                                 highContrast = appearance.highContrast,
                                 lyrics = state.lyrics,
                                 positionMillis = state.playback.positionMillis,
                                 onSeek = { pos -> onIntent(PlayerIntent.Seek(pos)) },
-                                onPlayQueueIndex = { idx ->
-                                    val items = state.queue.items.map { it.media }
-                                    if (idx in items.indices) onIntent(PlayerIntent.PlayFrom(items, idx))
-                                },
                                 adjustVolume = adjustVolume,
+                                initialSlide = initialAudioSlide,
                             )
                         }
                     }
@@ -247,359 +245,6 @@ internal fun PlayerWindowContent(
                     sleepRemainingLabel = sleepRemainingLabel,
                     modifier = Modifier.hoverable(barInteraction),
                 )
-            }
-        }
-    }
-}
-
-@Suppress("LongMethod")
-@OptIn(ExperimentalComposeUiApi::class)
-@Composable
-private fun AudioStage(
-    media: MediaItem,
-    queue: dev.vimivo.playback.PlaybackQueueState,
-    isPlaying: Boolean,
-    highContrast: Boolean,
-    lyrics: dev.vimivo.core.lyrics.LyricsDocument?,
-    positionMillis: Long,
-    onSeek: (Long) -> Unit,
-    onPlayQueueIndex: (Int) -> Unit,
-    adjustVolume: (Float) -> Unit,
-) {
-    // 0 = Up Next Queue (default on wide studio view), 1 = Visualizer, 2 = Lyrics
-    var mode by remember { mutableStateOf(0) }
-    val activeLyricIndex = remember(lyrics, positionMillis) {
-        lyrics?.findActiveLineIndex(positionMillis) ?: -1
-    }
-    val qualityBadge = remember(media.uri, media.bitrate) {
-        val ext = media.uri.substringAfterLast('.', "").substringBefore('?').uppercase()
-        val kbps = media.bitrate?.takeIf { it > 0 }?.div(1000)
-        val lossless = ext in setOf("FLAC", "ALAC", "WAV", "AIFF", "DSF")
-        listOfNotNull(
-            ext.takeIf { it.length in 2..5 },
-            kbps?.let { "$it kbps" },
-            if (lossless) "Lossless" else null,
-        ).joinToString(" · ")
-    }
-    BoxWithConstraints(
-        Modifier
-            .fillMaxSize()
-            .background(
-                androidx.compose.ui.graphics.Brush.radialGradient(
-                    colors = listOf(Color(0x3338BDF8), Color(0x140E223A), Color.Transparent),
-                    radius = 900f,
-                ),
-            )
-            .onPointerEvent(PointerEventType.Scroll) { event ->
-                val change = event.changes.firstOrNull() ?: return@onPointerEvent
-                val delta = wheelAdjustment(event.verticalWheelRotation(), PlaybackControlPolicy.DEFAULT_VOLUME_STEP)
-                if (delta != 0f && !change.isConsumed) {
-                    adjustVolume(delta)
-                    change.consume()
-                }
-            }
-            .padding(horizontal = 36.dp, vertical = 24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        val wideStage = maxWidth >= 740.dp
-        val artworkSize = if (wideStage) {
-            minOf(maxHeight - 160.dp, 260.dp).coerceIn(160.dp, 260.dp)
-        } else {
-            minOf(maxWidth - 48.dp, maxHeight - 170.dp).coerceIn(120.dp, 220.dp)
-        }
-        val modeTabs = listOf(0 to "Up Next", 1 to "Visualizer", 2 to "Lyrics")
-
-        @Composable
-        fun ModePillBar() {
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = Color(0x660D1524),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
-            ) {
-                Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    modeTabs.forEach { (idx, label) ->
-                        val active = mode == idx
-                        Surface(
-                            onClick = { mode = idx },
-                            shape = RoundedCornerShape(8.dp),
-                            color = if (active) Color(0x3838BDF8) else Color.Transparent,
-                            border = if (active) androidx.compose.foundation.BorderStroke(1.dp, Color(0x8855CEFF)) else null,
-                        ) {
-                            Text(
-                                label,
-                                color = if (active) Color(0xFF9BE7FF) else PlayerPalette.contentMuted,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        @Composable
-        fun StudioSidePanel(panelModifier: Modifier) {
-            Surface(
-                shape = RoundedCornerShape(18.dp),
-                color = Color(0x730E1626),
-                border = androidx.compose.foundation.BorderStroke(
-                    1.dp,
-                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = 0.16f), Color.White.copy(alpha = 0.04f)),
-                    ),
-                ),
-                modifier = panelModifier,
-            ) {
-                when (mode) {
-                    1 -> Column(
-                        Modifier.fillMaxSize().padding(20.dp),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        DesktopAudioVisualizer(
-                            isPlaying = isPlaying,
-                            modifier = Modifier.fillMaxWidth().height(180.dp),
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            if (isPlaying) "Live Studio Spectrum" else "Paused",
-                            color = PlayerPalette.contentMuted,
-                            style = MaterialTheme.typography.labelMedium,
-                        )
-                    }
-                    2 -> {
-                        if (lyrics == null || lyrics.lines.isEmpty()) {
-                            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text("No local lyrics found", color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                                    Text(
-                                        "Place a matching .lrc file beside the audio track for synced lyrics.",
-                                        color = PlayerPalette.contentMuted,
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-                                }
-                            }
-                        } else {
-                            val listState = androidx.compose.foundation.lazy.rememberLazyListState()
-                            LaunchedEffect(activeLyricIndex) {
-                                if (activeLyricIndex >= 0) {
-                                    listState.animateScrollToItem((activeLyricIndex - 1).coerceAtLeast(0))
-                                }
-                            }
-                            androidx.compose.foundation.lazy.LazyColumn(
-                                state = listState,
-                                modifier = Modifier.fillMaxSize().padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                items(lyrics.lines.size) { index ->
-                                    val line = lyrics.lines[index]
-                                    val active = index == activeLyricIndex
-                                    Text(
-                                        text = line.text.ifBlank { "♪" },
-                                        color = if (active) Color.White else PlayerPalette.contentMuted,
-                                        style = if (active) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge,
-                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                        modifier = Modifier.clickable(enabled = line.timeMillis != null) {
-                                            line.timeMillis?.let(onSeek)
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    else -> Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text("Up Next", color = Color.White, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "${queue.items.size} ${if (queue.items.size == 1) "track" else "tracks"}",
-                                color = PlayerPalette.contentMuted,
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
-                        androidx.compose.foundation.lazy.LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            items(queue.items.size) { index ->
-                                val item = queue.items[index].media
-                                val isCurrent = index == queue.currentIndex
-                                Surface(
-                                    onClick = { onPlayQueueIndex(index) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (isCurrent) Color(0x2B38BDF8) else Color.Transparent,
-                                    border = if (isCurrent) androidx.compose.foundation.BorderStroke(1.dp, Color(0x5555CEFF)) else null,
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    ) {
-                                        DesktopArtwork(item.artworkUri, item.title, 38.dp, cornerRadius = 8.dp)
-                                        Column(Modifier.weight(1f)) {
-                                            Text(
-                                                item.title,
-                                                color = if (isCurrent) Color.White else PlayerPalette.content,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            val meta = listOfNotNull(item.artist, item.album).filter(String::isNotBlank).joinToString(" · ")
-                                            if (meta.isNotEmpty()) {
-                                                Text(
-                                                    meta,
-                                                    color = PlayerPalette.contentMuted,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
-                                                )
-                                            }
-                                        }
-                                        item.durationMillis?.takeIf { it > 0 }?.let { dur ->
-                                            Text(
-                                                playerClock(dur),
-                                                color = if (isCurrent) Color(0xFF9BE7FF) else PlayerPalette.contentMuted,
-                                                style = TextStyle(fontSize = 11.sp, fontFeatureSettings = "tnum"),
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        if (wideStage) {
-            // Apple Music / Tidal Studio Split Layout
-            Row(
-                modifier = Modifier.fillMaxSize().widthIn(max = 1020.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(36.dp),
-            ) {
-                Column(
-                    modifier = Modifier.weight(0.46f),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        shadowElevation = 24.dp,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.18f)),
-                        color = Color.Transparent,
-                    ) {
-                        DesktopArtwork(
-                            uri = media.artworkUri,
-                            title = media.title,
-                            size = artworkSize,
-                            cornerRadius = 20.dp,
-                            placeholder = ArtworkPlaceholderColors(
-                                background = PlayerPalette.artworkPlaceholder,
-                                foreground = if (highContrast) Color.White else PlayerPalette.artworkLetter,
-                            ),
-                        )
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        media.title,
-                        color = Color.White,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    val subtitle = remember(media.artist, media.album) {
-                        listOfNotNull(media.artist, media.album).filter(String::isNotBlank).joinToString(" · ")
-                    }
-                    if (subtitle.isNotEmpty()) {
-                        Text(
-                            subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = if (highContrast) Color.White else PlayerPalette.contentMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (qualityBadge.isNotEmpty()) {
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = Color(0x2638BDF8),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x5555CEFF)),
-                        ) {
-                            Text(
-                                qualityBadge,
-                                color = Color(0xFF9BE7FF),
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    ModePillBar()
-                }
-                StudioSidePanel(
-                    panelModifier = Modifier
-                        .weight(0.54f)
-                        .fillMaxHeight()
-                        .padding(vertical = 12.dp),
-                )
-            }
-        } else {
-            // Compact Centered Studio Layout
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                if (mode == 1) {
-                    DesktopAudioVisualizer(isPlaying = isPlaying, modifier = Modifier.fillMaxWidth().height(artworkSize))
-                } else {
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        shadowElevation = 20.dp,
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
-                        color = Color.Transparent,
-                    ) {
-                        DesktopArtwork(
-                            uri = media.artworkUri,
-                            title = media.title,
-                            size = artworkSize,
-                            cornerRadius = 18.dp,
-                            placeholder = ArtworkPlaceholderColors(
-                                background = PlayerPalette.artworkPlaceholder,
-                                foreground = if (highContrast) Color.White else PlayerPalette.artworkLetter,
-                            ),
-                        )
-                    }
-                }
-                Text(
-                    media.title,
-                    color = Color.White,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val subtitle = remember(media.artist, media.album) {
-                    listOfNotNull(media.artist, media.album).filter(String::isNotBlank).joinToString(" · ")
-                }
-                if (subtitle.isNotEmpty()) {
-                    Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = PlayerPalette.contentMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (qualityBadge.isNotEmpty()) {
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = Color(0x2638BDF8),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x5555CEFF)),
-                    ) {
-                        Text(qualityBadge, color = Color(0xFF9BE7FF), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp))
-                    }
-                }
-                ModePillBar()
             }
         }
     }
