@@ -33,8 +33,9 @@ internal class AndroidFolderSiblings(private val context: Context) {
         }.onFailure { error -> Log.w(TAG, "Could not list the opened file's folder", error) }.getOrNull()
         val self = siblings?.self ?: return SiblingQueue(listOf(opened), 0)
         // The opened item keeps the URI the other app granted; its siblings use MediaStore URIs.
-        val items = siblings.items.map { if (it.uri == self.uri) opened else it }
-        return SiblingQueues.build(opened, items, name = { it.fileName ?: it.title }) { a, b -> a.uri == b.uri }
+        val selected = opened.copy(title = self.title, artist = self.artist, album = self.album)
+        val items = siblings.items.map { if (it.uri == self.uri) selected else it }
+        return SiblingQueues.build(selected, items, name = { it.fileName ?: it.title }) { a, b -> a.uri == b.uri }
     }
 
     /** The folder's playable files of one kind, and the opened file among them (null if MediaStore hid it). */
@@ -55,7 +56,12 @@ internal class AndroidFolderSiblings(private val context: Context) {
             MediaStore.MediaColumns._ID,
             MediaStore.MediaColumns.DISPLAY_NAME,
             MediaStore.MediaColumns.MIME_TYPE,
-        )
+            MediaStore.MediaColumns.TITLE,
+        ) + if (opened.kind == MediaKind.AUDIO) {
+            arrayOf(MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.ALBUM)
+        } else {
+            emptyArray<String>()
+        }
         val items = mutableListOf<MediaItem>()
         var self: MediaItem? = null
         context.contentResolver.query(collection, projection, folder.selection, folder.args, null)?.use { cursor ->
@@ -63,7 +69,12 @@ internal class AndroidFolderSiblings(private val context: Context) {
                 val siblingId = cursor.getLong(0)
                 val name = cursor.getString(1) ?: continue
                 val uri = ContentUris.withAppendedId(collection, siblingId).toString()
-                val media = mediaItem(uri, name, cursor.getString(2), opened.kind, MediaSource.MEDIA_STORE)
+                val base = mediaItem(uri, name, cursor.getString(2), opened.kind, MediaSource.MEDIA_STORE)
+                val media = base.copy(
+                    title = cursor.getString(3).knownTag() ?: base.title,
+                    artist = if (opened.kind == MediaKind.AUDIO) cursor.getString(4).knownTag() else null,
+                    album = if (opened.kind == MediaKind.AUDIO) cursor.getString(5).knownTag() else null,
+                )
                 items += media
                 if (siblingId == id) self = media
             }
@@ -93,6 +104,8 @@ internal class AndroidFolderSiblings(private val context: Context) {
             )
         }
     }
+
+    private fun String?.knownTag(): String? = this?.trim()?.takeUnless { it.isEmpty() || it == "<unknown>" }
 
     private fun volumeOf(uri: Uri): String =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) MediaStore.getVolumeName(uri) else "external"

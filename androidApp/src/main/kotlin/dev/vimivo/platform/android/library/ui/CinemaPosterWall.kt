@@ -95,7 +95,7 @@ internal fun CinemaPosterWall(
         )
         else -> LazyVerticalGrid(
             columns = GridCells.Adaptive(148.dp),
-            contentPadding = aboveBottomChrome(PaddingValues(16.dp)),
+            contentPadding = PaddingValues(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {

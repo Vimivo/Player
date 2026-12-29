@@ -151,7 +151,10 @@ fun VimivoGlassSurface(
             }
             Modifier.hazeEffect(hazeState, hazeStyle)
         }
-        else -> Modifier.background(baseColor.copy(alpha = tokens.containerAlpha))
+        else -> {
+            val solidAlpha = if (isDarkSurface) tokens.containerAlpha.coerceAtLeast(0.88f) else 0.96f
+            Modifier.background(baseColor.copy(alpha = solidAlpha))
+        }
     }
 
     val ambientMod = if (!tokens.opaque && !isAmoled && ambientTint != null) {
@@ -198,7 +201,12 @@ fun VimivoGlassSurface(
     val shadowMod = if (tokens.opaque || isAmoled || tokens.elevation <= 0.dp) {
         Modifier
     } else {
-        Modifier.shadow(tokens.elevation, shape)
+        Modifier.shadow(
+            elevation = tokens.elevation,
+            shape = shape,
+            ambientColor = Color.Black.copy(alpha = if (isDarkSurface) 0.35f else 0.14f),
+            spotColor = Color.Black.copy(alpha = if (isDarkSurface) 0.45f else 0.18f),
+        )
     }
 
     CompositionLocalProvider(LocalContentColor provides contentColor) {

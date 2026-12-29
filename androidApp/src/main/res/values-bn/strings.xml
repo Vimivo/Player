@@ -123,4 +123,16 @@
     <string name="playback_ui_remaining">অবশিষ্ট সময় দেখান বা লুকান</string>
     <string name="playback_ui_of">%2$s এর মধ্যে %1$s</string>
     <string name="playback_ui_preview">ভিডিওর পূর্বরূপ</string>
+    <string name="player_double_tap_play">মাঝে দুবার ট্যাপ করে চালান বা থামান</string>
+    <string name="player_double_tap_sides">দুই পাশে দুবার ট্যাপ করে এগোন বা পেছান</string>
+    <string name="player_swipe_speed">গতি বদলাতে মাঝে ওপর-নিচে সোয়াইপ করুন</string>
+    <string name="player_hold_speed">২× গতির জন্য চেপে রাখুন</string>
+    <string name="player_swipe_seek">এগোতে বা পেছাতে ডানে-বাঁয়ে সোয়াইপ করুন</string>
+    <string name="player_swipe_brightness">উজ্জ্বলতা</string>
+    <string name="player_swipe_volume">শব্দের মাত্রা</string>
+    <string name="player_pinch_zoom">দুই আঙুলে জুম ও প্যান</string>
+    <string name="player_swap_sides">আলো ও শব্দের দিক বদলান</string>
+    <string name="player_gesture_controls">ভিডিও জেসচার</string>
+    <string name="player_left_side">বাঁ দিক</string>
+    <string name="player_right_side">ডান দিক</string>
 </resources>

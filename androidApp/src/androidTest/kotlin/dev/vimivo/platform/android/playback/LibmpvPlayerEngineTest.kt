@@ -41,6 +41,24 @@ class LibmpvPlayerEngineTest {
     fun libmpvIsPackaged() = assumeTrue("libmpv is not in this APK", LibmpvNative.available)
 
     @Test
+    fun jumpsBackToAnEmbeddedSubtitleWhilePaused() = runBlocking {
+        LibmpvPlayerEngine(context, settings, File(context.cacheDir, "mpv-cues.log")).use { engine ->
+            engine.open(item(asset("video_sample.mkv"), MediaKind.VIDEO)).getOrThrow()
+            engine.setVolume(0f).getOrThrow()
+            engine.play().getOrThrow()
+            val loaded = withTimeout(TIMEOUT) { engine.state.first { it.subtitleTracks.isNotEmpty() } }
+            engine.selectSubtitleTrack(loaded.subtitleTracks.single().id).getOrThrow()
+            withTimeout(TIMEOUT) { engine.state.first { it.positionMillis >= 3000 && it.subtitleTracks.single().isSelected } }
+            engine.pause().getOrThrow()
+            engine.jumpSubtitle(false).getOrThrow()
+            withTimeout(TIMEOUT) { engine.state.first { it.positionMillis in 300L..900L } }
+            engine.jumpSubtitle(true).getOrThrow()
+            withTimeout(TIMEOUT) { engine.state.first { it.positionMillis in 2400L..2900L } }
+            Unit
+        }
+    }
+
+    @Test
     fun audioPlaysAndItsPositionAdvances() = runBlocking {
         LibmpvPlayerEngine(context, settings, File(context.cacheDir, "mpv-audio.log")).use { engine ->
             engine.open(item(asset("track2_lunar.mp3"), MediaKind.AUDIO)).getOrThrow()

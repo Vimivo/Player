@@ -19,12 +19,29 @@ package dev.vimivo.desktop.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -216,6 +233,8 @@ internal fun DesktopSidebarView(
     val colors = MaterialTheme.colorScheme
     val strings = desktopStrings()
 
+    val isMacOs = remember { System.getProperty("os.name").orEmpty().lowercase().contains("mac") }
+
     Surface(
         modifier = modifier.fillMaxHeight(),
         color = colors.surfaceContainerLow,
@@ -225,7 +244,12 @@ internal fun DesktopSidebarView(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(vertical = 12.dp, horizontal = if (collapsed) 8.dp else 12.dp),
+                .padding(
+                    start = if (collapsed) 8.dp else 12.dp,
+                    end = if (collapsed) 8.dp else 12.dp,
+                    top = if (isMacOs) 32.dp else 12.dp,
+                    bottom = 12.dp,
+                ),
         ) {
             // Brand Header Area
             Row(
@@ -442,6 +466,7 @@ internal fun DesktopTopHeaderView(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
+    val strings = desktopStrings()
 
     Surface(
         modifier = modifier.fillMaxWidth(),
@@ -469,7 +494,7 @@ internal fun DesktopTopHeaderView(
                     }
                     Column {
                         Text(
-                            text = destination.title,
+                            text = strings.destinationTitle(destination),
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = colors.onSurface,
                             maxLines = 1,
@@ -492,29 +517,48 @@ internal fun DesktopTopHeaderView(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     val searchModifier = Modifier.weight(1f)
-                    OutlinedTextField(
-                        value = search,
-                        onValueChange = onSearch,
-                        placeholder = { Text("Search library…", style = MaterialTheme.typography.bodySmall) },
-                        leadingIcon = {
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = colors.surfaceContainerHigh.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.45f)),
+                        modifier = searchModifier.height(36.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
                             Icon(
                                 imageVector = Icons.Outlined.Search,
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
                                 tint = colors.onSurfaceVariant,
                             )
-                        },
-                        trailingIcon = {
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                                if (search.isEmpty()) {
+                                    Text(
+                                        "Search library…",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.onSurfaceVariant.copy(alpha = 0.75f),
+                                        maxLines = 1,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = search,
+                                    onValueChange = onSearch,
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodySmall.copy(color = colors.onSurface),
+                                    cursorBrush = SolidColor(colors.primary),
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                             if (search.isNotBlank()) {
                                 IconButton(onClick = { onSearch("") }, modifier = Modifier.size(20.dp)) {
-                                    Icon(Icons.Outlined.Close, "Clear", modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Outlined.Close, "Clear", modifier = Modifier.size(14.dp), tint = colors.onSurfaceVariant)
                                 }
                             }
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = searchModifier.height(44.dp),
-                    )
+                        }
+                    }
 
                     IconButton(
                         onClick = onToggleView,
@@ -837,39 +881,40 @@ internal fun DesktopHomeScreenView(
                         textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     )
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        modifier = Modifier.padding(top = 8.dp),
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                     ) {
                         Button(
                             onClick = onOpenFile,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(10.dp),
                         ) {
                             Icon(Icons.Outlined.FolderOpen, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Open Media Files")
+                            Text("Open Media Files", maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = onAddFolder,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(10.dp),
                         ) {
-                            Text("Add Media Folder")
+                            Text("Add Media Folder", maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = onOpenStreamDialog,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(10.dp),
                         ) {
                             Icon(Icons.Outlined.Link, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Network Stream")
+                            Text("Network Stream", maxLines = 1, softWrap = false)
                         }
                         OutlinedButton(
                             onClick = onOpenShare,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(10.dp),
                         ) {
                             Icon(Icons.Outlined.Dns, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Network Share (NAS)")
+                            Text("Network Share (NAS)", maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -1358,20 +1403,17 @@ internal fun DesktopPlaybackBarView(
                             color = colors.onSurfaceVariant,
                         )
 
-                        Slider(
-                            value = shownPositionMs.toFloat(),
-                            onValueChange = { scrubPos = it },
-                            onValueChangeFinished = {
-                                val target = scrubPos?.toLong()
-                                scrubPos = null
-                                if (target != null) {
-                                    pendingSeekMs = target
-                                    onSeek(target)
-                                }
-                            },
-                            valueRange = 0f..durationMs.toFloat(),
+                        DesktopBarSeekbar(
+                            positionMillis = shownPositionMs,
+                            durationMillis = durationMs,
                             enabled = state.isSeekable && state.durationMillis != null,
-                            modifier = Modifier.weight(1f).height(20.dp),
+                            onScrubChange = { scrubPos = it.toFloat() },
+                            onScrubCommit = { target ->
+                                scrubPos = null
+                                pendingSeekMs = target
+                                onSeek(target)
+                            },
+                            modifier = Modifier.weight(1f),
                         )
 
                         if (media.kind == MediaKind.STREAM && state.durationMillis == null) {
@@ -1564,4 +1606,108 @@ private fun scanLabel(scan: LibraryScanState): String = when (scan) {
     is LibraryScanState.Scanning -> "Scanning · ${scan.discovered} discovered"
     is LibraryScanState.Completed -> "Indexed ${scan.result.indexed} files"
     is LibraryScanState.Failed -> "Failed: ${scan.message}"
+}
+
+
+/**
+ * Sleek thin interactive Aurora seekbar for the Desktop library playback bar:
+ * never clips vertically, shows hover/drag thumb glow, and commits cleanly without snap-back.
+ */
+@Composable
+private fun DesktopBarSeekbar(
+    positionMillis: Long,
+    durationMillis: Long,
+    enabled: Boolean,
+    onScrubChange: (Long) -> Unit,
+    onScrubCommit: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val hovered by interaction.collectIsHoveredAsState()
+    var dragging by remember { mutableStateOf(false) }
+    var widthPx by remember { mutableStateOf(1f) }
+    val latestEnabled by rememberUpdatedState(enabled)
+    val latestDuration by rememberUpdatedState(durationMillis.coerceAtLeast(1L))
+    val latestWidth by rememberUpdatedState(widthPx)
+    val latestOnChange by rememberUpdatedState(onScrubChange)
+    val latestOnCommit by rememberUpdatedState(onScrubCommit)
+
+    fun millisAt(x: Float): Long {
+        val inset = 6f
+        val track = (latestWidth - 2f * inset).coerceAtLeast(1f)
+        val frac = ((x - inset) / track).coerceIn(0f, 1f)
+        return (frac.toDouble() * latestDuration).toLong()
+    }
+
+    Canvas(
+        modifier = modifier
+            .height(24.dp)
+            .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .hoverable(interaction)
+            .pointerHoverIcon(if (enabled) PointerIcon.Hand else PointerIcon.Default)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    if (!latestEnabled) return@awaitEachGesture
+                    down.consume()
+                    dragging = true
+                    var lastTarget = millisAt(down.position.x)
+                    latestOnChange(lastTarget)
+                    try {
+                        var tracking = true
+                        while (tracking) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null) {
+                                tracking = false
+                            } else {
+                                lastTarget = millisAt(change.position.x)
+                                change.consume()
+                                if (!change.pressed) {
+                                    dragging = false
+                                    latestOnCommit(lastTarget)
+                                    tracking = false
+                                } else {
+                                    latestOnChange(lastTarget)
+                                }
+                            }
+                        }
+                    } finally {
+                        if (dragging) {
+                            dragging = false
+                            latestOnCommit(lastTarget)
+                        }
+                    }
+                }
+            },
+    ) {
+        val thumbRadius = 6.dp.toPx()
+        val trackH = if (hovered || dragging) 5.dp.toPx() else 3.dp.toPx()
+        val top = (size.height - trackH) / 2f
+        val start = thumbRadius
+        val trackW = (size.width - 2f * thumbRadius).coerceAtLeast(1f)
+        val radius = CornerRadius(trackH / 2f)
+        val fraction = (positionMillis.toFloat() / durationMillis.coerceAtLeast(1L).toFloat()).coerceIn(0f, 1f)
+        val playedX = start + trackW * fraction
+
+        drawRoundRect(
+            color = colors.onSurface.copy(alpha = 0.16f),
+            topLeft = Offset(start, top),
+            size = Size(trackW, trackH),
+            cornerRadius = radius,
+        )
+        if (playedX > start) {
+            drawRoundRect(
+                color = colors.primary,
+                topLeft = Offset(start, top),
+                size = Size(playedX - start, trackH),
+                cornerRadius = radius,
+            )
+        }
+        if (enabled && (hovered || dragging)) {
+            drawCircle(colors.primary.copy(alpha = 0.25f), thumbRadius * 1.7f, Offset(playedX, size.height / 2f))
+            drawCircle(colors.primary, thumbRadius, Offset(playedX, size.height / 2f))
+        }
+    }
 }

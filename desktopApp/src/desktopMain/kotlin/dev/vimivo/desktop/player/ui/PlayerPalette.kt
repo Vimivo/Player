@@ -10,26 +10,28 @@ import androidx.compose.ui.unit.dp
 
 /** Dark player chrome keeps controls legible beside artwork and video. */
 internal object PlayerPalette {
-    val content = Color.White.copy(alpha = 0.85f)
-    val contentMuted = Color.White.copy(alpha = 0.50f)
-    val hover = Color.White.copy(alpha = 0.08f)
-    val trackPlayed = Color.White
-    val trackBuffered = Color.White.copy(alpha = 0.35f)
+    val content = Color.White.copy(alpha = 0.90f)
+    val contentMuted = Color.White.copy(alpha = 0.56f)
+    val hover = Color.White.copy(alpha = 0.10f)
+    val trackPlayed = Color(0xFF55CEFF)
+    val trackGlow = Color(0x4755CEFF)
+    val trackBuffered = Color.White.copy(alpha = 0.34f)
     val trackRemaining = Color.White.copy(alpha = 0.18f)
     val boost = Color(0xFFFFB300) // amber: volume above 100 %
     val abRange = Color(0xFF64D2FF).copy(alpha = 0.45f)
-    val glass = Color(0xB81C1C1E) // #1C1C1E at 72 %
-    val glassBorder = Color.White.copy(alpha = 0.08f)
-    val audioStage = Brush.verticalGradient(listOf(Color(0xFF202A3B), Color(0xFF0B111B), Color(0xFF090B0F)))
+    val glass = Color(0xD6121720)
+    val panelGlass = Brush.verticalGradient(listOf(Color(0xE81C2432), Color(0xEE10151F)))
+    val glassBorder = Color.White.copy(alpha = 0.14f)
+    val audioStage = Brush.verticalGradient(listOf(Color(0xFF1A2538), Color(0xFF0B111C), Color(0xFF07090E)))
     val artworkPlaceholder = Color(0xFF2D394D)
     val artworkLetter = Color(0xFFCEDBF1)
-    val controlShape = RoundedCornerShape(20.dp)
-    val transport = Color(0xFFE4ECFF)
-    val transportIcon = Color(0xFF15233D)
+    val controlShape = RoundedCornerShape(18.dp)
+    val transport = Color(0xFFEAF3FF)
+    val transportIcon = Color(0xFF0E1B2E)
 
-    val controlGlass = Brush.verticalGradient(listOf(Color(0xEB364052), Color(0xEB151A24)))
-    val controlSheen = Brush.verticalGradient(listOf(Color(0x1CFFFFFF), Color.Transparent))
-    val controlEdge = Brush.verticalGradient(listOf(Color(0x66FFFFFF), Color(0x1CFFFFFF)))
+    val controlGlass = Brush.verticalGradient(listOf(Color(0xEB222D3E), Color(0xF0111620)))
+    val controlSheen = Brush.verticalGradient(listOf(Color(0x26FFFFFF), Color.Transparent))
+    val controlEdge = Brush.verticalGradient(listOf(Color(0x59FFFFFF), Color(0x1CFFFFFF)))
 }
 
 internal data class PlayerAppearance(

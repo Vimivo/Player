@@ -1,0 +1,13 @@
+Vimivo
+
+A local music and video player for Windows with playlists and subtitles.
+
+Bring music and video together in one library on your PC. Open your files, find an album and organize a queue without signing in. Watch a video with your preferred audio track or subtitles, then return to your library to listen to music.
+
+• Browse local folders, playlists and favorites.
+• Change playback speed and resume where you stopped.
+• Choose from available audio and subtitle tracks.
+• Choose album artwork or an animated background while you listen.
+• Play compatible network streams you have permission to access.
+
+Vimivo is free and ad-free. Format support depends on the installed build, hardware and media.

@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Audiotrack
 import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.FastForward
 import androidx.compose.material.icons.outlined.FastRewind
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -250,15 +252,28 @@ private fun ControllerContent(
                     stringResource(Res.string.player_next)
                 ) { onIntent(PlayerIntent.Next) }
             }
-            Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                PlayerIconButton(
+                    Icons.Outlined.Subtitles,
+                    "Subtitles",
+                    selected = state.panel == PlayerPanel.SUBTITLES,
+                ) {
+                    onIntent(PlayerIntent.ShowPanel(if (state.panel == PlayerPanel.SUBTITLES) null else PlayerPanel.SUBTITLES))
+                }
+                PlayerIconButton(
+                    Icons.Outlined.Audiotrack,
+                    "Audio & Speed",
+                    selected = state.panel == PlayerPanel.AUDIO,
+                ) {
+                    onIntent(PlayerIntent.ShowPanel(if (state.panel == PlayerPanel.AUDIO) null else PlayerPanel.AUDIO))
+                }
                 PlayerIconButton(
                     Icons.Outlined.Settings,
                     stringResource(Res.string.player_panel),
-                    selected = state.panel != null
+                    selected = state.panel == PlayerPanel.VIDEO,
                 ) {
                     onIntent(PlayerIntent.ShowPanel(if (state.panel == null) PlayerPanel.VIDEO else null))
                 }
-                Spacer(Modifier.width(2.dp))
                 PlayerIconButton(Icons.Outlined.CloseFullscreen, stringResource(Res.string.player_exit_fullscreen)) {
                     onIntent(PlayerIntent.SetFullscreen(false))
                 }

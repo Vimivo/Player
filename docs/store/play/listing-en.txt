@@ -1,0 +1,13 @@
+Vimivo: Music & Video Player
+
+Play local music and video with playlists, subtitles and gesture controls.
+
+Listen to an album, watch a film or switch to audio while a video plays. Vimivo plays files you choose without an account or ads.
+
+Open a file or folder with Android’s picker, or allow access to browse your media library. Find a track by title, save favorites and build playlists.
+
+See album artwork when available. Change playback speed, adjust the equalizer or repeat a passage. On supported Media3 playback paths, the level display follows the sound without microphone access.
+
+Swipe to change brightness, volume and speed. Set your double-tap interval or turn individual gestures off. Choose available audio and subtitle tracks, open a subtitle file or play a compatible stream you’re authorized to use.
+
+Playback and track availability depend on the file, device and playback engine.

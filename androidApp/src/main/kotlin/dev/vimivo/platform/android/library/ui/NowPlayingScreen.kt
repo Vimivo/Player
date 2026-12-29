@@ -29,13 +29,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -74,6 +75,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import kotlinx.coroutines.flow.runningFold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -87,7 +89,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
@@ -107,10 +108,8 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import dev.vimivo.core.model.Bookmark
 import dev.vimivo.core.model.MediaItem
-import dev.vimivo.core.model.MediaKind
 import dev.vimivo.platform.android.library.AndroidThumbnailRepository
 import dev.vimivo.core.lyrics.LyricsDocument
-import dev.vimivo.platform.android.playback.PlaybackController
 import dev.vimivo.platform.android.playback.PlaybackUiState
 import dev.vimivo.platform.android.playback.PlaybackViewModel
 import dev.vimivo.platform.android.playback.RustPlaybackSpeeds
@@ -119,7 +118,6 @@ import dev.vimivo.platform.android.ui.components.MediaArtwork
 import dev.vimivo.platform.android.ui.components.SettingsRow
 import dev.vimivo.platform.android.ui.theme.LocalReducedMotion
 import dev.vimivo.playback.SleepTimerOptions
-import dev.vimivo.ui.components.VimivoEqualizerAnimation
 import dev.vimivo.ui.components.VimivoGlassSurface
 import dev.vimivo.ui.theme.VimivoGlassVariant
 
@@ -132,7 +130,6 @@ private enum class NowPlayingSheet { NONE, OPTIONS, EQUALIZER, SLEEP, CAST }
 @Composable
 internal fun NowPlayingScreen(
     thumbnails: AndroidThumbnailRepository,
-    playback: PlaybackController,
     viewModel: PlaybackViewModel,
     settingsViewModel: SettingsViewModel,
     artworkAccents: Boolean,
@@ -145,7 +142,6 @@ internal fun NowPlayingScreen(
     var lyricsMode by rememberSaveable { mutableStateOf(false) }
     val castSession = remember { dev.vimivo.cast.CastSession() }
     androidx.compose.runtime.DisposableEffect(castSession) { onDispose { castSession.close() } }
-    val controller by playback.controller.collectAsStateWithLifecycle()
     val current = remember(player.current) { player.current?.toDomain() }
     val accent by produceState<Int?>(null, current?.uri, current?.artworkUri, artworkAccents) {
         value = if (artworkAccents) current?.let { thumbnails.dominantColor(it.uri, it.artworkUri) } else null
@@ -168,7 +164,7 @@ internal fun NowPlayingScreen(
                 BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
                     val landscape = maxWidth > maxHeight
                     val ui = NowPlayingUi(
-                        player, current, thumbnails, controller, lyricsMode, visualizerEnabled, ambient,
+                        player, current, thumbnails, lyricsMode, visualizerEnabled, ambient,
                         onToggleLyrics = { lyricsMode = !lyricsMode },
                         viewModel = viewModel,
                         openQueue = openQueue,
@@ -198,9 +194,8 @@ private class NowPlayingUi(
     val player: PlaybackUiState,
     val media: MediaItem,
     val thumbnails: AndroidThumbnailRepository,
-    val controller: androidx.media3.common.Player?,
     val lyricsMode: Boolean,
-    val styledSeekBar: Boolean,
+    val visualizerEnabled: Boolean,
     val ambientColor: Color,
     val onToggleLyrics: () -> Unit,
     val viewModel: PlaybackViewModel,
@@ -259,10 +254,16 @@ private fun MusicControlsDock(ui: NowPlayingUi, modifier: Modifier) {
         ambientTint = ui.ambientColor,
         modifier = modifier,
     ) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Scrubber(ui)
+            Spacer(Modifier.height(10.dp))
             Transport(ui)
-            androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+            Spacer(Modifier.height(10.dp))
+            androidx.compose.material3.HorizontalDivider(
+                Modifier.padding(horizontal = 4.dp),
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+            )
+            Spacer(Modifier.height(6.dp))
             Shortcuts(ui)
         }
     }
@@ -289,16 +290,28 @@ private fun PlaybackSpeedMenu(ui: NowPlayingUi, modifier: Modifier) {
     var expanded by remember { mutableStateOf(false) }
     val rate = formatSpeed(ui.player.speed)
     val speedLabel = stringResource(R.string.playback_ui_rate, rate)
-    Box(modifier) {
+    Box(modifier.heightIn(min = 48.dp), contentAlignment = Alignment.Center) {
         Surface(
             onClick = { expanded = true },
             shape = CircleShape,
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = speedLabel },
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            ),
+            modifier = Modifier.semantics { contentDescription = speedLabel },
         ) {
-            Row(Modifier.padding(horizontal = 10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Speed, null, Modifier.size(16.dp))
-                Text(rate, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+            Row(
+                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Rounded.Speed, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                Text(
+                    rate,
+                    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                    maxLines = 1,
+                )
             }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
@@ -322,30 +335,43 @@ private fun PlaybackSpeedMenu(ui: NowPlayingUi, modifier: Modifier) {
     }
 }
 
-/** The artwork (or the video, for a video opened here), or the lyrics when they are switched on. */
 @Composable
 private fun Stage(ui: NowPlayingUi, modifier: Modifier) {
-    Box(modifier, contentAlignment = Alignment.Center) {
-        when {
-            ui.lyricsMode -> LyricsPanel(
+    Box(modifier.clip(RoundedCornerShape(24.dp)), contentAlignment = Alignment.Center) {
+        if (ui.lyricsMode) {
+            LyricsPanel(
                 ui.player.lyrics, ui.player.currentLyricIndex, LocalReducedMotion.current, ui.viewModel::seekTo, ui.viewModel::loadLyrics,
             )
-            ui.media.kind == MediaKind.VIDEO && ui.controller != null -> {
-                androidx.compose.ui.viewinterop.AndroidView(
-                    factory = {
-                        androidx.media3.ui.PlayerView(it).apply {
-                            setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                            useController = false
-                        }
-                    },
-                    update = { it.player = ui.controller },
-                    onRelease = { it.player = null },
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(20.dp)),
-                )
+        } else {
+            MediaArtwork(ui.media, ui.thumbnails, Modifier.fillMaxSize())
+            if (ui.visualizerEnabled && ui.player.isPlaying && !LocalReducedMotion.current) {
+                LevelHistory(ui, Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(58.dp))
             }
-            else -> MediaArtwork(
-                ui.media, ui.thumbnails,
-                Modifier.fillMaxSize().shadow(12.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)),
+        }
+    }
+}
+
+@Composable
+private fun LevelHistory(ui: NowPlayingUi, modifier: Modifier) {
+    val history = remember(ui.media.uri, ui.viewModel) {
+        ui.viewModel.audioLevels.runningFold(FloatArray(40)) { previous, level ->
+            previous.copyInto(FloatArray(previous.size), startIndex = 1).apply { this[lastIndex] = kotlin.math.sqrt(level) }
+        }
+    }
+    val bars = history.collectAsStateWithLifecycle(initialValue = FloatArray(0))
+    val shade = remember { Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.64f))) }
+    androidx.compose.foundation.Canvas(modifier) {
+        val values = bars.value
+        if (values.none { it > 0f }) return@Canvas
+        drawRect(shade)
+        val step = size.width / (values.size + 4)
+        val center = size.height * 0.58f
+        values.forEachIndexed { index, value ->
+            val x = step * (index + 2.5f)
+            val extent = size.height * 0.26f * value
+            drawLine(
+                Color.White, androidx.compose.ui.geometry.Offset(x, center - extent),
+                androidx.compose.ui.geometry.Offset(x, center + extent), step * 0.45f, androidx.compose.ui.graphics.StrokeCap.Round,
             )
         }
     }
@@ -394,9 +420,6 @@ private fun FormatBadges(ui: NowPlayingUi) {
                 style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
             )
         }
-        if (ui.styledSeekBar && ui.player.isPlaying) {
-            VimivoEqualizerAnimation(isPlaying = true, color = MaterialTheme.colorScheme.primary)
-        }
         if (parts.isNotEmpty()) Text(parts.joinToString(" · "), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
@@ -416,6 +439,7 @@ private fun Scrubber(ui: NowPlayingUi) {
             seekController = ui.viewModel.seek,
             alwaysShowThumb = true,
             playedColor = MaterialTheme.colorScheme.primary,
+            hitHeight = 28.dp,
         )
         AudioTimeLabels(seekState.overrideMillis ?: timeline.positionMillis, ui.player.durationMillis)
     }
@@ -430,12 +454,25 @@ private fun Transport(ui: NowPlayingUi) {
 
 @Composable
 private fun Shortcuts(ui: NowPlayingUi) {
+    val sleepTimer by ui.viewModel.sleepTimerState.collectAsStateWithLifecycle()
+    val sleepBadge = when {
+        sleepTimer.remainingMillis != null -> formatClock(sleepTimer.remainingMillis!!)
+        sleepTimer.stopAfterCurrent -> "End"
+        else -> null
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
         PlayerAction(Icons.AutoMirrored.Outlined.QueueMusic, "Queue", ui.openQueue, modifier = Modifier.weight(1f), badge = ui.player.queue.size.takeIf { it > 1 }?.toString())
         PlayerAction(Icons.Outlined.Lyrics, "Lyrics", ui.onToggleLyrics, modifier = Modifier.weight(1f), active = ui.lyricsMode)
         PlayerAction(Icons.Outlined.GraphicEq, "EQ", { ui.openSheet(NowPlayingSheet.EQUALIZER) }, Modifier.weight(1f))
         PlayerAction(Icons.Outlined.Cast, "Cast", { ui.openSheet(NowPlayingSheet.CAST) }, Modifier.weight(1f))
-        PlayerAction(Icons.Outlined.Bedtime, "Sleep", { ui.openSheet(NowPlayingSheet.SLEEP) }, Modifier.weight(1f))
+        PlayerAction(
+            Icons.Outlined.Bedtime,
+            "Sleep",
+            { ui.openSheet(NowPlayingSheet.SLEEP) },
+            Modifier.weight(1f),
+            active = sleepBadge != null,
+            badge = sleepBadge,
+        )
     }
 }
 
@@ -491,8 +528,20 @@ private fun PlayerPanel(onDismiss: () -> Unit, content: @Composable () -> Unit) 
             shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,
         ) {
-            Column(Modifier.verticalScroll(rememberScrollState()).safeDrawingPadding().padding(bottom = 16.dp)) {
-                Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp).size(width = 36.dp, height = 4.dp).background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f), CircleShape))
+            Column(
+                Modifier
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .imePadding()
+                    .padding(bottom = 16.dp),
+            ) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(top = 12.dp, bottom = 4.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f), CircleShape),
+                )
                 content()
             }
         }
@@ -547,6 +596,7 @@ private fun OptionsSheet(player: PlaybackUiState, viewModel: PlaybackViewModel, 
         SettingsRow(Icons.Outlined.Lyrics, stringResource(R.string.playback_ui_lrc), detail = stringResource(R.string.playback_ui_lrc_detail), onClick = {
             lyricsPicker.launch(arrayOf("text/plain", "application/octet-stream"))
         })
+        RepeatRegion(player, viewModel, onDismiss)
         PlaybackBookmarks(player, viewModel, onDismiss)
     }
 }

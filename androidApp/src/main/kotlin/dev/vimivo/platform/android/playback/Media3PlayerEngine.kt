@@ -66,6 +66,8 @@ class Media3PlayerEngine(
     /** Receives the PCM after the effects, for tests that measure what is really played; null in the app. */
     private val audioTap: TeeAudioProcessor.AudioBufferSink? = null,
 ) : PlayerEngine {
+    internal fun attachMeter(meter: PcmMeter?) { audioEnhancements.processor.meter = meter }
+
     override val id = EngineId.MEDIA3
     override val capabilities: EngineCapabilities get() = CAPABILITIES.copy(videoAdjustments = colorEffects.supported)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -516,10 +518,10 @@ class Media3PlayerEngine(
     }
 }
 
-class Media3PlayerEngineFactory(private val context: Context) : PlayerEngineFactory {
+class Media3PlayerEngineFactory(private val context: Context, private val diagnostics: PlaybackDiagnostics? = null) : PlayerEngineFactory {
     override val id = EngineId.MEDIA3
     override fun supportFor(media: VimivoMediaItem) = Media3PlayerEngine.support(media)
-    override fun create(): PlayerEngine = Media3PlayerEngine(context)
+    override fun create(): PlayerEngine = Media3PlayerEngine(context).apply { attachMeter(diagnostics?.meter) }
 }
 
 private fun Tracks.toTrackInfo(): List<TrackInfo> = buildList {

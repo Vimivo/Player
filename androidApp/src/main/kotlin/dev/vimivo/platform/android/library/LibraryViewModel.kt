@@ -239,6 +239,11 @@ class LibraryViewModel(
         onResult(result)
     }
 
+    fun startSearch() {
+        mutableState.update { it.copy(query = LibraryQuery(), categories = null, categoryField = null) }
+        load(reset = true)
+    }
+
     fun search(text: String) {
         mutableState.update { it.copy(query = it.query.copy(text = text, offset = 0), categories = null) }
         load(reset = true)
@@ -300,15 +305,16 @@ class LibraryViewModel(
         for (item in items) {
             val uri = android.net.Uri.parse(item.uri)
             val res = AndroidMediaConverter.extractAudio(appContext, uri, "${item.title}.m4a")
-            res.onSuccess { file ->
-                succeeded++
-                repository.importFile(android.net.Uri.fromFile(file).toString())
-            }.onFailure { err ->
-                lastError = err.message
+            val file = res.getOrNull()
+            if (file == null) {
+                lastError = res.exceptionOrNull()?.message ?: "Unsupported track"
+            } else {
+                val imported = repository.importFile(android.net.Uri.fromFile(file).toString())
+                if (imported.isSuccess) succeeded++ else lastError = "Saved audio but could not add it to Music"
             }
         }
         val summary = when {
-            succeeded > 0 && lastError == null -> if (succeeded == 1) "Audio extracted to Music/Vimivo" else "Extracted audio from $succeeded videos"
+            succeeded > 0 && lastError == null -> if (succeeded == 1) "Audio added to Vimivo Music" else "Extracted audio from $succeeded videos"
             succeeded > 0 -> "Extracted $succeeded; some failed: $lastError"
             else -> "Extract failed: ${lastError ?: "Unsupported audio track"}"
         }

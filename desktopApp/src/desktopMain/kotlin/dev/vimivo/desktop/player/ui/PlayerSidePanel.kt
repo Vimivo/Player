@@ -3,7 +3,10 @@
 package dev.vimivo.desktop.player.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -23,8 +27,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Remove
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Shuffle
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import dev.vimivo.playback.QueueRepeatMode
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -75,19 +91,20 @@ internal fun PlayerSidePanel(
         modifier
             .width(if (compact) 268.dp else PANEL_WIDTH)
             .fillMaxHeight()
-            .clip(RoundedCornerShape(topStart = 12.dp, bottomStart = 12.dp))
-            .background(PlayerPalette.glass)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .clip(RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp))
+            .background(PlayerPalette.panelGlass)
+            .border(1.dp, PlayerPalette.glassBorder, RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             val scroll = rememberScrollState()
-            Box(Modifier.weight(1f).then(if (compact) Modifier.horizontalScroll(scroll) else Modifier)) {
+            Box(Modifier.weight(1f).horizontalScroll(scroll)) {
                 SegmentedChoice(
                     options = PlayerPanel.entries,
                     selected = panel,
                     label = PlayerPanel::title,
                     onSelect = { onIntent(PlayerIntent.ShowPanel(it)) },
-                    modifier = if (compact) Modifier.width(320.dp) else Modifier.fillMaxWidth(),
+                    modifier = Modifier.width(if (compact) 360.dp else 400.dp),
                     weight = { it.title.length + TAB_PADDING_CHARS },
                 )
             }
@@ -97,6 +114,7 @@ internal fun PlayerSidePanel(
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
             val playback = state.playback
             when (panel) {
+                PlayerPanel.PLAYLIST -> PlaylistTab(state, commands, onIntent)
                 PlayerPanel.VIDEO -> VideoTab(playback, state.snapshot, engine, commands) {
                     onIntent(PlayerIntent.SetSnapshotOptions(it))
                 }
@@ -116,6 +134,121 @@ internal fun PlayerSidePanel(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistTab(
+    state: PlayerState,
+    commands: dev.vimivo.desktop.playback.DesktopPlayerCommandExecutor,
+    onIntent: (PlayerIntent) -> Unit,
+) {
+    val queue = state.queue
+    val items = queue.items
+    val currentIndex = queue.currentIndex
+    PanelSection(
+        if (items.isEmpty()) "Up Next" else "Up Next · ${currentIndex + 1} of ${items.size}",
+    )
+    Row(
+        Modifier.fillMaxWidth().padding(bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PlayerIconButton(
+            Icons.Outlined.Shuffle,
+            if (queue.shuffleEnabled) "Shuffle: On" else "Shuffle: Off",
+            selected = queue.shuffleEnabled,
+        ) { commands.execute(dev.vimivo.desktop.playback.DesktopPlayerCommand.TOGGLE_SHUFFLE) }
+        val repeatIcon = if (queue.repeatMode == QueueRepeatMode.ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat
+        val repeatLabel = when (queue.repeatMode) {
+            QueueRepeatMode.OFF -> "Repeat: Off"
+            QueueRepeatMode.ALL -> "Repeat: All"
+            QueueRepeatMode.ONE -> "Repeat: One"
+        }
+        PlayerIconButton(
+            repeatIcon,
+            repeatLabel,
+            selected = queue.repeatMode != QueueRepeatMode.OFF,
+        ) { commands.execute(dev.vimivo.desktop.playback.DesktopPlayerCommand.CYCLE_REPEAT) }
+        Spacer(Modifier.weight(1f))
+        PanelButton("Open Library") { onIntent(PlayerIntent.ShowLibrary) }
+    }
+    if (items.isEmpty()) {
+        PanelText("No items in queue. Open media or drop files onto the player.", color = PlayerPalette.contentMuted)
+        return
+    }
+    val mediaList = remember(items) { items.map { it.media } }
+    mediaList.forEachIndexed { index, media ->
+        PlaylistQueueRow(
+            index = index,
+            media = media,
+            isCurrent = index == currentIndex,
+            onClick = { onIntent(PlayerIntent.PlayFrom(mediaList, index)) },
+        )
+    }
+}
+
+@Composable
+private fun PlaylistQueueRow(
+    index: Int,
+    media: dev.vimivo.core.model.MediaItem,
+    isCurrent: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isCurrent) Color(0x2855CEFF) else Color.Transparent)
+            .border(
+                width = if (isCurrent) 1.dp else 0.dp,
+                color = if (isCurrent) Color(0x6655CEFF) else Color.Transparent,
+                shape = RoundedCornerShape(8.dp),
+            )
+            .pointerHoverIcon(PointerIcon.Hand)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (isCurrent) {
+            Icon(Icons.Outlined.PlayArrow, null, tint = PlayerPalette.trackPlayed, modifier = Modifier.size(16.dp))
+        } else {
+            Text(
+                "${index + 1}",
+                color = PlayerPalette.contentMuted,
+                style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                modifier = Modifier.width(18.dp),
+                textAlign = TextAlign.Center,
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(
+                media.title,
+                color = if (isCurrent) Color.White else PlayerPalette.content,
+                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val subtitle = media.artist?.takeIf(String::isNotBlank) ?: media.fileName
+            if (!subtitle.isNullOrBlank() && subtitle != media.title) {
+                Text(
+                    subtitle,
+                    color = PlayerPalette.contentMuted,
+                    style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        media.durationMillis?.takeIf { it > 0 }?.let { duration ->
+            Text(
+                playerClock(duration),
+                color = PlayerPalette.contentMuted,
+                style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
+            )
         }
     }
 }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -103,6 +104,7 @@ fun MediaArtwork(
     contentDescription: String? = "Artwork for ${media.title}",
 ) {
     val bitmap by produceState<android.graphics.Bitmap?>(null, media.uri, media.artworkUri) {
+        value = null
         value = thumbnails.load(media.uri, media.artworkUri)
     }
     val artworkShape = remember { RoundedCornerShape(12.dp) }
@@ -166,6 +168,7 @@ fun SongRow(
         }
     }
     ListItem(
+        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
         modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
         leadingContent = {
             MediaArtwork(
@@ -331,10 +334,10 @@ private fun formatTime(milliseconds: Long): String {
 
 @Composable
 fun EmptyState(icon: ImageVector = Icons.Outlined.Album, title: String, detail: String, action: String? = null, onAction: (() -> Unit)? = null) {
-    Column(Modifier.fillMaxWidth().padding(40.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Icon(icon, null, Modifier.size(52.dp), tint = MaterialTheme.colorScheme.primary)
         Text(title, style = MaterialTheme.typography.titleLarge)
-        Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         if (action != null && onAction != null) OutlinedButton(onAction) { Text(action) }
     }
 }
@@ -357,7 +360,7 @@ fun SearchBar(value: String, onValueChange: (String) -> Unit, onClose: (() -> Un
         value,
         onValueChange,
         Modifier.fillMaxWidth(),
-        placeholder = { Text("Search songs, albums, artists, videos") },
+        placeholder = { Text("Search your library") },
         leadingIcon = { Icon(Icons.Outlined.Search, null) },
         trailingIcon = onClose?.let { { IconButton(it) { Icon(Icons.Outlined.Close, "Close search") } } },
         singleLine = true,
@@ -369,6 +372,7 @@ fun SearchBar(value: String, onValueChange: (String) -> Unit, onClose: (() -> Un
 @Composable
 fun BottomSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
     ModalBottomSheet(
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         onDismissRequest = onDismiss,
         content = {
             Column(
@@ -385,23 +389,41 @@ fun BottomSheet(onDismiss: () -> Unit, content: @Composable () -> Unit) {
 
 @Composable
 fun SettingsRow(icon: ImageVector, title: String, detail: String? = null, checked: Boolean? = null, onClick: (() -> Unit)? = null) {
-    val action = if (onClick != null) {
-        Modifier.clickable(role = if (checked != null) Role.Switch else Role.Button, onClick = onClick)
-    } else {
-        Modifier
+    val action = when {
+        onClick == null -> Modifier
+        checked != null -> Modifier.toggleable(value = checked, role = Role.Switch) { onClick() }
+        else -> Modifier.clickable(role = Role.Button, onClick = onClick)
     }
     ListItem(
-        modifier = Modifier.heightIn(min = if (LocalLargeTouchTargets.current) 64.dp else 48.dp).then(action),
-        leadingContent = { Icon(icon, null) },
-        headlineContent = { Text(title) },
-        supportingContent = detail?.let { { Text(it) } },
+        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+        modifier = Modifier.heightIn(min = if (LocalLargeTouchTargets.current) 64.dp else 52.dp).then(action),
+        leadingContent = {
+            Icon(
+                icon,
+                null,
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        },
+        headlineContent = { Text(title, style = MaterialTheme.typography.bodyLarge) },
+        supportingContent = detail?.let {
+            { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        },
         trailingContent = when {
             checked != null -> ({ Switch(checked, onCheckedChange = null) })
-            onClick != null -> ({ Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null) })
+            onClick != null -> ({
+                Icon(
+                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+            })
             else -> null
         },
     )
-    HorizontalDivider(Modifier.padding(start = 56.dp))
+    HorizontalDivider(
+        Modifier.padding(start = 56.dp, end = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+    )
 }
 
 private fun formatRowDuration(milliseconds: Long): String {

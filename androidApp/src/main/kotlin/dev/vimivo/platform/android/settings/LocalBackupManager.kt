@@ -236,6 +236,15 @@ private fun AppSettings.toJson() = JSONObject()
     .put("libraryViewMode", libraryViewMode.name)
     .put("restoreQueue", restoreQueue)
     .put("defaultVideoSpeed", defaultVideoSpeed)
+    .put("doubleTapPlayEnabled", doubleTapPlayEnabled)
+    .put("doubleTapSeekEnabled", doubleTapSeekEnabled)
+    .put("gestureSpeedEnabled", gestureSpeedEnabled)
+    .put("holdSpeedEnabled", holdSpeedEnabled)
+    .put("gestureSeekEnabled", gestureSeekEnabled)
+    .put("gestureBrightnessEnabled", gestureBrightnessEnabled)
+    .put("gestureVolumeEnabled", gestureVolumeEnabled)
+    .put("gestureZoomEnabled", gestureZoomEnabled)
+    .put("swapVolumeBrightnessSides", swapVolumeBrightnessSides)
     .put("doubleTapSeekSeconds", doubleTapSeekSeconds)
     .put("videoGestureSensitivity", videoGestureSensitivity)
     .put("videoRotationBehavior", videoRotationBehavior.name)
@@ -287,6 +296,15 @@ private fun JSONObject.toSettings(): AppSettings {
         libraryViewMode = enum("libraryViewMode", defaults.libraryViewMode),
         restoreQueue = optBoolean("restoreQueue", defaults.restoreQueue),
         defaultVideoSpeed = optDouble("defaultVideoSpeed", defaults.defaultVideoSpeed.toDouble()).toFloat(),
+        doubleTapPlayEnabled = optBoolean("doubleTapPlayEnabled", defaults.doubleTapPlayEnabled),
+        doubleTapSeekEnabled = optBoolean("doubleTapSeekEnabled", defaults.doubleTapSeekEnabled),
+        gestureSpeedEnabled = optBoolean("gestureSpeedEnabled", defaults.gestureSpeedEnabled),
+        holdSpeedEnabled = optBoolean("holdSpeedEnabled", defaults.holdSpeedEnabled),
+        gestureSeekEnabled = optBoolean("gestureSeekEnabled", defaults.gestureSeekEnabled),
+        gestureBrightnessEnabled = optBoolean("gestureBrightnessEnabled", defaults.gestureBrightnessEnabled),
+        gestureVolumeEnabled = optBoolean("gestureVolumeEnabled", defaults.gestureVolumeEnabled),
+        gestureZoomEnabled = optBoolean("gestureZoomEnabled", defaults.gestureZoomEnabled),
+        swapVolumeBrightnessSides = optBoolean("swapVolumeBrightnessSides", defaults.swapVolumeBrightnessSides),
         doubleTapSeekSeconds = optInt("doubleTapSeekSeconds", defaults.doubleTapSeekSeconds),
         videoGestureSensitivity = optDouble(
             "videoGestureSensitivity",

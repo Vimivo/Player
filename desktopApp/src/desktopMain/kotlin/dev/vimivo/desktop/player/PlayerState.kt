@@ -15,10 +15,15 @@ import java.io.File
 /** How files sent to an already running Vimivo are handled. */
 internal enum class OpenMode { REPLACE, ADD_TO_QUEUE }
 
-/** The player's settings side panel; one tab at a time (spec §2.4). */
-internal enum class PlayerPanel(val title: String) { VIDEO(
-    "Video"
-), AUDIO("Audio"), SUBTITLES("Subtitles"), SYNC("Sync"), BOOKMARKS("Bookmarks") }
+/** The player's settings & playlist side panel; one tab at a time (spec §2.4). */
+internal enum class PlayerPanel(val title: String) {
+    PLAYLIST("Playlist"),
+    VIDEO("Video"),
+    AUDIO("Audio"),
+    SUBTITLES("Subtitles"),
+    SYNC("Sync"),
+    BOOKMARKS("Bookmarks"),
+}
 
 /** Where the user dragged the fullscreen controller, as an offset from its default bottom-centre place. */
 internal data class ControllerOffset(val x: Int, val y: Int)

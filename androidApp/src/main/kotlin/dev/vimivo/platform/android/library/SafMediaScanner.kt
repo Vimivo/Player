@@ -32,11 +32,19 @@ class SafMediaScanner(
     private val nowMillis: () -> Long = System::currentTimeMillis,
 ) {
     suspend fun importFile(uri: Uri): MediaEntity {
-        val document = requireNotNull(DocumentFile.fromSingleUri(context, uri)) { "The selected file is unavailable" }
+        val document = if (uri.scheme == "file") {
+            val file = java.io.File(requireNotNull(uri.path)).canonicalFile
+            require(file.parentFile == AndroidMediaConverter.outputDirectory(context).canonicalFile && file.extension == "m4a")
+            DocumentFile.fromFile(file)
+        } else {
+            requireNotNull(DocumentFile.fromSingleUri(context, uri)) { "The selected file is unavailable" }
+        }
         require(document.isFile) { "The selected document is not a file" }
         val entity = document.toMediaEntity(parentPath = null, source = MediaSource.SAF_FILE, volumeName = null)
         upsertPreservingState(listOf(entity))
-        dao.upsertSafGrant(SafGrantEntity(uri.toString(), document.name ?: "Selected file", false, nowMillis()))
+        if (uri.scheme == "content") {
+            dao.upsertSafGrant(SafGrantEntity(uri.toString(), document.name ?: "Selected file", false, nowMillis()))
+        }
         return entity
     }
 

@@ -20,7 +20,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.nio.ByteBuffer
-import java.util.UUID
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.CancellationException
 
 object AndroidMediaConverter {
     /**
@@ -32,75 +34,82 @@ object AndroidMediaConverter {
         videoUri: Uri,
         outputFileName: String = "extracted_${System.currentTimeMillis()}.m4a",
     ): Result<File> = withContext(Dispatchers.IO) {
-        runCatching {
-            val extractor = MediaExtractor()
-            if (videoUri.scheme == "content" || videoUri.scheme == "file") {
-                extractor.setDataSource(context, videoUri, null)
-            } else {
-                extractor.setDataSource(videoUri.toString())
+        val extractor = MediaExtractor()
+        try {
+            extractor.setDataSource(context, videoUri, null)
+            val track = (0 until extractor.trackCount).firstOrNull {
+                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
+            } ?: error("No audio track found in video.")
+            val format = extractor.getTrackFormat(track)
+            extractor.selectTrack(track)
+            val directory = outputDirectory(context)
+            check(directory.isDirectory || directory.mkdirs()) { "Cannot create audio folder" }
+            val file = reserveFile(directory, outputFileName)
+            var complete = false
+            try {
+                writeAudio(extractor, format, file)
+                complete = true
+                Result.success(file)
+            } finally {
+                if (!complete && !file.delete()) android.util.Log.w("Vimivo", "Incomplete audio export could not be removed")
             }
-
-            var audioTrackIndex = -1
-            var audioFormat: MediaFormat? = null
-            for (i in 0 until extractor.trackCount) {
-                val format = extractor.getTrackFormat(i)
-                val mime = format.getString(MediaFormat.KEY_MIME) ?: ""
-                if (mime.startsWith("audio/")) {
-                    audioTrackIndex = i
-                    audioFormat = format
-                    break
-                }
-            }
-
-            require(audioTrackIndex != -1 && audioFormat != null) { "No audio track found in video." }
-
-            extractor.selectTrack(audioTrackIndex)
-
-            val outputDir = File(context.getExternalFilesDir(null) ?: context.filesDir, "extracted_audio").apply {
-                if (!exists()) mkdirs()
-            }
-            val sanitizedName = outputFileName.replace("[^a-zA-Z0-9._-]".toRegex(), "_")
-            val finalName = if (sanitizedName.endsWith(".m4a", ignoreCase = true)) sanitizedName else "$sanitizedName.m4a"
-            val outputFile = File(outputDir, finalName)
-            if (outputFile.exists()) outputFile.delete()
-
-            val muxer = MediaMuxer(outputFile.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            val muxerTrackIndex = muxer.addTrack(audioFormat)
-            muxer.start()
-
-            val maxBufferSize = audioFormat.takeIf { it.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE) }
-                ?.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) ?: (1024 * 1024)
-            val buffer = ByteBuffer.allocate(maxBufferSize)
-            val bufferInfo = MediaCodec.BufferInfo()
-
-            while (true) {
-                bufferInfo.offset = 0
-                bufferInfo.size = extractor.readSampleData(buffer, 0)
-                if (bufferInfo.size < 0) {
-                    bufferInfo.size = 0
-                    break
-                }
-                bufferInfo.presentationTimeUs = extractor.sampleTime
-                val sampleFlags = extractor.sampleFlags
-                var bufferFlags = 0
-                if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
-                    bufferFlags = bufferFlags or MediaCodec.BUFFER_FLAG_KEY_FRAME
-                }
-                if ((sampleFlags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME) != 0) {
-                    bufferFlags = bufferFlags or MediaCodec.BUFFER_FLAG_PARTIAL_FRAME
-                }
-                bufferInfo.flags = bufferFlags
-                muxer.writeSampleData(muxerTrackIndex, buffer, bufferInfo)
-                extractor.advance()
-            }
-
-            muxer.stop()
-            muxer.release()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Result.failure(error)
+        } finally {
             extractor.release()
-
-            outputFile
         }
     }
+
+    internal fun outputDirectory(context: Context) =
+        File(context.getExternalFilesDir(null) ?: context.filesDir, "extracted_audio")
+
+    private fun reserveFile(directory: File, requested: String): File {
+        val base = requested.replace(Regex("(?i)[.]m4a$"), "")
+            .replace(Regex("""[^\p{L}\p{M}\p{N} ._-]"""), "_")
+            .trim(' ', '.').take(72).ifBlank { "Audio" }
+        var number = 1
+        while (true) {
+            val suffix = if (number == 1) "" else " ($number)"
+            val file = File(directory, "$base$suffix.m4a")
+            if (file.createNewFile()) return file
+            number++
+        }
+    }
+
+    private suspend fun writeAudio(extractor: MediaExtractor, format: MediaFormat, file: File) {
+        val muxer = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        try {
+            val track = muxer.addTrack(format)
+            muxer.start()
+            val requested = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) else 0
+            val buffer = ByteBuffer.allocateDirect(requested.coerceIn(MIN_BYTES, MAX_BYTES))
+            val info = MediaCodec.BufferInfo()
+            var written = false
+            while (true) {
+                currentCoroutineContext().ensureActive()
+                buffer.clear()
+                val size = extractor.readSampleData(buffer, 0)
+                if (size < 0) break
+                val flags = extractor.sampleFlags
+                require(flags and MediaExtractor.SAMPLE_FLAG_ENCRYPTED == 0) { "Encrypted audio is unsupported" }
+                val key = if (flags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+                val partial = if (flags and MediaExtractor.SAMPLE_FLAG_PARTIAL_FRAME != 0) MediaCodec.BUFFER_FLAG_PARTIAL_FRAME else 0
+                info.set(0, size, extractor.sampleTime, key or partial)
+                muxer.writeSampleData(track, buffer, info)
+                written = true
+                extractor.advance()
+            }
+            check(written) { "Empty audio track" }
+            muxer.stop()
+        } finally {
+            muxer.release()
+        }
+    }
+
+    private const val MIN_BYTES = 256 * 1024
+    private const val MAX_BYTES = 4 * 1024 * 1024
 }
 
 /** Wi-Fi share for the phone: files sent from a browser on the same network land in the device's media library. */

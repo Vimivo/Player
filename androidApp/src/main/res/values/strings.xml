@@ -124,4 +124,16 @@
     <string name="playback_ui_of">%1$s of %2$s</string>
     <string name="playback_ui_preview">Seek preview</string>
     <string name="choose_readable_media">Vimivo cannot read this file directly. Choose it in Files to allow access.</string>
+    <string name="player_double_tap_play">Double-tap center to play or pause</string>
+    <string name="player_double_tap_sides">Double-tap sides to seek</string>
+    <string name="player_swipe_speed">Swipe in the center for speed</string>
+    <string name="player_hold_speed">Hold for 2× speed</string>
+    <string name="player_swipe_seek">Swipe horizontally to seek</string>
+    <string name="player_swipe_brightness">Brightness</string>
+    <string name="player_swipe_volume">Volume</string>
+    <string name="player_pinch_zoom">Pinch to zoom and pan</string>
+    <string name="player_swap_sides">Swap brightness and volume sides</string>
+    <string name="player_gesture_controls">Video gestures</string>
+    <string name="player_left_side">Left side</string>
+    <string name="player_right_side">Right side</string>
 </resources>

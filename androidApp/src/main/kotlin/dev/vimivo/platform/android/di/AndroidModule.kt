@@ -65,7 +65,7 @@ val androidModule = module {
     single { NetworkCredentialVault(get()) }
     single<NetworkSourceRepository> { AndroidNetworkSourceRepository(get(), get()) }
     single { LocalBackupManager(get(), get(), get(), get(), get(), get(), get()) }
-    single { Media3PlayerEngineFactory(get()) }
+    single { Media3PlayerEngineFactory(get(), get()) }
     single { LibmpvPlayerEngineFactory(get(), get()) }
     single { AndroidSubtitleRepository(get(), get()) }
     single { PlaybackStateStore(get()) }

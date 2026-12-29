@@ -212,6 +212,13 @@ class LibmpvPlayerEngine(
     override fun setVideoEnabled(enabled: Boolean): Result<Unit> = selectTrack("vid", if (enabled) "auto" else null)
     override fun selectSubtitleTrack(trackId: String?): Result<Unit> = selectTrack("sid", trackId)
 
+    internal fun jumpSubtitle(forward: Boolean): Result<Unit> = runCatching {
+        val current = mutableState.value
+        check(current.isSeekable) { "This source does not support seeking" }
+        check(current.subtitleTracks.any { it.isSelected }) { "Select a subtitle track first" }
+        command("sub-seek", if (forward) "1" else "-1")
+    }
+
     override fun addExternalSubtitle(subtitle: ExternalSubtitle): Result<Unit> = runCatching {
         command("sub-add", sources.resolve(subtitle.uri), "select")
         publish()

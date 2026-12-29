@@ -25,7 +25,8 @@ class AndroidThumbnailRepository(private val context: Context) {
 
     suspend fun load(uri: String, artworkUri: String? = null): Bitmap? = withContext(Dispatchers.IO) {
         val key = artworkUri ?: uri
-        cache[key] ?: loadBitmap(key).also { bitmap -> if (bitmap != null) cache.put(key, bitmap) }
+        cache[key] ?: loadBitmap(key)?.also { cache.put(key, it) }
+            ?: if (key != uri) cache[uri] ?: loadBitmap(uri)?.also { cache.put(uri, it) } else null
     }
 
     suspend fun loadFrameAt(uri: String, timeMillis: Long): Bitmap? = withContext(Dispatchers.IO) {

@@ -52,7 +52,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -171,11 +172,11 @@ fun MxVideoRow(
             )
         }
 
-        // Thumbnail with overlaid duration, resolution, NEW tag, and progress bar
+        // Clean cinematic thumbnail with inset resolution, duration, and watch progress
         Box(
             modifier = Modifier
-                .size(width = 112.dp, height = 63.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .size(width = 116.dp, height = 65.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(Color.Black),
         ) {
             MediaArtwork(
@@ -184,49 +185,33 @@ fun MxVideoRow(
                 modifier = Modifier.matchParentSize(),
             )
 
-            // NEW badge at top-left
-            if (isNew) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primary,
-                    shape = RoundedCornerShape(topStart = 6.dp, bottomEnd = 6.dp),
-                    modifier = Modifier.align(Alignment.TopStart),
-                ) {
-                    Text(
-                        "NEW",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                    )
-                }
-            }
-
             // Resolution badge at top-right
             if (resBadge != null) {
                 Surface(
-                    color = Color.Black.copy(alpha = 0.7f),
-                    shape = RoundedCornerShape(4.dp),
-                    modifier = Modifier.align(Alignment.TopEnd).padding(3.dp),
+                    color = Color(0xB80B1018),
+                    shape = RoundedCornerShape(5.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
                 ) {
                     Text(
                         resBadge,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.SemiBold),
                         color = Color.White,
-                        modifier = Modifier.padding(horizontal = 3.dp, vertical = 1.dp),
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
                     )
                 }
             }
 
             // Duration badge at bottom-right
             Surface(
-                color = Color.Black.copy(alpha = 0.75f),
-                shape = RoundedCornerShape(4.dp),
-                modifier = Modifier.align(Alignment.BottomEnd).padding(3.dp),
+                color = Color(0xCC0B1018),
+                shape = RoundedCornerShape(5.dp),
+                modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp),
             ) {
                 Text(
                     formatMediaDuration(media.durationMillis),
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontFeatureSettings = "tnum"),
                     color = Color.White,
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
                 )
             }
 
@@ -253,19 +238,34 @@ fun MxVideoRow(
                 overflow = TextOverflow.Ellipsis,
                 color = if (isLastPlayed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             )
-            Spacer(Modifier.height(3.dp))
+            Spacer(Modifier.height(4.dp))
             val detailParts = buildList {
                 media.sizeBytes?.let { add(formatByteSize(it)) }
                 resBadge?.let { add(it) }
                 media.folderName?.let { add(it) }
             }
-            Text(
-                detailParts.joinToString(" · "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (isNew) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(5.dp),
+                    ) {
+                        Text(
+                            "NEW",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+                Text(
+                    detailParts.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
 
         if (!isSelectionMode) {
@@ -473,46 +473,6 @@ fun MxFolderRow(
 }
 
 /**
- * Floating Action Button for MX Player "Play Last" signature feature.
- */
-@Composable
-fun MxPlayLastFab(
-    lastPlayedItem: MediaItem,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    FloatingActionButton(
-        onClick = onClick,
-        containerColor = MaterialTheme.colorScheme.primary,
-        contentColor = MaterialTheme.colorScheme.onPrimary,
-        shape = RoundedCornerShape(16.dp),
-        modifier = modifier.padding(16.dp),
-    ) {
-        Row(
-            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Column {
-                Text(
-                    "Resume Video",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    lastPlayedItem.title,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.width(140.dp),
-                )
-            }
-        }
-    }
-}
-
-/**
  * Bottom action bar shown in multi-select mode.
  */
 @Composable
@@ -533,7 +493,7 @@ fun MxMultiSelectBottomBar(
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceAround,
         ) {

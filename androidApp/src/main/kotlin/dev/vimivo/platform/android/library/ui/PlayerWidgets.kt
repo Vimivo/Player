@@ -19,9 +19,24 @@ package dev.vimivo.platform.android.library.ui
 
 import dev.vimivo.app.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -114,6 +129,7 @@ internal fun VimivoTimeline(
     modifier: Modifier = Modifier,
     alwaysShowThumb: Boolean = false,
     playedColor: Color = MaterialTheme.colorScheme.primary,
+    hitHeight: androidx.compose.ui.unit.Dp = TIMELINE_HIT_HEIGHT,
 ) {
     val duration = durationMillis.takeIf { it > 0 }
     val seekState by seekController.state.collectAsState()
@@ -148,8 +164,9 @@ internal fun VimivoTimeline(
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(clock, active, lifecycle, duration, trackWidthPx, speed) {
-        if (!active || duration == null || trackWidthPx <= 1f) return@LaunchedEffect
-        val interval = (duration / (trackWidthPx * speed)).toLong().coerceIn(34L, 250L)
+        val safeDuration = duration ?: return@LaunchedEffect
+        if (!active || trackWidthPx <= 1f) return@LaunchedEffect
+        val interval = (safeDuration / (trackWidthPx * speed)).toLong().coerceIn(34L, 250L)
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 delay(interval)
@@ -175,7 +192,7 @@ internal fun VimivoTimeline(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(TIMELINE_HIT_HEIGHT),
+            .height(hitHeight),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(
@@ -261,6 +278,13 @@ internal fun VimivoTimeline(
             }
 
             if (alwaysShowThumb || isScrubbing || isHolding) {
+                if (isScrubbing) {
+                    drawCircle(
+                        playedColor.copy(alpha = 0.28f),
+                        thumbRadiusPx * 1.9f,
+                        androidx.compose.ui.geometry.Offset(playedPx, size.height / 2),
+                    )
+                }
                 drawCircle(
                     Color.Black.copy(alpha = 0.35f),
                     thumbRadiusPx + 1f,
@@ -268,7 +292,7 @@ internal fun VimivoTimeline(
                 )
                 drawCircle(
                     playedColor,
-                    thumbRadiusPx,
+                    if (isScrubbing) thumbRadiusPx * 1.15f else thumbRadiusPx,
                     androidx.compose.ui.geometry.Offset(playedPx, size.height / 2),
                 )
             }
@@ -283,53 +307,90 @@ internal fun AudioTimeLabels(positionMillis: Long, durationMillis: Long) {
     var remaining by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum")
     val color = MaterialTheme.colorScheme.onSurfaceVariant
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Text(formatClock(positionMillis), style = style, color = color)
-        androidx.compose.material3.TextButton(
-            onClick = { remaining = !remaining },
-            enabled = durationMillis > 0,
-            modifier = Modifier.semantics { contentDescription = remainingLabel },
-        ) {
-            val time = when {
-                durationMillis <= 0 -> "—"
-                remaining -> "−" + formatClock((durationMillis - positionMillis).coerceAtLeast(0))
-                else -> formatClock(durationMillis)
-            }
-            Text(time, style = style, color = color)
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            formatClock(positionMillis),
+            style = style,
+            color = color,
+        )
+        val time = when {
+            durationMillis <= 0 -> "—"
+            remaining -> "−" + formatClock((durationMillis - positionMillis).coerceAtLeast(0))
+            else -> formatClock(durationMillis)
         }
+        Text(
+            text = time,
+            style = style,
+            color = color,
+            modifier = Modifier
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                .clickable(enabled = durationMillis > 0) { remaining = !remaining }
+                .padding(horizontal = 2.dp, vertical = 2.dp)
+                .semantics { contentDescription = remainingLabel },
+        )
     }
 }
 
 @Composable
 internal fun MobilePlayButton(isPlaying: Boolean, onClick: () -> Unit, onVideo: Boolean = false) {
     val glass = onVideo && !dev.vimivo.ui.theme.LocalReducedTransparency.current
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.91f else 1f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+        label = "play button press scale",
+    )
     val background = when {
-        glass -> Color(0xDA132A48)
-        onVideo -> Color(0xFF132A48)
+        glass -> Color(0x52FFFFFF)
+        onVideo -> Color(0xFF132238)
         else -> MaterialTheme.colorScheme.primary
     }
     val foreground = if (onVideo) Color.White else MaterialTheme.colorScheme.onPrimary
+    val borderBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+        listOf(Color.White.copy(alpha = 0.62f), Color.White.copy(alpha = 0.18f)),
+    )
     androidx.compose.material3.Surface(
         onClick = onClick,
+        interactionSource = interaction,
         shape = CircleShape,
         color = background,
         contentColor = foreground,
-        border = if (onVideo) androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.24f)) else null,
-        modifier = Modifier.size(64.dp),
+        border = if (onVideo) androidx.compose.foundation.BorderStroke(1.2.dp, borderBrush) else null,
+        shadowElevation = if (onVideo) 0.dp else 2.dp,
+        modifier = Modifier
+            .size(62.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
     ) {
         val sheen = if (glass) {
             Modifier.background(
                 androidx.compose.ui.graphics.Brush.verticalGradient(
-                    listOf(Color(0x665BE4FF), Color(0x151966AD), Color(0x403960DD)),
+                    listOf(Color(0x40FFFFFF), Color(0x280D1B2E), Color(0x66081220)),
                 ),
             )
         } else Modifier
         Box(sheen, contentAlignment = Alignment.Center) {
-            Icon(
-                if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                if (isPlaying) "Pause" else "Play",
-                Modifier.size(32.dp),
-            )
+            AnimatedContent(
+                targetState = isPlaying,
+                transitionSpec = {
+                    (fadeIn(tween(140)) + scaleIn(initialScale = 0.82f, animationSpec = tween(140))) togetherWith
+                        (fadeOut(tween(110)) + scaleOut(targetScale = 0.82f, animationSpec = tween(110)))
+                },
+                label = "play pause icon morph",
+            ) { playing ->
+                Icon(
+                    if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    if (playing) "Pause" else "Play",
+                    Modifier.size(32.dp).offset(x = if (playing) 0.dp else 1.5.dp),
+                )
+            }
         }
     }
 }

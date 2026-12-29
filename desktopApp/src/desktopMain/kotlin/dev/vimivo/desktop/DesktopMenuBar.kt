@@ -243,6 +243,30 @@ private fun MenuBarScope.PlaybackMenu(context: MenuContext) = with(context) {
             onClick = { send(PlayerIntent.ToggleJumpToTime) },
         )
         Item("Skip Intro", enabled = hasMedia, onClick = { send(PlayerIntent.SkipIntro) })
+        Menu("Chapters") {
+            Item(
+                "Previous Chapter",
+                enabled = playback.chapters.isNotEmpty(),
+                onClick = { viewModel.commands.perform("Previous chapter") { engine.previousChapter() } },
+            )
+            Item(
+                "Next Chapter",
+                enabled = playback.chapters.isNotEmpty(),
+                onClick = { viewModel.commands.perform("Next chapter") { engine.nextChapter() } },
+            )
+            if (playback.chapters.isNotEmpty()) {
+                Separator()
+                val activeChapter = playback.chapters.indexOfLast { it.startPositionMillis <= playback.positionMillis }
+                playback.chapters.forEachIndexed { index, chapter ->
+                    val label = chapter.title.ifBlank { "Chapter ${index + 1}" }
+                    RadioButtonItem(
+                        "$label  (${dev.vimivo.desktop.player.ui.playerClock(chapter.startPositionMillis)})",
+                        selected = index == activeChapter,
+                        onClick = { viewModel.commands.perform(label) { engine.selectChapter(index) } },
+                    )
+                }
+            }
+        }
         Separator()
         Menu("Speed") {
             PlaybackSpeeds.PRESETS.forEach { speed ->

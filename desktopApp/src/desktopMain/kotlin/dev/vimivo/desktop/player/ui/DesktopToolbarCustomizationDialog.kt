@@ -26,10 +26,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 internal data class DesktopToolbarConfig(
-    val showAudioOnly: Boolean = true,
+    val showAudioOnly: Boolean = false,
     val showPip: Boolean = true,
-    val showMiniPlayer: Boolean = true,
-    val showRecord: Boolean = true,
+    val showMiniPlayer: Boolean = false,
+    val showRecord: Boolean = false,
     val showSettings: Boolean = true,
     val showFullscreen: Boolean = true,
 )

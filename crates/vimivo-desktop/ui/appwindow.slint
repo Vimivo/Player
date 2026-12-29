@@ -52,6 +52,11 @@ export component AppWindow inherits Window {
     in-out property <bool> wifi-server-active: false;
     in-out property <string> wifi-server-url: "";
 
+    in-out property <int> active-filter: 0; // 0: All, 1: Music, 2: Videos, 3: Favorites
+    in-out property <string> speed-label: "1.0x";
+    in-out property <string> sleep-timer-label: "Sleep";
+    in-out property <bool> sleep-timer-active: false;
+
     // A-B Loop Repeat
     in-out property <string> ab-loop-label: "A-B Loop";
     in-out property <bool> ab-loop-active: false;
@@ -70,6 +75,9 @@ export component AppWindow inherits Window {
     callback previous-clicked();
     callback shuffle-toggled();
     callback repeat-toggled();
+    callback filter-selected(int);
+    callback speed-cycled();
+    callback sleep-timer-cycled();
     callback ab-loop-clicked();
     callback toggle-stats-dialog();
     callback item-selected(string);
@@ -134,7 +142,7 @@ export component AppWindow inherits Window {
                         text: "VIMIVO";
                         font-size: 18px;
                         font-weight: 800;
-                        color: #38bdf8;
+                        color: #55ceff;
                         vertical-alignment: center;
                     }
                 }
@@ -227,9 +235,26 @@ export component AppWindow inherits Window {
                         color: #64748b;
                     }
 
-                    Button { text: "Tracks & Songs"; }
-                    Button { text: "Video Library"; }
-                    Button { text: "Favorites"; }
+                    Button {
+                        text: "All Media";
+                        primary: root.active-filter == 0;
+                        clicked => { root.filter-selected(0); }
+                    }
+                    Button {
+                        text: "Tracks & Songs";
+                        primary: root.active-filter == 1;
+                        clicked => { root.filter-selected(1); }
+                    }
+                    Button {
+                        text: "Video Library";
+                        primary: root.active-filter == 2;
+                        clicked => { root.filter-selected(2); }
+                    }
+                    Button {
+                        text: "Favorites";
+                        primary: root.active-filter == 3;
+                        clicked => { root.filter-selected(3); }
+                    }
 
                     Rectangle { height: 12px; }
 
@@ -577,6 +602,17 @@ export component AppWindow inherits Window {
                                 text: root.ab-loop-label;
                                 primary: root.ab-loop-active;
                                 clicked => { root.ab-loop-clicked(); }
+                            }
+                            Button {
+                                text: root.speed-label;
+                                accessible-label: "Playback speed " + root.speed-label;
+                                clicked => { root.speed-cycled(); }
+                            }
+                            Button {
+                                text: root.sleep-timer-label;
+                                primary: root.sleep-timer-active;
+                                accessible-label: "Sleep timer " + root.sleep-timer-label;
+                                clicked => { root.sleep-timer-cycled(); }
                             }
                         }
 

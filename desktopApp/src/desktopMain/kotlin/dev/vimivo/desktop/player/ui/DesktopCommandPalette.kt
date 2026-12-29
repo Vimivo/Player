@@ -146,6 +146,9 @@ internal fun DesktopCommandPalette(
             },
 
             // Panels
+            PaletteAction("Playlist / Up Next", "Panels", null, Icons.AutoMirrored.Outlined.QueueMusic) {
+                onIntent(PlayerIntent.ShowPanel(PlayerPanel.PLAYLIST))
+            },
             PaletteAction("Audio Equalizer & DSP Effects", "Panels", null, Icons.Outlined.Equalizer) {
                 onIntent(PlayerIntent.ShowPanel(PlayerPanel.AUDIO))
             },

@@ -26,6 +26,8 @@ import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.material.icons.automirrored.outlined.VolumeOff
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Audiotrack
+import androidx.compose.material.icons.outlined.Bedtime
+import androidx.compose.material.icons.outlined.ClosedCaption
 import androidx.compose.material.icons.outlined.FiberManualRecord
 import androidx.compose.material.icons.outlined.Fullscreen
 import androidx.compose.material.icons.outlined.FullscreenExit
@@ -34,12 +36,19 @@ import androidx.compose.material.icons.outlined.Headphones
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PictureInPicture
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Repeat
+import androidx.compose.material.icons.outlined.RepeatOne
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shuffle
 import androidx.compose.material.icons.automirrored.outlined.ShowChart
 import androidx.compose.material.icons.outlined.SkipNext
 import androidx.compose.material.icons.outlined.SkipPrevious
 import androidx.compose.material.icons.outlined.Stop
+import androidx.compose.material3.HorizontalDivider
+import dev.vimivo.desktop.playback.MpvSubtitleFiles
+import dev.vimivo.desktop.player.ui.chooseExternalSubtitleFile
+import dev.vimivo.playback.QueueRepeatMode
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenu
@@ -61,7 +70,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import dev.vimivo.desktop.player.ui.DesktopAudioVisualizer
 import dev.vimivo.desktop.player.ui.DesktopToolbarConfig
 import dev.vimivo.desktop.player.ui.DesktopMiniPlayerView
@@ -133,6 +144,7 @@ internal fun PlayerWindowContent(
     onIntent: (PlayerIntent) -> Unit,
     /** The native video component: mouse movement over it brings auto-hidden controls back. */
     videoComponent: Component? = null,
+    sleepRemainingLabel: String? = null,
     adjustVolume: (Float) -> Unit,
 ) {
     if (state.miniPlayer) {
@@ -219,7 +231,16 @@ internal fun PlayerWindowContent(
             }
             PlayerMessages(state, onIntent)
             if (state.showsControlBar() && controlsAwake) {
-                PlayerControlBar(state, appearance, onIntent, adjustVolume, Modifier.hoverable(barInteraction))
+                PlayerControlBar(
+                    state = state,
+                    appearance = appearance,
+                    engine = engine,
+                    commands = commands,
+                    onIntent = onIntent,
+                    adjustVolume = adjustVolume,
+                    sleepRemainingLabel = sleepRemainingLabel,
+                    modifier = Modifier.hoverable(barInteraction),
+                )
             }
         }
     }
@@ -377,17 +398,20 @@ private fun PlayerMessages(state: PlayerState, onIntent: (PlayerIntent) -> Unit)
 private fun PlayerControlBar(
     state: PlayerState,
     appearance: PlayerAppearance,
+    engine: MpvPlayerEngine,
+    commands: DesktopPlayerCommandExecutor,
     onIntent: (PlayerIntent) -> Unit,
     adjustVolume: (Float) -> Unit,
+    sleepRemainingLabel: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val playback = state.playback
     val controlsLabel = stringResource(Res.string.player_controls)
     Column(
         modifier.fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 14.dp, vertical = 8.dp)
             .playerControlSurface(appearance)
-            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
             .semantics { contentDescription = controlsLabel },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -412,20 +436,48 @@ private fun PlayerControlBar(
                     onToggleMute = { onIntent(PlayerIntent.Command(DesktopPlayerCommand.TOGGLE_MUTE)) },
                     onRelativeVolume = adjustVolume,
                 )
-                Spacer(Modifier.width(10.dp))
-                QuickSpeedPill(playback.speed, onSetSpeed = { onIntent(PlayerIntent.SetSpeed(it)) })
                 Spacer(Modifier.width(8.dp))
+                QuickSpeedPill(playback.speed, onSetSpeed = { onIntent(PlayerIntent.SetSpeed(it)) })
+                if (sleepRemainingLabel != null) {
+                    Spacer(Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color(0x3D55CEFF),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x8855CEFF)),
+                        modifier = Modifier
+                            .pointerHoverIcon(PointerIcon.Hand)
+                            .clickable { onIntent(PlayerIntent.ToggleSleepTimer) },
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(Icons.Outlined.Bedtime, "Sleep timer", tint = Color(0xFF9BE7FF), modifier = Modifier.size(13.dp))
+                            Text(
+                                sleepRemainingLabel,
+                                color = Color(0xFF9BE7FF),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
                 PlayerIconButton(Icons.Outlined.Stop, stringResource(Res.string.player_stop)) { onIntent(PlayerIntent.Stop) }
             }
-            PlayerTransport(playback.status == PlaybackStatus.Playing, onIntent)
+            PlayerTransport(
+                playing = playback.status == PlaybackStatus.Playing,
+                shuffle = state.queue.shuffleEnabled,
+                repeatMode = state.queue.repeatMode,
+                onIntent = onIntent,
+            )
             Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                 PlayerTools(
-                    config = state.toolbarConfig,
-                    video = state.presentation == PlayerPresentation.VIDEO,
-                    audioOnly = state.audioOnlyMode,
-                    recording = state.isRecording,
-                    panelOpen = state.panel != null,
-                    fullscreen = state.fullscreen,
+                    state = state,
+                    engine = engine,
+                    commands = commands,
                     onIntent = onIntent,
                 )
             }
@@ -434,8 +486,26 @@ private fun PlayerControlBar(
 }
 
 @Composable
-private fun PlayerTransport(playing: Boolean, onIntent: (PlayerIntent) -> Unit) {
+private fun PlayerTransport(
+    playing: Boolean,
+    shuffle: Boolean,
+    repeatMode: QueueRepeatMode,
+    onIntent: (PlayerIntent) -> Unit,
+) {
+    val repeatIcon = if (repeatMode == QueueRepeatMode.ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat
+    val repeatLabel = when (repeatMode) {
+        QueueRepeatMode.OFF -> "Repeat: Off (R)"
+        QueueRepeatMode.ALL -> "Repeat: All (R)"
+        QueueRepeatMode.ONE -> "Repeat: One (R)"
+    }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        PlayerIconButton(
+            Icons.Outlined.Shuffle,
+            if (shuffle) "Shuffle: On (S)" else "Shuffle: Off (S)",
+            selected = shuffle,
+            size = 30.dp,
+            iconSize = 16.dp,
+        ) { onIntent(PlayerIntent.Command(DesktopPlayerCommand.TOGGLE_SHUFFLE)) }
         PlayerIconButton(Icons.Outlined.SkipPrevious, stringResource(Res.string.player_previous)) {
             onIntent(PlayerIntent.Previous)
         }
@@ -449,21 +519,40 @@ private fun PlayerTransport(playing: Boolean, onIntent: (PlayerIntent) -> Unit) 
         PlayerIconButton(Icons.Outlined.SkipNext, stringResource(Res.string.player_next)) {
             onIntent(PlayerIntent.Next)
         }
+        PlayerIconButton(
+            repeatIcon,
+            repeatLabel,
+            selected = repeatMode != QueueRepeatMode.OFF,
+            size = 30.dp,
+            iconSize = 16.dp,
+        ) { onIntent(PlayerIntent.Command(DesktopPlayerCommand.CYCLE_REPEAT)) }
     }
 }
 
 @Composable
 private fun PlayerTools(
-    config: DesktopToolbarConfig,
-    video: Boolean,
-    audioOnly: Boolean,
-    recording: Boolean,
-    panelOpen: Boolean,
-    fullscreen: Boolean,
+    state: PlayerState,
+    engine: MpvPlayerEngine,
+    commands: DesktopPlayerCommandExecutor,
     onIntent: (PlayerIntent) -> Unit,
 ) {
-    PlayerIconButton(Icons.AutoMirrored.Outlined.QueueMusic, stringResource(Res.string.player_playlist)) {
-        onIntent(PlayerIntent.ShowLibrary)
+    val config = state.toolbarConfig
+    val video = state.presentation == PlayerPresentation.VIDEO
+    val audioOnly = state.audioOnlyMode
+    val recording = state.isRecording
+    val panelOpen = state.panel != null
+    val fullscreen = state.fullscreen
+
+    if (video) {
+        QuickSubtitleMenuButton(state, engine, commands, onIntent)
+        QuickAudioTrackMenuButton(state, engine, commands, onIntent)
+    }
+    PlayerIconButton(
+        Icons.AutoMirrored.Outlined.QueueMusic,
+        if (state.panel == PlayerPanel.PLAYLIST) "Hide Playlist" else "Playlist / Up Next",
+        selected = state.panel == PlayerPanel.PLAYLIST,
+    ) {
+        onIntent(PlayerIntent.ShowPanel(if (state.panel == PlayerPanel.PLAYLIST) null else PlayerPanel.PLAYLIST))
     }
     val paletteShortcut = remember { if (DesktopPlatform.detect() == DesktopPlatform.MACOS) "⌘K" else "Ctrl+K" }
     PlayerIconButton(Icons.Outlined.Search, "Command Palette ($paletteShortcut)") {
@@ -507,9 +596,9 @@ private fun PlayerTools(
         PlayerIconButton(
             Icons.Outlined.Settings,
             stringResource(Res.string.player_panel),
-            selected = panelOpen,
+            selected = panelOpen && state.panel != PlayerPanel.PLAYLIST,
         ) {
-            onIntent(PlayerIntent.ShowPanel(if (!panelOpen) PlayerPanel.VIDEO else null))
+            onIntent(PlayerIntent.ShowPanel(if (panelOpen && state.panel != PlayerPanel.PLAYLIST) null else PlayerPanel.VIDEO))
         }
     }
     if (config.showFullscreen) {
@@ -517,6 +606,124 @@ private fun PlayerTools(
             if (fullscreen) Icons.Outlined.FullscreenExit else Icons.Outlined.Fullscreen,
             stringResource(if (fullscreen) Res.string.player_exit_fullscreen else Res.string.player_fullscreen),
         ) { onIntent(PlayerIntent.SetFullscreen(!fullscreen)) }
+    }
+}
+
+@Composable
+private fun QuickSubtitleMenuButton(
+    state: PlayerState,
+    engine: MpvPlayerEngine,
+    commands: DesktopPlayerCommandExecutor,
+    onIntent: (PlayerIntent) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val tracks = state.playback.subtitleTracks
+    val active = tracks.any { it.isSelected }
+    Box {
+        PlayerIconButton(
+            Icons.Outlined.ClosedCaption,
+            "Subtitles (V)",
+            selected = active,
+        ) { expanded = true }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(
+                text = { Text("Off", fontWeight = if (!active) FontWeight.Bold else FontWeight.Normal) },
+                onClick = {
+                    commands.perform("Subtitles off") { engine.selectSubtitleTrack(null) }
+                    expanded = false
+                },
+            )
+            tracks.forEach { track ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            track.label,
+                            fontWeight = if (track.isSelected) FontWeight.Bold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    onClick = {
+                        commands.perform("Subtitle track") { engine.selectSubtitleTrack(track.id) }
+                        expanded = false
+                    },
+                )
+            }
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text("Load Subtitle File…") },
+                onClick = {
+                    expanded = false
+                    chooseExternalSubtitleFile()?.let(MpvSubtitleFiles::forFile)?.let { subtitle ->
+                        commands.perform("Load subtitle") { engine.addExternalSubtitle(subtitle) }
+                    }
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Subtitle Settings…") },
+                onClick = {
+                    expanded = false
+                    onIntent(PlayerIntent.ShowPanel(PlayerPanel.SUBTITLES))
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickAudioTrackMenuButton(
+    state: PlayerState,
+    engine: MpvPlayerEngine,
+    commands: DesktopPlayerCommandExecutor,
+    onIntent: (PlayerIntent) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val tracks = state.playback.audioTracks
+    Box {
+        PlayerIconButton(
+            Icons.Outlined.Audiotrack,
+            "Audio Track (B)",
+            selected = tracks.size > 1,
+        ) { expanded = true }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (tracks.isEmpty()) {
+                DropdownMenuItem(text = { Text("Default Audio Track") }, enabled = false, onClick = {})
+            } else {
+                tracks.forEach { track ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                track.label,
+                                fontWeight = if (track.isSelected) FontWeight.Bold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        onClick = {
+                            commands.perform("Audio track") { engine.selectAudioTrack(track.id) }
+                            expanded = false
+                        },
+                    )
+                }
+            }
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = {
+                    Text(if (state.dialogueClarity) "Dialogue Clarity (On)" else "Dialogue Clarity (Off)")
+                },
+                onClick = {
+                    expanded = false
+                    onIntent(PlayerIntent.ToggleDialogueClarity)
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("Audio & Equalizer…") },
+                onClick = {
+                    expanded = false
+                    onIntent(PlayerIntent.ShowPanel(PlayerPanel.AUDIO))
+                },
+            )
+        }
     }
 }
 
@@ -541,6 +748,7 @@ internal fun TimeReadout(state: PlayerState, onIntent: (PlayerIntent) -> Unit, m
         maxLines = 1,
         softWrap = false,
         modifier = modifier
+            .pointerHoverIcon(PointerIcon.Hand)
             .clickable { onIntent(PlayerIntent.ToggleRemainingTime) }
             .semantics { contentDescription = label }
             .padding(horizontal = 4.dp, vertical = 6.dp),
@@ -558,25 +766,23 @@ private fun QuickSpeedPill(speed: Float, onSetSpeed: (Float) -> Unit) {
         val isCustomSpeed = kotlin.math.abs(speed - 1.0f) > 0.01f
         Surface(
             shape = RoundedCornerShape(12.dp),
-            color = if (isCustomSpeed) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                Color.White.copy(alpha = 0.12f)
-            },
+            color = if (isCustomSpeed) Color(0x3D55CEFF) else Color.White.copy(alpha = 0.11f),
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                if (isCustomSpeed) Color(0x8855CEFF) else Color.White.copy(alpha = 0.18f),
+            ),
             modifier = Modifier
+                .pointerHoverIcon(PointerIcon.Hand)
                 .clickable { expanded = true }
                 .padding(horizontal = 2.dp),
         ) {
             Text(
                 "${(speed * 100).roundToInt() / 100f}×",
-                color = if (isCustomSpeed) {
-                    MaterialTheme.colorScheme.onPrimaryContainer
-                } else {
-                    Color.White
-                },
+                color = if (isCustomSpeed) Color(0xFF9BE7FF) else Color.White,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp),
+                fontWeight = FontWeight.SemiBold,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {

@@ -70,6 +70,25 @@ class AndroidTrackSwitchingTest {
         }
     }
 
+    @Test
+    fun listeningWithoutVideoKeepsAudioAndAllowsReturningToVideo() {
+        val tap = AudioTap()
+        val engine = onMain { Media3PlayerEngine(context, tap) }
+        try {
+            open(engine)
+            awaitState(engine) { it.videoTracks.any { track -> track.isSelected } }
+            onMain { engine.setVideoEnabled(false).getOrThrow() }
+            awaitState(engine) { state ->
+                state.videoTracks.none { it.isSelected } && state.audioTracks.any { it.isSelected }
+            }
+            awaitTone(tap)
+            onMain { engine.setVideoEnabled(true).getOrThrow() }
+            awaitState(engine) { it.videoTracks.any { track -> track.isSelected } }
+        } finally {
+            onMain { engine.close() }
+        }
+    }
+
     private fun open(engine: Media3PlayerEngine) {
         onMain { runBlocking { engine.open(item()).getOrThrow() } }
         onMain { engine.setVolume(0f).getOrThrow() }

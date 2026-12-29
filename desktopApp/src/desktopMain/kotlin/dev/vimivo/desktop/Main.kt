@@ -34,6 +34,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
@@ -77,6 +78,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.FlowPreview
@@ -449,7 +451,7 @@ private fun desktopApplication(
                     smokeTest.files,
                     SmokeWindowChecks(windowChanges),
                     probePicture = { DesktopVideoProbe.sample(videoCanvas) },
-                    isAlwaysOnTop = { (playerWindow() as? java.awt.Window)?.isAlwaysOnTop },
+                    isAlwaysOnTop = { playerWindow()?.isAlwaysOnTop },
                 )
             }
             exit.code = if (passed) 0 else 1
@@ -699,10 +701,25 @@ private fun PlayerWindow(
         }
         LaunchedEffect(window) { window.installFileDrop(onOpenFiles) }
         DisposableEffect(videoCanvas) {
+            fun maybeShowPopup(event: java.awt.event.MouseEvent) {
+                if (event.isPopupTrigger) {
+                    dev.vimivo.desktop.player.ui.showDesktopVideoContextMenu(
+                        invoker = event.component,
+                        x = event.x,
+                        y = event.y,
+                        state = viewModel.state.value,
+                        engine = engine,
+                        commands = viewModel.commands,
+                        onIntent = viewModel::dispatch,
+                    )
+                }
+            }
             val mouseAdapter = object : java.awt.event.MouseAdapter() {
+                override fun mousePressed(event: java.awt.event.MouseEvent) = maybeShowPopup(event)
+                override fun mouseReleased(event: java.awt.event.MouseEvent) = maybeShowPopup(event)
                 override fun mouseClicked(event: java.awt.event.MouseEvent) {
                     when {
-                        event.clickCount == 2 -> {
+                        event.button == java.awt.event.MouseEvent.BUTTON1 && event.clickCount == 2 -> {
                             viewModel.dispatch(PlayerIntent.SetFullscreen(!viewModel.state.value.fullscreen))
                         }
                         event.button == java.awt.event.MouseEvent.BUTTON2 -> {
@@ -737,6 +754,12 @@ private fun PlayerWindow(
         ) {
             CompositionLocalProvider(LocalSeekController provides viewModel.seek) {
                 CompositionLocalProvider(LocalHostWindow provides window) {
+                    val sleepState by sleepTimer.state.collectAsState()
+                    val sleepLabel = when {
+                        sleepState.remainingMillis != null -> dev.vimivo.desktop.player.ui.playerClock(sleepState.remainingMillis!!)
+                        sleepState.stopAfterCurrent -> "End"
+                        else -> null
+                    }
                     PlayerWindowContent(
                         state = viewModel.state.collectAsState().value,
                         appearance = appearance,
@@ -747,6 +770,7 @@ private fun PlayerWindow(
                         commands = viewModel.commands,
                         onIntent = viewModel::dispatch,
                         videoComponent = videoCanvas,
+                        sleepRemainingLabel = sleepLabel,
                         adjustVolume = viewModel::adjustVolume,
                     )
                 }
@@ -1057,7 +1081,7 @@ private fun DesktopPlayer(
                 val targetSidebarWidth = when {
                     sidebarCollapsed -> VimivoShell.collapsedSidebarWidth
                     isVeryCompact -> 110.dp
-                    isCompact -> 160.dp
+                    isCompact -> 196.dp
                     else -> VimivoShell.expandedSidebarWidth
                 }
                 val sidebarWidth by animateDpAsState(
@@ -1806,30 +1830,97 @@ private fun DesktopLibraryPanel(
         }
 
         if (!state.loading && media.isEmpty()) Text(if (state.search.isBlank()) "No media found. Add and scan a folder." else "No matching media.")
-        var cinemaPosterWall by remember(destination) { mutableStateOf(false) }
-        if (destination == DesktopDestination.Videos && media.isNotEmpty()) {
+        var viewTab by remember(destination) { mutableStateOf("all") } // "all", "folders", "posters"
+        var activeFolder by remember(destination) { mutableStateOf<String?>(null) }
+        val folderBuckets = remember(media) {
+            media.groupBy { item ->
+                runCatching {
+                    if (item.uri.startsWith("file:")) java.io.File(java.net.URI(item.uri)).parentFile?.name else null
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Local Media"
+            }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+        }
+        if (media.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 FilterChip(
-                    selected = !cinemaPosterWall,
-                    onClick = { cinemaPosterWall = false },
-                    label = { Text(if (gridView) "Grid" else "List") },
+                    selected = viewTab == "all",
+                    onClick = { viewTab = "all"; activeFolder = null },
+                    label = { Text(if (gridView) "All (Grid)" else "All (List)") },
                 )
                 FilterChip(
-                    selected = cinemaPosterWall,
-                    onClick = { cinemaPosterWall = true },
-                    label = { Text("Cinema Poster Wall") },
+                    selected = viewTab == "folders",
+                    onClick = { viewTab = "folders"; activeFolder = null },
+                    label = { Text("Folders (${folderBuckets.size})") },
+                )
+                if (destination == DesktopDestination.Videos) {
+                    FilterChip(
+                        selected = viewTab == "posters",
+                        onClick = { viewTab = "posters"; activeFolder = null },
+                        label = { Text("Cinema Poster Wall") },
+                    )
+                }
+            }
+        }
+        val visibleMedia = remember(media, viewTab, activeFolder, folderBuckets) {
+            if (viewTab == "folders" && activeFolder != null) folderBuckets[activeFolder].orEmpty() else media
+        }
+        if (viewTab == "folders" && activeFolder != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = { activeFolder = null }) { Text("← All Folders") }
+                Text(
+                    "$activeFolder (${visibleMedia.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         }
-        if (destination == DesktopDestination.Videos && cinemaPosterWall) {
+        if (destination == DesktopDestination.Videos && viewTab == "posters") {
             dev.vimivo.desktop.ui.DesktopCinemaPosterWall(
                 videos = media,
                 onPlayQueue = { items, idx -> onPlay(items, idx) },
             )
+        } else if (viewTab == "folders" && activeFolder == null) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(210.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 360.dp, max = 900.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                gridItems(folderBuckets.entries.toList(), key = { it.key }) { (folderName, itemsInFolder) ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { activeFolder = folderName },
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Outlined.Folder,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(28.dp),
+                            )
+                            Column(Modifier.weight(1f)) {
+                                Text(folderName, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "${itemsInFolder.size} ${if (itemsInFolder.size == 1) "item" else "items"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         } else if (gridView) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(240.dp),
@@ -1837,7 +1928,7 @@ private fun DesktopLibraryPanel(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                gridItems(media, key = { it.id.value }) { item ->
+                gridItems(visibleMedia, key = { it.id.value }) { item ->
                     val isSelected = item.id in state.selectedMediaIds
                     DesktopMediaGridCard(
                         item = item,
@@ -1845,7 +1936,7 @@ private fun DesktopLibraryPanel(
                         state = state,
                         isSelected = isSelected,
                         onToggleSelect = onToggleSelect,
-                        onPlay = { item -> onPlay(media, media.indexOf(item)) },
+                        onPlay = { clicked -> onPlay(visibleMedia, visibleMedia.indexOf(clicked)) },
                         onAddToQueue = onAddToQueue,
                         onToggleFavorite = onToggleFavorite,
                         onAddToPlaylist = onAddToPlaylist,
@@ -1854,7 +1945,7 @@ private fun DesktopLibraryPanel(
             }
         } else {
             LazyColumn(Modifier.fillMaxWidth().heightIn(min = 360.dp, max = 900.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(media, key = { it.id.value }) { item ->
+                items(visibleMedia, key = { it.id.value }) { item ->
                     val isSelected = item.id in state.selectedMediaIds
                     DesktopMediaListRow(
                         item = item,
@@ -1862,7 +1953,7 @@ private fun DesktopLibraryPanel(
                         state = state,
                         isSelected = isSelected,
                         onToggleSelect = onToggleSelect,
-                        onPlay = { item -> onPlay(media, media.indexOf(item)) },
+                        onPlay = { clicked -> onPlay(visibleMedia, visibleMedia.indexOf(clicked)) },
                         onPlayNext = onPlayNext,
                         onAddToQueue = onAddToQueue,
                         onToggleFavorite = onToggleFavorite,

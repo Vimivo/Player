@@ -56,6 +56,7 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.outlined.QueueMusic
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -76,8 +77,11 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.AutoFixHigh
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FitScreen
+import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.BookmarkAdd
@@ -118,8 +122,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -171,7 +173,7 @@ import androidx.media3.ui.PlayerView
 import dev.vimivo.core.model.MediaItem
 import dev.vimivo.platform.android.playback.AndroidAudioEnhancementController
 import dev.vimivo.platform.android.playback.PlaybackUiState
-import dev.vimivo.platform.android.playback.indexableCaption
+import dev.vimivo.platform.android.playback.canJumpCaption
 import dev.vimivo.platform.android.playback.PlaybackViewModel
 import dev.vimivo.platform.android.playback.RustPlaybackSpeeds
 import dev.vimivo.platform.android.ui.components.BottomSheet
@@ -196,8 +198,8 @@ private enum class VideoAspect(val label: String) {
 /** Which part of the video options sheet is shown; quick actions open a focused panel. */
 private enum class PlayerPanel { ALL, SPEED, AUDIO, SUBTITLES, QUEUE, TOOLS, DECODER, MARKS }
 
-private enum class DragMode {
-    NONE, SEEK, BRIGHTNESS, VOLUME, ZOOM, CAPTION;
+internal enum class DragMode {
+    NONE, SEEK, BRIGHTNESS, SPEED, VOLUME, ZOOM, CAPTION;
 
     val multiTouch: Boolean get() = this == ZOOM || this == CAPTION
 }
@@ -310,6 +312,7 @@ fun AdvancedVideoPlayer(
     var autoExternalAppliedFor by remember { mutableStateOf<String?>(null) }
     val media = remember(player.current) { player.current?.toDomain() }
     val latestPlayer by rememberUpdatedState(player)
+    val gestureSettings by rememberUpdatedState(settings)
 
     LaunchedEffect(media?.id?.value) {
         if (media != null) {
@@ -450,11 +453,12 @@ fun AdvancedVideoPlayer(
                                 offset.x > size.width * 0.6f -> 1
                                 else -> 0
                             }
+                            if (!doubleTapAllowed(side, gestureSettings)) return@detectTapGestures
                             if (side == 0) {
                                 viewModel.togglePlayback()
                                 showMessage(if (current.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (current.isPlaying) "Paused" else "Playing")
                             } else {
-                                val interval = settings.doubleTapSeekSeconds
+                                val interval = gestureSettings.doubleTapSeekSeconds
                                 doubleTapTotalSeconds = if (doubleTapSide == side) doubleTapTotalSeconds + interval else interval
                                 doubleTapSide = side
                                 doubleTapAt = System.currentTimeMillis()
@@ -464,7 +468,7 @@ fun AdvancedVideoPlayer(
                         },
                         onLongPress = {
                             val current = latestPlayer
-                            if (current.isPlaying && holdBoostFrom == null) {
+                            if (gestureSettings.holdSpeedEnabled && current.isPlaying && holdBoostFrom == null) {
                                 holdBoostFrom = current.speed
                                 viewModel.setSpeed(HOLD_SPEED)
                                 gestureActive = true
@@ -472,11 +476,14 @@ fun AdvancedVideoPlayer(
                             }
                         },
                         onPress = {
-                            tryAwaitRelease()
-                            holdBoostFrom?.let { previous ->
-                                viewModel.setSpeed(previous)
-                                holdBoostFrom = null
-                                gestureActive = false
+                            try {
+                                tryAwaitRelease()
+                            } finally {
+                                holdBoostFrom?.let { previous ->
+                                    viewModel.setSpeed(previous)
+                                    holdBoostFrom = null
+                                    gestureActive = false
+                                }
                             }
                         },
                     )
@@ -507,8 +514,9 @@ fun AdvancedVideoPlayer(
                                 if (pressed.size >= 2) {
                                     if (!mode.multiTouch) {
                                         val captions = down.position.y > size.height * 0.72f &&
-                                            latestPlayer.capabilities?.subtitleAppearance == true &&
+                                            (latestPlayer.capabilities?.subtitleAppearance == true || latestPlayer.canJumpCaption()) &&
                                             latestPlayer.subtitleTracks.any { it.isSelected }
+                                        if (!captions && !gestureSettings.gestureZoomEnabled) return@awaitEachGesture
                                         mode = if (captions) DragMode.CAPTION else DragMode.ZOOM
                                         gestureActive = true
                                         controlsVisible = false
@@ -519,11 +527,11 @@ fun AdvancedVideoPlayer(
                                         captionTravel += motion
                                         captionScale *= scale
                                         jumpLine = isCaptionSwipe(captionTravel.x, captionTravel.y, captionScale, 48.dp.toPx()) &&
-                                            latestPlayer.indexableCaption() != null
+                                            latestPlayer.canJumpCaption()
                                         if (jumpLine) {
                                             captionDraft = null
                                             feedback = GestureFeedback.Message(Icons.Rounded.ClosedCaption, if (captionTravel.x > 0) "Next line" else "Previous line")
-                                        } else {
+                                        } else if (latestPlayer.capabilities?.subtitleAppearance == true) {
                                             val draft = adjustCaption(latestCaption, captionScale, captionTravel.y / size.height)
                                             captionDraft = draft
                                             feedback = GestureFeedback.Message(Icons.Rounded.ClosedCaption, "${draft.textSizeSp.roundToInt()} sp · ${(draft.positionFraction * 100).roundToInt()}%")
@@ -540,20 +548,23 @@ fun AdvancedVideoPlayer(
                                     event.changes.forEach { it.consume() }
                                 } else if (change != null && !mode.multiTouch && !fromEdge) {
                                     val delta = change.positionChange()
+                                    if (mode == DragMode.SPEED) travel += delta
                                     if (mode == DragMode.NONE) {
                                         travel += delta
                                         if (travel.getDistance() > viewConfiguration.touchSlop) {
                                             val current = latestPlayer
-                                            mode = when {
-                                                abs(travel.x) > abs(travel.y) -> if (current.durationMillis > 0) DragMode.SEEK else DragMode.NONE
-                                                down.position.x < size.width / 2 -> DragMode.BRIGHTNESS
-                                                else -> DragMode.VOLUME
+                                            mode = if (abs(travel.x) > abs(travel.y)) {
+                                                if (gestureSettings.gestureSeekEnabled && current.durationMillis > 0) DragMode.SEEK else DragMode.NONE
+                                            } else {
+                                                verticalGesture(down.position.x / size.width, gestureSettings)
                                             }
+                                            if (mode == DragMode.NONE) return@awaitEachGesture
                                             when (mode) {
                                                 DragMode.SEEK -> {
                                                     seekStart = viewModel.state.value.positionMillis
                                                     seekTarget = seekStart
                                                 }
+                                                DragMode.SPEED -> level = current.speed
                                                 DragMode.BRIGHTNESS -> level = activity?.currentWindowBrightness() ?: 0.5f
                                                 // 0..1 is the device volume; 1..2 is the software boost above it.
                                                 DragMode.VOLUME -> {
@@ -575,6 +586,10 @@ fun AdvancedVideoPlayer(
                                             val span = maxOf(90_000L, duration / 3) * settings.videoGestureSensitivity
                                             seekTarget = (seekTarget + (delta.x / size.width * span).toLong()).coerceIn(0, duration)
                                             feedback = GestureFeedback.Seek(seekTarget, seekTarget - seekStart, duration)
+                                        }
+                                        DragMode.SPEED -> {
+                                            val speed = swipeSpeed(level, travel.y / size.height, settings.videoGestureSensitivity)
+                                            feedback = GestureFeedback.Message(Icons.Rounded.Speed, formatSpeed(speed))
                                         }
                                         DragMode.BRIGHTNESS -> {
                                             level = (level - delta.y / size.height * 1.4f * settings.videoGestureSensitivity).coerceIn(0.01f, 1f)
@@ -609,6 +624,9 @@ fun AdvancedVideoPlayer(
                                     if (mode != DragMode.NONE) change.consume()
                                 }
                             } while (event.changes.any { it.pressed })
+                            if (mode == DragMode.SPEED) {
+                                viewModel.setSpeed(swipeSpeed(level, travel.y / size.height, settings.videoGestureSensitivity))
+                            }
                             if (mode == DragMode.SEEK) viewModel.seekTo(seekTarget)
                             if (mode == DragMode.CAPTION) {
                                 if (jumpLine) {
@@ -726,12 +744,19 @@ fun AdvancedVideoPlayer(
                     }
                 }
             } else {
+                val sleepTimerState by viewModel.sleepTimerState.collectAsStateWithLifecycle()
+                val sleepRemainingLabel = when {
+                    sleepTimerState.remainingMillis != null -> formatClock(sleepTimerState.remainingMillis!!)
+                    sleepTimerState.stopAfterCurrent -> "End"
+                    else -> null
+                }
                 val controls: @Composable () -> Unit = {
                     VideoControls(
                         player = player,
                         media = media,
                         aspect = aspect,
                         showRemaining = showRemaining,
+                        sleepRemainingLabel = sleepRemainingLabel,
                         supportsPictureInPicture = supportsPictureInPicture,
                         hasSubtitles = player.subtitleTracks.isNotEmpty() || player.capabilities?.externalSubtitles == true,
                         onInteraction = { controlsInteraction++ },
@@ -795,7 +820,11 @@ fun AdvancedVideoPlayer(
                 }
                 if (LocalReducedMotion.current) {
                     if (controlsVisible) controls()
-                } else AnimatedVisibility(controlsVisible, enter = fadeIn(), exit = fadeOut()) { controls() }
+                } else AnimatedVisibility(
+                    controlsVisible,
+                    enter = fadeIn(androidx.compose.animation.core.tween(180)),
+                    exit = fadeOut(androidx.compose.animation.core.tween(220)),
+                ) { controls() }
             }
         }
     }
@@ -846,8 +875,16 @@ fun AdvancedVideoPlayer(
     }
 }
 
-private val TopScrim = Brush.verticalGradient(listOf(Color(0xE6000000), Color(0xA6000000)))
-private val BottomScrim = Brush.verticalGradient(listOf(Color(0x99000000), Color(0xE6000000)))
+private val TopScrim = Brush.verticalGradient(
+    0f to Color(0xD9000000),
+    0.65f to Color(0x66000000),
+    1f to Color.Transparent,
+)
+private val BottomScrim = Brush.verticalGradient(
+    0f to Color.Transparent,
+    0.32f to Color(0x73000000),
+    1f to Color(0xEB000000),
+)
 private const val TABULAR_FIGURES = "tnum"
 private const val DEFAULT_VIDEO_ASPECT = 16f / 9f
 
@@ -858,6 +895,7 @@ private fun VideoControls(
     media: MediaItem?,
     aspect: VideoAspect,
     showRemaining: Boolean,
+    sleepRemainingLabel: String?,
     supportsPictureInPicture: Boolean,
     hasSubtitles: Boolean,
     onInteraction: () -> Unit,
@@ -900,7 +938,9 @@ private fun VideoControls(
     Box(Modifier.fillMaxSize()) {
         Row(
             Modifier.fillMaxWidth().background(if (opaqueControls) Color.Black else Color.Transparent)
-                .background(TopScrim).safeDrawingPadding().padding(horizontal = 8.dp).then(interactionModifier),
+                .background(TopScrim).safeDrawingPadding()
+                .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 22.dp)
+                .then(interactionModifier),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PlayerIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Close video", onClick = onClose)
@@ -916,8 +956,22 @@ private fun VideoControls(
                     Text(it, color = Color.White.copy(alpha = 0.74f), style = MaterialTheme.typography.bodySmall, maxLines = 1)
                 }
             }
+            if (wide && sleepRemainingLabel != null) {
+                PlayerPill(
+                    icon = Icons.Outlined.Bedtime,
+                    label = sleepRemainingLabel,
+                    description = "Sleep timer $sleepRemainingLabel",
+                    highlighted = true,
+                    onClick = onSleepTimer,
+                )
+            }
             if (wide) {
-                PlayerPill(Icons.Rounded.Speed, formatSpeed(player.speed), "Playback speed ${formatSpeed(player.speed)}") {
+                PlayerPill(
+                    icon = Icons.Rounded.Speed,
+                    label = formatSpeed(player.speed),
+                    description = "Playback speed ${formatSpeed(player.speed)}",
+                    highlighted = kotlin.math.abs(player.speed - 1.0f) > 0.01f,
+                ) {
                     onPanel(PlayerPanel.SPEED)
                 }
             }
@@ -938,24 +992,60 @@ private fun VideoControls(
                     moreOpen = true
                     onMenuVisibility(true)
                 }
-                DropdownMenu(expanded = moreOpen, onDismissRequest = ::closeMenu) {
-                    VideoMenuAction("Bookmarks & repeat", Icons.Outlined.BookmarkAdd, ::closeMenu) { onPanel(PlayerPanel.MARKS) }
-                    VideoMenuAction("Playback settings", Icons.Outlined.Tune, ::closeMenu) { onPanel(PlayerPanel.ALL) }
-                    VideoMenuAction("Sleep timer", Icons.Outlined.Bedtime, ::closeMenu, onSleepTimer)
-                    if (hasQueue) VideoMenuAction("Next up", Icons.AutoMirrored.Rounded.QueueMusic, ::closeMenu) { onPanel(PlayerPanel.QUEUE) }
-                    if (player.audioTracks.size > 1) {
-                        VideoMenuAction("Audio track", Icons.Rounded.Audiotrack, ::closeMenu) { onPanel(PlayerPanel.AUDIO) }
+                if (moreOpen) BottomSheet(::closeMenu) {
+                    MenuHeading(Icons.Outlined.Tune, "Video options")
+                    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                        val fontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                        val count = ((maxWidth.value + 8) / (156 * fontScale.coerceAtLeast(1f))).toInt().coerceIn(1, 4)
+                        val cell = (maxWidth - 8.dp * (count - 1)) / count
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                "Playback & Display",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 4.dp),
+                            )
+                            androidx.compose.foundation.layout.FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                VideoMenuAction(cell, "Playback settings", Icons.Outlined.Settings, ::closeMenu) { onPanel(PlayerPanel.ALL) }
+                                VideoMenuAction(cell, "Video tools", Icons.Outlined.AutoFixHigh, ::closeMenu) { onPanel(PlayerPanel.TOOLS) }
+                                VideoMenuAction(cell, "Decoder · ${player.decoderMode.name}", Icons.Rounded.Build, ::closeMenu) { onPanel(PlayerPanel.DECODER) }
+                                VideoMenuAction(cell, "Rotate · ${videoRotation.label}", Icons.Rounded.ScreenRotationAlt, ::closeMenu, onRotateVideo)
+                                if (hasQueue) VideoMenuAction(cell, "Next up", Icons.AutoMirrored.Rounded.QueueMusic, ::closeMenu) { onPanel(PlayerPanel.QUEUE) }
+                                if (player.audioTracks.size > 1) {
+                                    VideoMenuAction(cell, "Audio track", Icons.Rounded.Audiotrack, ::closeMenu) { onPanel(PlayerPanel.AUDIO) }
+                                }
+                                VideoMenuAction(cell, "Bookmarks & A–B", Icons.Outlined.BookmarkAdd, ::closeMenu) { onPanel(PlayerPanel.MARKS) }
+                                VideoMenuAction(
+                                    cell,
+                                    if (sleepRemainingLabel != null) "Sleep · $sleepRemainingLabel" else "Sleep timer",
+                                    Icons.Outlined.Bedtime,
+                                    ::closeMenu,
+                                    onSleepTimer,
+                                )
+                            }
+                            Text(
+                                "Window, Audio & Casting",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+                            )
+                            androidx.compose.foundation.layout.FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                if (supportsPictureInPicture) {
+                                    VideoMenuAction(cell, "Picture in picture", Icons.Rounded.PictureInPictureAlt, ::closeMenu, onPip)
+                                }
+                                VideoMenuAction(cell, "Floating player", Icons.AutoMirrored.Outlined.OpenInNew, ::closeMenu, onPopup)
+                                VideoMenuAction(cell, "Cast to TV", Icons.Outlined.Cast, ::closeMenu, onCast)
+                                VideoMenuAction(cell, "Listen as audio", Icons.Outlined.Headphones, ::closeMenu, onListenAsAudio)
+                                VideoMenuAction(cell, "Kids lock", Icons.Rounded.ChildCare, ::closeMenu, onKidsLock)
+                            }
+                        }
                     }
-                    VideoMenuAction("Decoder · ${player.decoderMode.name}", Icons.Rounded.Build, ::closeMenu) { onPanel(PlayerPanel.DECODER) }
-                    VideoMenuAction("Video tools", Icons.Rounded.Build, ::closeMenu) { onPanel(PlayerPanel.TOOLS) }
-                    VideoMenuAction("Rotate video · ${videoRotation.label}", Icons.Rounded.ScreenRotationAlt, ::closeMenu, onRotateVideo)
-                    if (supportsPictureInPicture) {
-                        VideoMenuAction("Picture in picture", Icons.Rounded.PictureInPictureAlt, ::closeMenu, onPip)
-                    }
-                    VideoMenuAction("Floating player", Icons.Outlined.FitScreen, ::closeMenu, onPopup)
-                    VideoMenuAction("Cast to TV", Icons.Outlined.Cast, ::closeMenu, onCast)
-                    VideoMenuAction("Listen as audio", Icons.Outlined.Headphones, ::closeMenu, onListenAsAudio)
-                    VideoMenuAction("Kids lock", Icons.Rounded.ChildCare, ::closeMenu, onKidsLock)
                 }
             }
         }
@@ -963,23 +1053,42 @@ private fun VideoControls(
         BoxWithConstraints(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                 .background(if (opaqueControls) Color.Black else Color.Transparent)
-                .background(BottomScrim).safeDrawingPadding().padding(horizontal = 8.dp)
+                .background(BottomScrim).safeDrawingPadding()
+                .padding(start = 16.dp, end = 16.dp, top = 26.dp, bottom = 8.dp)
                 .then(interactionModifier),
         ) {
             val inlineQueue = hasQueue && maxWidth >= (if (wide) 360.dp else 264.dp)
-            Column(Modifier.fillMaxWidth().padding(bottom = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (!wide) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.fillMaxWidth().padding(bottom = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (!wide) Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     PlayerIconButton(Icons.Rounded.Lock, "Lock screen controls", onClick = onLock)
+                    if (sleepRemainingLabel != null) {
+                        PlayerPill(
+                            icon = Icons.Outlined.Bedtime,
+                            label = sleepRemainingLabel,
+                            description = "Sleep timer $sleepRemainingLabel",
+                            highlighted = true,
+                            onClick = onSleepTimer,
+                        )
+                    }
                     if (hasQueue) {
                         PlayerIconButton(Icons.AutoMirrored.Rounded.QueueMusic, "Next up") { onPanel(PlayerPanel.QUEUE) }
                     }
                     Spacer(Modifier.weight(1f))
-                    PlayerPill(Icons.Rounded.Speed, formatSpeed(player.speed), "Playback speed ${formatSpeed(player.speed)}") {
+                    PlayerPill(
+                        icon = Icons.Rounded.Speed,
+                        label = formatSpeed(player.speed),
+                        description = "Playback speed ${formatSpeed(player.speed)}",
+                        highlighted = kotlin.math.abs(player.speed - 1.0f) > 0.01f,
+                    ) {
                         onPanel(PlayerPanel.SPEED)
                     }
                     PlayerIconButton(Icons.Rounded.AspectRatio, "Aspect ratio ${aspect.label}", onClick = onAspect)
                 }
-                Box(Modifier.padding(horizontal = 8.dp)) {
+                Box(Modifier.fillMaxWidth()) {
                     VideoSeekBar(timeline, showRemaining, seekController, onToggleRemaining)
                 }
                 Row(
@@ -1006,16 +1115,24 @@ private fun VideoControls(
 
 @Composable
 private fun VideoMenuAction(
+    width: androidx.compose.ui.unit.Dp,
     label: String,
     icon: ImageVector,
     onDismiss: () -> Unit,
     onClick: () -> Unit,
 ) {
-    DropdownMenuItem(
-        text = { Text(label) },
-        leadingIcon = { Icon(icon, null) },
+    Surface(
         onClick = { onDismiss(); onClick() },
-    )
+        modifier = Modifier.width(width).heightIn(min = 58.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(14.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(icon, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
 }
 
 @Composable
@@ -1035,32 +1152,53 @@ private fun VideoSeekBar(
             (player.durationMillis - (seekState.value.overrideMillis ?: player.positionMillis)).coerceAtLeast(0) / 1_000
         }
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            dev.vimivo.playback.TimelineGeometry.clockLabel(elapsedSeconds * 1_000, player.durationMillis),
-            color = Color.White,
-            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TABULAR_FIGURES),
-        )
-        VimivoTimeline(
-            mediaId = player.current?.mediaId,
-            playing = player.isPlaying,
-            speed = player.speed,
-            positionMillis = player.positionMillis,
-            durationMillis = player.durationMillis,
-            bufferedPositionMillis = player.bufferedPositionMillis,
-            seekController = seekController,
-            alwaysShowThumb = true,
-            playedColor = Color(0xFF55CEFF),
-            modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
-        )
-        Text(
-            if (showRemaining) "−" + dev.vimivo.playback.TimelineGeometry.clockLabel(remainingSeconds * 1_000, player.durationMillis) else formatVideoTime(player.durationMillis),
-            color = Color.White,
-            style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TABULAR_FIGURES),
-            modifier = Modifier
-                .clickable(enabled = player.durationMillis > 0, onClickLabel = "Toggle remaining time", onClick = onToggleRemaining)
-                .widthIn(min = 48.dp).heightIn(min = 48.dp).wrapContentSize(Alignment.CenterEnd),
-        )
+    val scrubbingMs = seekState.value.scrubMillis
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (scrubbingMs != null && player.durationMillis > 0) {
+            Surface(
+                shape = CircleShape,
+                color = Color(0xCC0D1829),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x6679DEFF)),
+                modifier = Modifier.padding(bottom = 4.dp),
+            ) {
+                Text(
+                    text = "${dev.vimivo.playback.TimelineGeometry.clockLabel(scrubbingMs, player.durationMillis)} / ${formatVideoTime(player.durationMillis)}",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFeatureSettings = TABULAR_FIGURES,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                dev.vimivo.playback.TimelineGeometry.clockLabel(elapsedSeconds * 1_000, player.durationMillis),
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TABULAR_FIGURES),
+            )
+            VimivoTimeline(
+                mediaId = player.current?.mediaId,
+                playing = player.isPlaying,
+                speed = player.speed,
+                positionMillis = player.positionMillis,
+                durationMillis = player.durationMillis,
+                bufferedPositionMillis = player.bufferedPositionMillis,
+                seekController = seekController,
+                alwaysShowThumb = true,
+                playedColor = Color(0xFF55CEFF),
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+            )
+            Text(
+                if (showRemaining) "−" + dev.vimivo.playback.TimelineGeometry.clockLabel(remainingSeconds * 1_000, player.durationMillis) else formatVideoTime(player.durationMillis),
+                color = Color.White,
+                style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TABULAR_FIGURES),
+                modifier = Modifier
+                    .clickable(enabled = player.durationMillis > 0, onClickLabel = "Toggle remaining time", onClick = onToggleRemaining)
+                    .widthIn(min = 48.dp).heightIn(min = 48.dp).wrapContentSize(Alignment.CenterEnd),
+            )
+        }
     }
 }
 
@@ -1078,23 +1216,52 @@ private fun PlayerIconButton(
 }
 
 @Composable
-private fun PlayerPill(icon: ImageVector, label: String, description: String, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = if (dev.vimivo.ui.theme.LocalReducedTransparency.current) Color(0xFF233249) else Color(0xAA132336),
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x5579DEFF)),
-        contentColor = Color.White,
-        modifier = Modifier.widthIn(max = 118.dp).heightIn(min = 48.dp).semantics { contentDescription = description },
+private fun PlayerPill(
+    icon: ImageVector,
+    label: String,
+    description: String,
+    highlighted: Boolean = false,
+    onClick: () -> Unit,
+) {
+    // Sleek 34dp visual glass capsule centered inside a 48dp accessible hit target so it aligns cleanly with icons.
+    Box(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clickable(onClickLabel = description, onClick = onClick)
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
     ) {
-        Row(
-            Modifier.background(Brush.verticalGradient(listOf(Color(0x30FFFFFF), Color.Transparent)))
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Surface(
+            shape = CircleShape,
+            color = when {
+                dev.vimivo.ui.theme.LocalReducedTransparency.current -> Color(0xFF1C2B40)
+                highlighted -> Color(0xCC12304C)
+                else -> Color(0xB80E1B2E)
+            },
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                if (highlighted) Color(0xB855CEFF) else Color(0x6679DEFF),
+            ),
+            contentColor = Color.White,
+            modifier = Modifier.widthIn(max = 112.dp),
         ) {
-            Icon(icon, null, Modifier.size(18.dp), tint = Color(0xFF86E6FF))
-            Spacer(Modifier.width(6.dp))
-            Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(
+                Modifier.background(Brush.verticalGradient(listOf(Color(0x28FFFFFF), Color.Transparent)))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(icon, null, Modifier.size(16.dp), tint = if (highlighted) Color(0xFF55CEFF) else Color(0xFF7BE4FF))
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    label,
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFeatureSettings = TABULAR_FIGURES,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
@@ -1460,7 +1627,7 @@ private fun PlaybackSummary(player: PlaybackUiState, viewModel: PlaybackViewMode
 private fun SpeedControls(speed: Float, onSpeed: (Float) -> Unit, showHeading: Boolean) {
     if (showHeading) MenuHeading(Icons.Outlined.Speed, "Playback speed")
     Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(formatSpeed(speed), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.width(72.dp))
+        Text(formatSpeed(speed), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.widthIn(min = 72.dp))
         Slider(
             value = speed,
             onValueChange = { onSpeed((it * 20).roundToInt() / 20f) },
@@ -1468,12 +1635,11 @@ private fun SpeedControls(speed: Float, onSpeed: (Float) -> Unit, showHeading: B
             modifier = Modifier.weight(1f).semantics { contentDescription = "Playback speed" },
         )
     }
-    androidx.compose.foundation.lazy.LazyRow(
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+    androidx.compose.foundation.layout.FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(RustPlaybackSpeeds.presets.size) { index ->
-            val value = RustPlaybackSpeeds.presets[index]
+        RustPlaybackSpeeds.presets.forEach { value ->
             FilterChip(selected = abs(speed - value) < 0.01f, onClick = { onSpeed(value) }, label = { Text(formatSpeed(value)) })
         }
     }
@@ -1516,7 +1682,11 @@ private fun SubtitleSection(
     showHeading: Boolean,
 ) {
     if (showHeading) MenuHeading(Icons.Outlined.Subtitles, "Subtitles")
-    if (player.indexableCaption() != null) {
+    if (player.canJumpCaption()) {
+        if (player.engine == dev.vimivo.playback.EngineId.MPV) {
+            Text("Embedded subtitles can only jump to lines already loaded by the decoder.",
+                Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall)
+        }
         Text("Swipe with two fingers near the bottom to jump between lines.",
             Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.bodySmall)
         val delay = if (player.capabilities?.subtitleDelay == true) settings.subtitleDelayMillis else 0L
@@ -1648,11 +1818,11 @@ private fun GeneralSection(
     }
     if (player.capabilities?.frameStepping == true || player.capabilities?.screenshots == true) {
         MenuHeading(Icons.Outlined.Info, "Frames")
-        if (player.capabilities?.frameStepping == true) {
+        if (player.capabilities.frameStepping) {
             SettingsRow(Icons.Outlined.Repeat, "Previous frame", onClick = { viewModel.stepFrame(false) })
             SettingsRow(Icons.Outlined.Repeat, "Next frame", onClick = { viewModel.stepFrame(true) })
         }
-        if (player.capabilities?.screenshots == true) {
+        if (player.capabilities.screenshots) {
             SettingsRow(Icons.Outlined.Info, "Save snapshot", "PNG in Pictures/Vimivo", onClick = viewModel::saveSnapshot)
         }
         player.snapshotMessage?.let { Text(it, Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.primary) }
@@ -1812,7 +1982,7 @@ internal fun adjustCaption(current: SubtitleAppearance, scale: Float, verticalFr
     )
 
 @Composable
-private fun RepeatRegion(player: PlaybackUiState, viewModel: PlaybackViewModel, onDismiss: () -> Unit) {
+internal fun RepeatRegion(player: PlaybackUiState, viewModel: PlaybackViewModel, onDismiss: () -> Unit) {
     MenuHeading(Icons.Outlined.Repeat, "A–B repeat")
     val abStart = player.abRepeatStartMillis
     val abEnd = player.abRepeatEndMillis
@@ -1831,3 +2001,24 @@ private fun RepeatRegion(player: PlaybackUiState, viewModel: PlaybackViewModel, 
 
 internal fun isCaptionSwipe(dx: Float, dy: Float, scale: Float, threshold: Float): Boolean =
     abs(dx) >= threshold && abs(dx) > abs(dy) * 2f && abs(scale - 1f) < 0.08f
+
+
+internal fun swipeSpeed(start: Float, verticalFraction: Float, sensitivity: Float): Float {
+    val steps = (-verticalFraction * 20f * sensitivity).roundToInt()
+    return ((start * 20).roundToInt() + steps * 2).coerceIn(5, 80) / 20f
+}
+
+internal fun doubleTapAllowed(side: Int, settings: AppSettings): Boolean =
+    if (side == 0) settings.doubleTapPlayEnabled else settings.doubleTapSeekEnabled
+
+internal fun verticalGesture(fraction: Float, settings: AppSettings): DragMode {
+    if (fraction >= 1f / 3 && fraction < 2f / 3) {
+        return if (settings.gestureSpeedEnabled) DragMode.SPEED else DragMode.NONE
+    }
+    val volume = (fraction >= 2f / 3) != settings.swapVolumeBrightnessSides
+    return when {
+        volume && settings.gestureVolumeEnabled -> DragMode.VOLUME
+        !volume && settings.gestureBrightnessEnabled -> DragMode.BRIGHTNESS
+        else -> DragMode.NONE
+    }
+}

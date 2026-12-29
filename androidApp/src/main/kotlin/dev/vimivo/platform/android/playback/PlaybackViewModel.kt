@@ -382,6 +382,8 @@ class PlaybackViewModel(
     fun selectSubtitleTrack(id: String?) { diagnostics.selectSubtitleTrack(id) }
 
     /** Hides or restores the picture; with it hidden the video plays on as audio. */
+    internal val audioLevels get() = diagnostics.meter.levels
+
     fun setVideoEnabled(enabled: Boolean) = reportTrackResult(diagnostics.setVideoEnabled(enabled))
     fun setSubtitleDelay(delayMillis: Long) = reportTrackResult(diagnostics.setSubtitleDelay(delayMillis))
     fun setAudioDelay(delayMillis: Long) = reportTrackResult(diagnostics.setAudioDelay(delayMillis))
@@ -408,6 +410,11 @@ class PlaybackViewModel(
     }
     fun loadExternalSubtitle(subtitle: ExternalSubtitle) = reportTrackResult(diagnostics.addExternalSubtitle(subtitle))
     fun jumpCaption(forward: Boolean, delayMillis: Long) {
+        if (state.value.engine == EngineId.MPV) {
+            cueJob?.cancel()
+            reportTrackResult(diagnostics.jumpSubtitle(forward))
+            return
+        }
         val source = state.value.indexableCaption() ?: return
         val mediaId = currentMediaId ?: return
         cueJob?.cancel()
@@ -689,6 +696,9 @@ class PlaybackViewModel(
 
 private const val POSITION_TICK_MILLIS = 250L
 
+
+internal fun PlaybackUiState.canJumpCaption() =
+    if (engine == EngineId.MPV) subtitleTracks.any { it.isSelected } else indexableCaption() != null
 
 internal fun PlaybackUiState.indexableCaption(): ExternalSubtitle? {
     val selected = subtitleTracks.singleOrNull { it.isSelected } ?: return null

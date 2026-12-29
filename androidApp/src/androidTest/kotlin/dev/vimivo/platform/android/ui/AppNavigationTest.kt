@@ -7,6 +7,8 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -53,9 +55,8 @@ class AppNavigationTest {
 
     @Test
     fun globalSearchCanBeOpenedAndClosed() {
-        composeRule.onNodeWithContentDescription("More application actions").performClick()
-        composeRule.onNodeWithText("Search library").performClick()
-        composeRule.onNodeWithText("Search songs, albums, artists, videos").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Global search").performClick()
+        composeRule.onNodeWithText("Search your library").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Close search").performClick()
     }
 
@@ -69,7 +70,7 @@ class AppNavigationTest {
     @Test
     fun settingsExposePersonalizationPrivacyAndBackupCategories() {
         tab("Settings").performClick()
-        composeRule.onNodeWithText("Appearance").assertIsDisplayed()
+        composeRule.onAllNodesWithText("Appearance").onFirst().assertIsDisplayed()
         composeRule.onNodeWithText("Dynamic color").assertExists()
         listOf("Privacy", "Backup & restore", "About").forEach { bringIntoView(it) }
     }

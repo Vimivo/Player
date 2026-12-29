@@ -18,6 +18,8 @@ import kotlin.math.roundToInt
  * playback thread at the start of its next buffer.
  */
 internal class DspAudioProcessor : BaseAudioProcessor() {
+    @Volatile var meter: PcmMeter? = null
+
     @Volatile private var requestedGain = 1f
 
     @Volatile private var requestedBandsDb: List<Float> = emptyList()
@@ -59,6 +61,7 @@ internal class DspAudioProcessor : BaseAudioProcessor() {
         }
         if (changed) apply(dsp)
         if (dsp.isNeutral) {
+            meter?.sample(inputBuffer, float)
             output.put(inputBuffer).flip()
             return
         }
@@ -71,6 +74,7 @@ internal class DspAudioProcessor : BaseAudioProcessor() {
         dsp.process(scratch, frames)
         write(output, samples)
         output.flip()
+        meter?.sample(output, float)
     }
 
     override fun onFlush() {

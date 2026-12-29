@@ -32,9 +32,11 @@ import kotlinx.coroutines.launch
 import dev.vimivo.platform.android.library.AndroidMediaConverter
 import dev.vimivo.platform.android.library.AndroidRingtoneHelper
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,8 +75,37 @@ import androidx.compose.material.icons.filled.VideoLibrary
 import android.net.Uri
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.outlined.List
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
+import androidx.compose.material.icons.outlined.Animation
+import androidx.compose.material.icons.outlined.AspectRatio
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.BlurOff
+import androidx.compose.material.icons.outlined.ColorLens
+import androidx.compose.material.icons.outlined.Contrast
+import androidx.compose.material.icons.outlined.FormatColorText
+import androidx.compose.material.icons.outlined.FormatSize
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.HeadsetMic
+import androidx.compose.material.icons.outlined.HeadsetOff
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Memory
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.ScreenRotation
+import androidx.compose.material.icons.outlined.Subtitles
+import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.outlined.VerticalAlignBottom
+import androidx.compose.material.icons.outlined.ViewCarousel
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.TouchApp
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.outlined.FastForward
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.ZoomIn
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ArrowDownward
 import androidx.compose.material.icons.outlined.CreateNewFolder
@@ -148,8 +179,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.staticCompositionLocalOf
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
@@ -208,20 +237,6 @@ private enum class AppDestination(val label: String, val icon: ImageVector, val 
 }
 
 private val appTabs = AppDestination.entries.map { VimivoTabItem(it.label, it.icon, it.selectedIcon) }
-
-/** Height of the floating mini player and tab bar stack that scrolling content must clear. */
-private val LocalBottomChromePadding = staticCompositionLocalOf { 0.dp }
-
-@Composable
-internal fun aboveBottomChrome(padding: PaddingValues = PaddingValues()): PaddingValues {
-    val layoutDirection = LocalLayoutDirection.current
-    return PaddingValues(
-        start = padding.calculateStartPadding(layoutDirection),
-        top = padding.calculateTopPadding(),
-        end = padding.calculateEndPadding(layoutDirection),
-        bottom = padding.calculateBottomPadding() + LocalBottomChromePadding.current,
-    )
-}
 
 @Composable
 fun VimivoAndroidApp(
@@ -300,11 +315,11 @@ private fun AppShell(
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val navigationMode = VimivoShell.navigationMode(maxWidth)
-        val reserveBottomBar = maxHeight < 660.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f
         val useRail = navigationMode != ShellNavigationMode.BOTTOM_BAR
         val useSplitQueue = navigationMode == ShellNavigationMode.RAIL_WITH_SPLIT_VIEW
         val nav: @Composable () -> Unit = {
-            if (useRail) AppRail(destination) { destination = it } else AppBottomBar(destination, hazeState) { destination = it }
+            val navigate: (AppDestination) -> Unit = { searchVisible = false; destination = it }
+            if (useRail) AppRail(destination, navigate) else AppBottomBar(destination, hazeState, navigate)
         }
         Row(Modifier.fillMaxSize()) {
             if (useRail) nav()
@@ -313,7 +328,7 @@ private fun AppShell(
                 topBar = {
                     TopAppBar(
                         navigationIcon = {
-                            if (destination == AppDestination.HOME) {
+                            if (!searchVisible && destination == AppDestination.HOME) {
                                 androidx.compose.foundation.Image(
                                     androidx.compose.ui.res.painterResource(dev.vimivo.app.R.drawable.ic_launcher_foreground),
                                     contentDescription = null,
@@ -323,7 +338,7 @@ private fun AppShell(
                         },
                         title = {
                             Text(
-                                if (destination == AppDestination.HOME) "Vimivo" else destination.label,
+                                if (searchVisible) "Search" else if (destination == AppDestination.HOME) "Vimivo" else destination.label,
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                                 modifier = Modifier.semantics { heading() },
@@ -332,12 +347,12 @@ private fun AppShell(
                             )
                         },
                         actions = {
-                            if (destination == AppDestination.VIDEOS) {
+                            if (!searchVisible && destination == AppDestination.VIDEOS) {
                                 IconButton(onClick = { openUrlVisible = true }) {
                                     Icon(Icons.Outlined.Link, "Open URL or NAS")
                                 }
                             }
-                            IconButton(onClick = { searchVisible = !searchVisible }) {
+                            if (!searchVisible) IconButton(onClick = { searchVisible = true }) {
                                 Icon(Icons.Outlined.Search, "Global search")
                             }
                             IconButton(onClick = { queueVisible = !queueVisible }) {
@@ -348,7 +363,7 @@ private fun AppShell(
                 },
                 bottomBar = {
                     val player by playbackViewModel.state.collectAsState()
-                    Column(if (useRail) Modifier.navigationBarsPadding() else Modifier) {
+                    if (!searchVisible) Column(if (useRail) Modifier.navigationBarsPadding() else Modifier) {
                         player.current?.let { current ->
                             val media = remember(current) { current.toDomain() }
                             MiniPlayer(
@@ -370,19 +385,18 @@ private fun AppShell(
                 },
             ) { padding ->
                 val layoutDirection = LocalLayoutDirection.current
-                CompositionLocalProvider(LocalBottomChromePadding provides if (reserveBottomBar) 0.dp else padding.calculateBottomPadding()) {
                 Column(
                     Modifier
                         .hazeSource(hazeState)
                         .padding(
                             start = padding.calculateStartPadding(layoutDirection),
                             top = padding.calculateTopPadding(),
-                            bottom = if (reserveBottomBar) padding.calculateBottomPadding() else 0.dp,
+                            bottom = padding.calculateBottomPadding(),
                             end = padding.calculateEndPadding(layoutDirection),
                         )
                         .fillMaxSize(),
                 ) {
-                    AnimatedVisibility(searchVisible, enter = fadeIn(), exit = fadeOut()) {
+                    if (searchVisible) {
                         GlobalSearch(
                             thumbnails = thumbnails,
                             playback = playback,
@@ -390,34 +404,34 @@ private fun AppShell(
                             onOpenPlaylists = { destination = AppDestination.PLAYLISTS },
                             onClose = { searchVisible = false },
                         )
-                    }
-                    val destinationContent: @Composable (AppDestination) -> Unit = { selected ->
-                        when (selected) {
-                            AppDestination.HOME -> HomeScreen(
-                                visibleSections = homeSections,
-                                thumbnails = thumbnails,
-                                playback = playback,
-                                openNetwork = { openUrlVisible = true },
-                                openVideoPlayer = { videoPlayerVisible = true },
-                                openPlaylists = { destination = AppDestination.PLAYLISTS },
-                            )
-                            AppDestination.MUSIC -> MusicScreen(thumbnails, playback, permissions)
-                            AppDestination.VIDEOS -> VideoScreen(
-                                thumbnails,
-                                playback,
-                                permissions,
-                                openPlayer = { videoPlayerVisible = true },
-                            )
-                            AppDestination.PLAYLISTS -> PlaylistsScreen(thumbnails, playback)
-                            AppDestination.SETTINGS -> SettingsScreen(settingsViewModel)
+                    } else {
+                        val destinationContent: @Composable (AppDestination) -> Unit = { selected ->
+                            when (selected) {
+                                AppDestination.HOME -> HomeScreen(
+                                    visibleSections = homeSections,
+                                    thumbnails = thumbnails,
+                                    playback = playback,
+                                    openNetwork = { openUrlVisible = true },
+                                    openVideoPlayer = { videoPlayerVisible = true },
+                                    openPlaylists = { destination = AppDestination.PLAYLISTS },
+                                )
+                                AppDestination.MUSIC -> MusicScreen(thumbnails, playback, permissions)
+                                AppDestination.VIDEOS -> VideoScreen(
+                                    thumbnails,
+                                    playback,
+                                    permissions,
+                                    openPlayer = { videoPlayerVisible = true },
+                                )
+                                AppDestination.PLAYLISTS -> PlaylistsScreen(thumbnails, playback)
+                                AppDestination.SETTINGS -> SettingsScreen(settingsViewModel)
+                            }
+                        }
+                        if (LocalReducedMotion.current) destinationContent(destination) else {
+                            AnimatedContent(destination, label = "primary destination") { selected ->
+                                destinationContent(selected)
+                            }
                         }
                     }
-                    if (LocalReducedMotion.current) destinationContent(destination) else {
-                        AnimatedContent(destination, label = "primary destination") { selected ->
-                            destinationContent(selected)
-                        }
-                    }
-                }
                 }
             }
             if (useSplitQueue && queueVisible) {
@@ -446,7 +460,6 @@ private fun AppShell(
     }
     if (nowPlayingVisible) NowPlayingScreen(
         thumbnails,
-        playback,
         playbackViewModel,
         settingsViewModel,
         artworkBasedAccents,
@@ -520,7 +533,7 @@ private fun HomeScreen(
 ) {
     val state by viewModel.state.collectAsState()
     val playlists by playlistsViewModel.playlists.collectAsState()
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = aboveBottomChrome(PaddingValues(bottom = 24.dp))) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Column(Modifier.padding(20.dp)) {
                 Text("Good to see you", style = MaterialTheme.typography.headlineMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold)
@@ -545,6 +558,10 @@ private fun HomeScreen(
                                 },
                                 shape = RoundedCornerShape(18.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = androidx.compose.foundation.BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                                ),
                                 modifier = Modifier.width(180.dp),
                             ) {
                                 Column(Modifier.padding(18.dp)) {
@@ -563,6 +580,10 @@ private fun HomeScreen(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                         shape = RoundedCornerShape(20.dp),
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = androidx.compose.foundation.BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                        ),
                     ) {
                         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                             Surface(shape = androidx.compose.foundation.shape.CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(44.dp)) {
@@ -635,23 +656,32 @@ private fun MusicScreen(
     var selectedAction by remember { mutableStateOf<MediaItem?>(null) }
     var sortVisible by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { viewModel.selectKind(MediaKind.AUDIO) }
-    LibraryChrome(state, viewModel, permissions, MediaKind.AUDIO) {
+    LibraryChrome(state, viewModel, permissions, MediaKind.AUDIO) { onImportFiles, onAddFolder ->
         FilterChipRow(
             listOf(
                 "All songs" to { viewModel.selectKind(MediaKind.AUDIO) },
+                "Folders" to { viewModel.showCategories(LibraryCategoryField.FOLDER) },
                 "Albums" to { viewModel.showCategories(LibraryCategoryField.ALBUM) },
                 "Artists" to { viewModel.showCategories(LibraryCategoryField.ARTIST) },
                 "Album artists" to { viewModel.showCategories(LibraryCategoryField.ALBUM_ARTIST) },
                 "Genres" to { viewModel.showCategories(LibraryCategoryField.GENRE) },
-                "Folders" to { viewModel.showCategories(LibraryCategoryField.FOLDER) },
                 "Recently added" to viewModel::recentlyAddedMusic,
                 "Recently played" to viewModel::recentlyPlayedMusic,
                 "Favorites" to viewModel::favorites,
             ),
         )
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { sortVisible = true }) {
+                    Icon(Icons.AutoMirrored.Rounded.Sort, "Sort music")
+                }
+                CompactImportButton(onImportFiles, onAddFolder)
+            }
             LibraryViewToggle(state.viewMode, viewModel::setViewMode)
-            OutlinedButton({ sortVisible = true }) { Icon(Icons.AutoMirrored.Outlined.List, null); Text(" Sort") }
         }
         val detailTitle = state.query.album ?: state.query.artist ?: state.query.albumArtist ?: state.query.genre ?: state.query.folderPath
         BackHandler(enabled = detailTitle != null) { viewModel.selectKind(MediaKind.AUDIO) }
@@ -696,17 +726,30 @@ private fun VideoScreen(
     var isAscending by remember { mutableStateOf(true) }
     val playlistsViewModel: PlaylistViewModel = koinViewModel()
     val playlists by playlistsViewModel.playlists.collectAsState()
-    val bottomChrome = LocalBottomChromePadding.current
 
     val lastPlayedItem = remember(state.items) {
         state.items.filter { (it.lastPlayedAtEpochMillis ?: 0L) > 0L }
             .maxByOrNull { it.lastPlayedAtEpochMillis ?: 0L }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        LibraryChrome(state, viewModel, permissions, MediaKind.VIDEO) {
+    BackHandler(enabled = selectionMode) {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
+    Column(Modifier.fillMaxSize()) {
+        LibraryChrome(state, viewModel, permissions, MediaKind.VIDEO, modifier = Modifier.weight(1f)) { onImportFiles, onAddFolder ->
             FilterChipRow(
-                listOf(
+                shortcut = if (lastPlayedItem != null && !selectionMode && state.categories == null) {
+                    {
+                        androidx.compose.material3.AssistChip(
+                            onClick = { playback.play(lastPlayedItem); openPlayer() },
+                            leadingIcon = { Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp)) },
+                            label = { Text("Resume") },
+                            modifier = Modifier.semantics { contentDescription = "Resume ${lastPlayedItem.title}" },
+                        )
+                    }
+                } else null,
+                options = listOf(
                     "All videos" to { viewModel.selectKind(MediaKind.VIDEO) },
                     "Folders" to { viewModel.showCategories(LibraryCategoryField.FOLDER) },
                     "Continue watching" to viewModel::continueWatching,
@@ -719,7 +762,7 @@ private fun VideoScreen(
                 ),
             )
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -730,22 +773,42 @@ private fun VideoScreen(
                     IconButton(onClick = { showWifiDialog = true }) {
                         Icon(Icons.Outlined.Share, "Wi-Fi Sharing")
                     }
+                    CompactImportButton(onImportFiles, onAddFolder)
                 }
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = cinemaWallMode,
-                        onClick = { cinemaWallMode = !cinemaWallMode },
-                        label = { Text("Poster Wall") },
-                    )
-                    LibraryViewToggle(state.viewMode) { mode ->
+                VideoViewSegmentedToggle(
+                    cinemaWallMode = cinemaWallMode,
+                    viewMode = state.viewMode,
+                    onSelectPosters = { cinemaWallMode = !cinemaWallMode },
+                    onSelectViewMode = { mode ->
                         cinemaWallMode = false
                         viewModel.setViewMode(mode)
+                    },
+                )
+            }
+            val activeVideoFolder = state.query.folderPath
+            BackHandler(enabled = activeVideoFolder != null) { viewModel.showCategories(LibraryCategoryField.FOLDER) }
+            if (activeVideoFolder != null) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = { viewModel.showCategories(LibraryCategoryField.FOLDER) }) {
+                        Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back to folders", Modifier.size(20.dp))
                     }
+                    Icon(Icons.Outlined.Folder, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        activeVideoFolder.substringAfterLast('/').ifBlank { activeVideoFolder },
+                        style = MaterialTheme.typography.titleSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
-            if (state.categories != null) {
-                LazyColumn(contentPadding = aboveBottomChrome()) {
-                    items(state.categories!!, key = { it.name }) { category ->
+            val videoCategories = state.categories
+            if (videoCategories != null) {
+                LazyColumn(contentPadding = PaddingValues(0.dp)) {
+                    items(videoCategories, key = { it.name }) { category ->
                         MxFolderRow(
                             name = category.name,
                             videoCount = category.itemCount,
@@ -808,18 +871,6 @@ private fun VideoScreen(
             }
         }
 
-        // Play Last Floating Button (respects floating tab bar + mini-player clearance)
-        if (lastPlayedItem != null && !selectionMode && state.categories == null) {
-            MxPlayLastFab(
-                lastPlayedItem = lastPlayedItem,
-                onClick = {
-                    playback.play(lastPlayedItem)
-                    openPlayer()
-                },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = bottomChrome + 16.dp),
-            )
-        }
-
         // Multi-select bottom action bar
         if (selectionMode) {
             MxMultiSelectBottomBar(
@@ -866,7 +917,7 @@ private fun VideoScreen(
                     selectionMode = false
                     selectedIds = emptySet()
                 },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = bottomChrome + 8.dp),
+                modifier = Modifier.padding(bottom = 8.dp),
             )
         }
     }
@@ -962,37 +1013,117 @@ private fun PlaylistsScreen(
 
 /** Single-select filter row; the selection survives configuration changes. */
 @Composable
-private fun FilterChipRow(options: List<Pair<String, () -> Unit>>) {
+private fun FilterChipRow(options: List<Pair<String, () -> Unit>>, shortcut: (@Composable () -> Unit)? = null) {
     var selected by rememberSaveable { mutableStateOf(options.first().first) }
     LazyRow(
         Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        items(options, key = { it.first }) { (label, action) ->
-            FilterChip(
-                selected = selected == label,
-                onClick = {
-                    selected = label
-                    action()
-                },
-                label = { Text(label) },
-            )
+        // Keep the first visible key stable when recent playback arrives asynchronously.
+        options.forEachIndexed { index, (label, action) ->
+            item(key = label) {
+                FilterChip(
+                    selected = selected == label,
+                    onClick = {
+                        selected = label
+                        action()
+                    },
+                    label = { Text(label) },
+                )
+            }
+            if (index == 0 && shortcut != null) item(key = "resume") { shortcut() }
         }
     }
 }
 
 @Composable
-private fun LibraryViewToggle(viewMode: LibraryViewMode, onChange: (LibraryViewMode) -> Unit) {
-    Row {
-        IconButton(
-            onClick = { onChange(LibraryViewMode.LIST) },
-            enabled = viewMode != LibraryViewMode.LIST,
-        ) { Icon(Icons.AutoMirrored.Outlined.List, "List view") }
-        IconButton(
-            onClick = { onChange(LibraryViewMode.GRID) },
-            enabled = viewMode != LibraryViewMode.GRID,
-        ) { Icon(Icons.Outlined.GridView, "Grid view") }
+private fun LibraryViewToggle(viewMode: LibraryViewMode?, onChange: (LibraryViewMode) -> Unit) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            listOf(LibraryViewMode.LIST, LibraryViewMode.GRID).forEach { mode ->
+                val active = mode == viewMode
+                val list = mode == LibraryViewMode.LIST
+                Surface(
+                    onClick = { onChange(mode) },
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    modifier = Modifier.size(width = 38.dp, height = 32.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            if (list) Icons.AutoMirrored.Outlined.List else Icons.Outlined.GridView,
+                            if (list) "List view" else "Grid view",
+                            tint = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VideoViewSegmentedToggle(
+    cinemaWallMode: Boolean,
+    viewMode: LibraryViewMode,
+    onSelectPosters: () -> Unit,
+    onSelectViewMode: (LibraryViewMode) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    ) {
+        Row(Modifier.padding(3.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            val segments = listOf(
+                Triple(cinemaWallMode, Icons.Outlined.ViewCarousel, "Poster wall" to onSelectPosters),
+                Triple(!cinemaWallMode && viewMode == LibraryViewMode.LIST, Icons.AutoMirrored.Outlined.List, "List view" to { onSelectViewMode(LibraryViewMode.LIST) }),
+                Triple(!cinemaWallMode && viewMode == LibraryViewMode.GRID, Icons.Outlined.GridView, "Grid view" to { onSelectViewMode(LibraryViewMode.GRID) }),
+            )
+            segments.forEach { (active, icon, labelAction) ->
+                Surface(
+                    onClick = labelAction.second,
+                    shape = RoundedCornerShape(9.dp),
+                    color = if (active) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
+                    modifier = Modifier.size(width = 38.dp, height = 32.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            icon,
+                            labelAction.first,
+                            tint = if (active) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CompactImportButton(onFiles: () -> Unit, onFolder: () -> Unit) {
+    var menuOpen by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menuOpen = true }) {
+            Icon(Icons.Outlined.Add, "Import files or folder")
+        }
+        androidx.compose.material3.DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text("Import files") },
+                leadingIcon = { Icon(Icons.Outlined.Add, null) },
+                onClick = { menuOpen = false; onFiles() },
+            )
+            androidx.compose.material3.DropdownMenuItem(
+                text = { Text("Add folder") },
+                leadingIcon = { Icon(Icons.Outlined.CreateNewFolder, null) },
+                onClick = { menuOpen = false; onFolder() },
+            )
+        }
     }
 }
 
@@ -1002,7 +1133,8 @@ private fun LibraryChrome(
     viewModel: LibraryViewModel,
     permissions: MediaPermissionPolicy,
     kind: MediaKind,
-    content: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable (onFiles: () -> Unit, onFolder: () -> Unit) -> Unit,
 ) {
     val context = LocalContext.current
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { viewModel.permissionsChanged() }
@@ -1018,47 +1150,35 @@ private fun LibraryChrome(
             viewModel.importFolder(it.toString())
         }
     }
-    Column(Modifier.fillMaxSize()) {
-        if ((kind == MediaKind.AUDIO && state.permissions.audio.name == "DENIED") || (kind == MediaKind.VIDEO && state.permissions.video.name == "DENIED")) {
-            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(18.dp), modifier = Modifier.padding(16.dp)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Library access is optional", style = MaterialTheme.typography.titleMedium)
-                    Text("Allow access to discover shared media, or open individual files and folders with Android's picker.")
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button({
-                            val perms = (if (kind == MediaKind.AUDIO) permissions.audioRequest() else permissions.videoRequest()) + permissions.notificationRequest()
-                            request.launch(perms)
-                        }) { Text("Allow access") }
-                        OutlinedButton({ file.launch(arrayOf("audio/*", "video/*")) }) { Text("Open files") }
-                        OutlinedButton({ folder.launch(null) }) { Text("Add folder") }
-                    }
-                }
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                androidx.compose.material3.FilledTonalButton(
-                    onClick = { file.launch(arrayOf("audio/*", "video/*")) },
-                    modifier = Modifier.semantics { contentDescription = "Import local audio or video files" },
-                ) {
-                    Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Import files")
-                }
-                androidx.compose.material3.FilledTonalButton(
-                    onClick = { folder.launch(null) },
-                    modifier = Modifier.semantics { contentDescription = "Add and scan a folder" },
-                ) {
-                    Icon(Icons.Outlined.CreateNewFolder, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Add folder")
-                }
-            }
+    val denied = (if (kind == MediaKind.AUDIO) state.permissions.audio else state.permissions.video) == dev.vimivo.core.model.MediaPermissionAccess.DENIED
+    var explainAccess by remember { mutableStateOf(false) }
+    if (explainAccess) {
+        AlertDialog(
+            onDismissRequest = { explainAccess = false },
+            title = { Text("Library access is optional") },
+            text = { Text("Allow automatic discovery on this device, or choose individual files and folders without granting library access.") },
+            confirmButton = {
+                TextButton({
+                    explainAccess = false
+                    request.launch(if (kind == MediaKind.AUDIO) permissions.audioRequest() else permissions.videoRequest())
+                }) { Text("Allow access") }
+            },
+            dismissButton = { TextButton({ explainAccess = false }) { Text("Not now") } },
+        )
+    }
+    val openFiles: () -> Unit = { file.launch(arrayOf("audio/*", "video/*")) }
+    val openFolder: () -> Unit = { folder.launch(null) }
+    Column(modifier.fillMaxSize()) {
+        if (denied || (state.items.isEmpty() && state.categories == null)) {
+            LibraryActions(
+                denied = denied,
+                onAllow = { explainAccess = true },
+                onFiles = openFiles,
+                onFolder = openFolder,
+            )
         }
         state.errorMessage?.let { ErrorState(it, viewModel::rescan) }
-        content()
+        content(openFiles, openFolder)
     }
 }
 
@@ -1072,7 +1192,7 @@ private fun CategoryOrMediaList(
 ) {
     when {
         state.isLoading && state.items.isEmpty() && state.categories == null -> LoadingIndicator()
-        state.categories != null -> LazyColumn(contentPadding = aboveBottomChrome()) {
+        state.categories != null -> LazyColumn(contentPadding = PaddingValues(0.dp)) {
             items(state.categories, key = { it.name }) { category ->
                 ListItem(
                     modifier = Modifier.clickable { viewModel.selectCategory(category) },
@@ -1082,10 +1202,12 @@ private fun CategoryOrMediaList(
                 )
             }
         }
-        state.items.isEmpty() -> EmptyState(title = "No music found", detail = "Add a folder, open a file, or grant library access.", action = "Rescan", onAction = viewModel::rescan)
+        state.items.isEmpty() -> Column(Modifier.verticalScroll(rememberScrollState())) {
+            EmptyState(title = "No music found", detail = "Add a folder, open a file, or grant library access.", action = "Rescan", onAction = viewModel::rescan)
+        }
         state.viewMode == LibraryViewMode.GRID -> LazyVerticalGrid(
             columns = GridCells.Adaptive(168.dp),
-            contentPadding = aboveBottomChrome(PaddingValues(16.dp)),
+            contentPadding = PaddingValues(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -1098,7 +1220,7 @@ private fun CategoryOrMediaList(
             }
             if (state.hasMore) item { OutlinedButton(viewModel::loadMore, Modifier.fillMaxWidth()) { Text("Load more") } }
         }
-        else -> LazyColumn(contentPadding = aboveBottomChrome()) {
+        else -> LazyColumn(contentPadding = PaddingValues(0.dp)) {
             items(state.items, key = { it.id.value }) { item ->
                 SongRow(
                     media = item,
@@ -1111,7 +1233,12 @@ private fun CategoryOrMediaList(
                     onFavorite = { viewModel.toggleFavorite(item) },
                     onMore = { onMore(item) },
                 )
-                HorizontalDivider(Modifier.padding(start = 76.dp))
+                if (item.id != state.items.lastOrNull()?.id) {
+                    HorizontalDivider(
+                        Modifier.padding(start = 82.dp, end = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
+                }
             }
             if (state.hasMore) item { OutlinedButton(viewModel::loadMore, Modifier.fillMaxWidth().padding(16.dp)) { Text("Load more") } }
         }
@@ -1134,8 +1261,10 @@ private fun VideoList(
 ) {
     when {
         state.isLoading && state.items.isEmpty() -> LoadingIndicator("Loading videos")
-        state.items.isEmpty() -> EmptyState(Icons.Outlined.VideoLibrary, "No videos found", "Add a folder, open a video, or grant library access.", "Rescan", viewModel::rescan)
-        else -> LazyColumn(contentPadding = aboveBottomChrome(PaddingValues(vertical = 8.dp))) {
+        state.items.isEmpty() -> Column(Modifier.verticalScroll(rememberScrollState())) {
+            EmptyState(Icons.Outlined.VideoLibrary, "No videos found", "Add a folder, open a video, or grant library access.", "Rescan", viewModel::rescan)
+        }
+        else -> LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
             items(state.items, key = { it.id.value }) { item ->
                 MxVideoRow(
                     media = item,
@@ -1159,7 +1288,12 @@ private fun VideoList(
                     },
                     onMore = { onProperties(item) },
                 )
-                HorizontalDivider(Modifier.padding(start = 140.dp))
+                if (item.id != state.items.lastOrNull()?.id) {
+                    HorizontalDivider(
+                        Modifier.padding(start = 144.dp, end = 16.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+                    )
+                }
             }
             if (state.hasMore) item { OutlinedButton(viewModel::loadMore, Modifier.fillMaxWidth().padding(16.dp)) { Text("Load more") } }
         }
@@ -1180,10 +1314,12 @@ private fun VideoGrid(
 ) {
     when {
         state.isLoading && state.items.isEmpty() -> LoadingIndicator("Loading videos")
-        state.items.isEmpty() -> EmptyState(Icons.Outlined.VideoLibrary, "No videos found", "Add a folder, open a video, or grant library access.", "Rescan", viewModel::rescan)
+        state.items.isEmpty() -> Column(Modifier.verticalScroll(rememberScrollState())) {
+            EmptyState(Icons.Outlined.VideoLibrary, "No videos found", "Add a folder, open a video, or grant library access.", "Rescan", viewModel::rescan)
+        }
         else -> LazyVerticalGrid(
             columns = GridCells.Adaptive(200.dp),
-            contentPadding = aboveBottomChrome(PaddingValues(16.dp)),
+            contentPadding = PaddingValues(16.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -1280,7 +1416,7 @@ private fun PlaylistList(playlists: List<Playlist>, viewModel: PlaylistViewModel
     if (playlists.isEmpty()) {
         EmptyState(Icons.AutoMirrored.Outlined.QueueMusic, "No playlists", "Create playlists from your library to see them here.")
     } else {
-        LazyColumn(contentPadding = aboveBottomChrome()) {
+        LazyColumn(contentPadding = PaddingValues(0.dp)) {
             items(playlists, key = Playlist::id) { playlist ->
                 ListItem(
                     modifier = Modifier.clickable { onSelect(playlist) },
@@ -1341,7 +1477,7 @@ private fun PlaylistDetail(
             item { OutlinedButton({ exporter.launch("${playlist.name}.m3u8") }) { Text("Export") } }
             item { OutlinedButton({ viewModel.delete(playlist); onDeleted() }) { Text("Delete") } }
         }
-        LazyColumn(contentPadding = aboveBottomChrome()) {
+        LazyColumn(contentPadding = PaddingValues(0.dp)) {
             items(media, key = { it.id.value }) { item ->
                 val index = media.indexOf(item)
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1521,9 +1657,10 @@ private fun NetworkScreen(
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("Network locations", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).semantics { heading() })
-                OutlinedButton({ addingLocation = true }) { Text("Add NAS / Share") }
+            Text("Network locations", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
+            OutlinedButton({ addingLocation = true }) {
+                Icon(Icons.Outlined.Add, null)
+                Text("Add NAS or share")
             }
             Text("Supports SMB, SFTP, and HTTPS WebDAV. Passwords are encrypted with Android Keystore and never exported.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
@@ -1576,7 +1713,7 @@ private fun NetworkScreen(
                 value = state.url,
                 onValueChange = viewModel::setUrl,
                 modifier = Modifier.fillMaxWidth(),
-                placeholder = { Text("https://example.com/video.m3u8") },
+                placeholder = { Text("Stream URL") },
                 leadingIcon = { Icon(Icons.Outlined.Link, null) },
                 trailingIcon = if (state.url.isNotEmpty()) ({ IconButton({ viewModel.setUrl("") }) { Icon(Icons.Outlined.Close, "Clear address") } }) else null,
                 singleLine = true,
@@ -1587,7 +1724,7 @@ private fun NetworkScreen(
                 ),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { if (state.url.isNotBlank()) viewModel.open() }),
             )
-            Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button({ viewModel.open() }, enabled = state.url.isNotBlank()) { Text("Play stream") }
                 OutlinedButton({
                     val clipboard = context.getSystemService(ClipboardManager::class.java)
@@ -1596,11 +1733,12 @@ private fun NetworkScreen(
             }
             state.errorMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-        if (state.currentUrl != null) {
+        val activeStreamUrl = state.currentUrl
+        if (activeStreamUrl != null) {
             item {
                 Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surfaceContainer) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(state.currentUrl!!, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(activeStreamUrl, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(
                             buildString {
                                 append(state.status.name.lowercase().replaceFirstChar(Char::uppercase))
@@ -1740,6 +1878,7 @@ private fun SettingsScreen(
     val operations by viewModel.operations.collectAsState()
     val audio by viewModel.audio.collectAsState()
     val context = LocalContext.current
+    var gestures by rememberSaveable { mutableStateOf(false) }
     var appearance by remember { mutableStateOf(false) }
     var confirmAction by remember { mutableStateOf<String?>(null) }
     var confirmationText by remember { mutableStateOf("") }
@@ -1756,194 +1895,260 @@ private fun SettingsScreen(
     val version = remember {
         context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
     }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = aboveBottomChrome(PaddingValues(bottom = 32.dp))) {
-        operations.message?.let { message ->
-            item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
-                ) {
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(message, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
-                        IconButton(viewModel::clearMessage) { Icon(Icons.Outlined.Close, "Dismiss") }
-                    }
-                }
+    val sections = listOf(
+        R.string.settings_appearance,
+        R.string.settings_music,
+        R.string.settings_video,
+        R.string.settings_audio,
+        R.string.settings_subtitles,
+        R.string.settings_library,
+        R.string.settings_network,
+        R.string.settings_privacy,
+        R.string.settings_backup,
+        R.string.settings_about,
+    )
+    var category by rememberSaveable { mutableStateOf<Int?>(null) }
+    BackHandler(enabled = category != null) { category = null }
+    Column(Modifier.fillMaxSize()) {
+        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { FilterChip(selected = category == null, onClick = { category = null }, label = { Text("All") }) }
+            items(sections) { section ->
+                FilterChip(
+                    selected = section == category,
+                    onClick = { category = if (category == section) null else section },
+                    label = { Text(stringResource(section)) },
+                )
             }
         }
-        item { SectionTitle(stringResource(R.string.settings_appearance)) }
-        item {
-            val langLabel = when (settings.appLanguage) {
-                "en" -> "English"
-                "bn" -> "বাংলা"
-                else -> stringResource(R.string.system_default)
-            }
-            SettingsRow(
-                Icons.Outlined.Info,
-                "Language / ভাষা",
-                langLabel,
-                onClick = {
-                    val next = when (settings.appLanguage) {
-                        "system" -> "en"
-                        "en" -> "bn"
-                        else -> "system"
-                    }
-                    viewModel.setAppLanguage(next)
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
-                        val localeManager = context.getSystemService(android.app.LocaleManager::class.java)
-                        localeManager?.applicationLocales = if (next == "system") {
-                            android.os.LocaleList.getEmptyLocaleList()
-                        } else {
-                            android.os.LocaleList.forLanguageTags(next)
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        LaunchedEffect(category) { list.scrollToItem(0) }
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
+            operations.message?.let { message ->
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+                    ) {
+                        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(message, color = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.weight(1f))
+                            IconButton(viewModel::clearMessage) { Icon(Icons.Outlined.Close, "Dismiss") }
                         }
                     }
-                },
-            )
-        }
-        item { SettingsRow(Icons.Outlined.Palette, stringResource(R.string.theme), settingLabel(settings.themeMode), onClick = { appearance = true }) }
-        item { SettingsRow(Icons.Outlined.Palette, stringResource(R.string.accent_color), settingLabel(settings.accentColor), onClick = { viewModel.setAccentColor(settings.accentColor.next()) }) }
-        item { SettingsRow(Icons.Outlined.DarkMode, stringResource(R.string.dynamic_color), checked = settings.dynamicColor) { viewModel.setDynamicColor(!settings.dynamicColor) } }
-        item { SettingsRow(Icons.Outlined.Palette, stringResource(R.string.artwork_accents), checked = settings.artworkBasedAccents) { viewModel.setArtworkAccents(!settings.artworkBasedAccents) } }
-        item { SettingsRow(Icons.Outlined.Palette, stringResource(R.string.reduce_animations), checked = settings.reduceAnimations) { viewModel.setReduceAnimations(!settings.reduceAnimations) } }
-        item { SettingsRow(Icons.Outlined.Palette, stringResource(R.string.reduce_transparency), checked = settings.reduceTransparency) { viewModel.setReduceTransparency(!settings.reduceTransparency) } }
-        item { SettingsRow(Icons.Outlined.Palette, stringResource(R.string.high_contrast), checked = settings.highContrast) { viewModel.setHighContrast(!settings.highContrast) } }
-        item { SettingsRow(Icons.Outlined.Palette, stringResource(R.string.larger_targets), checked = settings.largerTouchTargets) { viewModel.setLargerTouchTargets(!settings.largerTouchTargets) } }
-
-        item { SectionTitle(stringResource(R.string.settings_music)) }
-        item { SettingsRow(Icons.Outlined.Shuffle, stringResource(R.string.shuffle_behavior), settingLabel(settings.shuffleBehavior), onClick = { viewModel.setShuffleBehavior(settings.shuffleBehavior.next()) }) }
-        item { SettingsRow(Icons.Outlined.Repeat, stringResource(R.string.repeat_behavior), settingLabel(settings.repeatBehavior), onClick = { viewModel.setRepeatBehavior(settings.repeatBehavior.next()) }) }
-        item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.resume_behavior), settingLabel(settings.musicResumeBehavior), onClick = { viewModel.setMusicResume(settings.musicResumeBehavior.next()) }) }
-        item { SettingsRow(Icons.AutoMirrored.Outlined.List, stringResource(R.string.default_sort), settingLabel(settings.defaultLibrarySort), onClick = { viewModel.setDefaultSort(settings.defaultLibrarySort.next()) }) }
-        item { SettingsRow(Icons.AutoMirrored.Outlined.QueueMusic, stringResource(R.string.queue_restoration), checked = settings.restoreQueue) { viewModel.setQueueRestoration(!settings.restoreQueue) } }
-
-        item { SectionTitle(stringResource(R.string.settings_video)) }
-        item { SettingsRow(Icons.Outlined.VideoLibrary, stringResource(R.string.default_speed), "${settings.defaultVideoSpeed}×", onClick = { viewModel.setDefaultVideoSpeed(nextSpeed(settings.defaultVideoSpeed)) }) }
-        item { SettingsRow(Icons.Outlined.SkipNext, stringResource(R.string.double_tap_seek), "${settings.doubleTapSeekSeconds} s", onClick = { viewModel.setDoubleTapSeekSeconds(nextSeek(settings.doubleTapSeekSeconds)) }) }
-        item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.auto_rotation), settingLabel(settings.videoRotationBehavior), onClick = { viewModel.setVideoRotation(settings.videoRotationBehavior.next()) }) }
-        item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.resume_behavior), settingLabel(settings.videoResumeBehavior), onClick = { viewModel.setVideoResume(settings.videoResumeBehavior.next()) }) }
-        item { SettingsRow(Icons.Outlined.VideoLibrary, stringResource(R.string.aspect_ratio), settingLabel(settings.videoAspectPreference), onClick = { viewModel.setVideoAspect(settings.videoAspectPreference.next()) }) }
-        item { SettingsRow(Icons.Outlined.Settings, stringResource(R.string.decoder), settingLabel(settings.decoderPreference), onClick = { viewModel.setDecoder(settings.decoderPreference.next()) }) }
-        item {
-            Text(stringResource(R.string.gesture_sensitivity), Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
-            Slider(settings.videoGestureSensitivity, viewModel::setVideoGestureSensitivity, valueRange = 0.5f..2f, modifier = Modifier.padding(horizontal = 20.dp))
-        }
-
-        item { SectionTitle(stringResource(R.string.settings_audio)) }
-        item { EditableLanguageRow(stringResource(R.string.preferred_audio_language), settings.preferredAudioLanguage, viewModel::setPreferredAudioLanguage) }
-        item { SettingsRow(Icons.Outlined.MusicNote, stringResource(R.string.audio_delay), "${settings.audioDelayMillis} ms", onClick = { viewModel.setAudioDelay(nextDelay(settings.audioDelayMillis)) }) }
-        if (audio.capabilities.graphicEqualizer) {
-            item {
-                SettingsRow(
-                    Icons.Outlined.MusicNote,
-                    stringResource(R.string.equalizer),
-                    audio.route.name.lowercase().replace('_', ' '),
-                    checked = settings.audioEnhancements.enabled,
-                ) { viewModel.setAudioEnhancements(settings.audioEnhancements.copy(enabled = !settings.audioEnhancements.enabled)) }
-            }
-            item {
-                SettingsRow(
-                    Icons.Outlined.MusicNote,
-                    stringResource(R.string.equalizer_preset),
-                    settings.audioEnhancements.preset.name.lowercase().replace('_', ' '),
-                    onClick = {
-                        viewModel.setAudioEnhancements(
-                            settings.audioEnhancements.copy(preset = settings.audioEnhancements.preset.next()),
-                        )
-                    },
-                )
-            }
-            if (audio.capabilities.bassEnhancement) item {
-                AudioSlider(stringResource(R.string.bass_enhancement), settings.audioEnhancements.bassStrength, 0f..1f) {
-                    viewModel.setAudioEnhancements(settings.audioEnhancements.copy(bassStrength = it))
                 }
             }
-            if (audio.capabilities.trebleAdjustment) item {
-                AudioSlider(stringResource(R.string.treble), settings.audioEnhancements.trebleGainDb, -6f..6f) {
-                    viewModel.setAudioEnhancements(settings.audioEnhancements.copy(trebleGainDb = it))
+            if (category == null || category == R.string.settings_appearance) {
+                item { SectionTitle(stringResource(R.string.settings_appearance)) }
+                item {
+                    val langLabel = when (settings.appLanguage) {
+                        "en" -> "English"
+                        "bn" -> "বাংলা"
+                        else -> stringResource(R.string.system_default)
+                    }
+                    SettingsRow(
+                        Icons.Outlined.Language,
+                        "Language / ভাষা",
+                        langLabel,
+                        onClick = {
+                            val next = when (settings.appLanguage) {
+                                "system" -> "en"
+                                "en" -> "bn"
+                                else -> "system"
+                            }
+                            viewModel.setAppLanguage(next)
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                                val localeManager = context.getSystemService(android.app.LocaleManager::class.java)
+                                localeManager?.applicationLocales = if (next == "system") {
+                                    android.os.LocaleList.getEmptyLocaleList()
+                                } else {
+                                    android.os.LocaleList.forLanguageTags(next)
+                                }
+                            }
+                        },
+                    )
                 }
+                item { SettingsRow(Icons.Outlined.DarkMode, stringResource(R.string.theme), settingLabel(settings.themeMode), onClick = { appearance = true }) }
+                item { SettingsRow(Icons.Outlined.Palette, stringResource(R.string.accent_color), settingLabel(settings.accentColor), onClick = { viewModel.setAccentColor(settings.accentColor.next()) }) }
+                item { SettingsRow(Icons.Outlined.AutoAwesome, stringResource(R.string.dynamic_color), checked = settings.dynamicColor) { viewModel.setDynamicColor(!settings.dynamicColor) } }
+                item { SettingsRow(Icons.Outlined.ColorLens, stringResource(R.string.artwork_accents), checked = settings.artworkBasedAccents) { viewModel.setArtworkAccents(!settings.artworkBasedAccents) } }
+                item { SettingsRow(Icons.Outlined.Animation, stringResource(R.string.reduce_animations), checked = settings.reduceAnimations) { viewModel.setReduceAnimations(!settings.reduceAnimations) } }
+                item { SettingsRow(Icons.Outlined.BlurOff, stringResource(R.string.reduce_transparency), checked = settings.reduceTransparency) { viewModel.setReduceTransparency(!settings.reduceTransparency) } }
+                item { SettingsRow(Icons.Outlined.Contrast, stringResource(R.string.high_contrast), checked = settings.highContrast) { viewModel.setHighContrast(!settings.highContrast) } }
+                item { SettingsRow(Icons.Outlined.TouchApp, stringResource(R.string.larger_targets), checked = settings.largerTouchTargets) { viewModel.setLargerTouchTargets(!settings.largerTouchTargets) } }
             }
-            if (audio.capabilities.attenuatingPreamp) item {
-                AudioSlider(stringResource(R.string.preamp), settings.audioEnhancements.preampDb, -12f..0f) {
-                    viewModel.setAudioEnhancements(settings.audioEnhancements.copy(preampDb = it))
-                }
+            if (category == null || category == R.string.settings_music) {
+                item { SectionTitle(stringResource(R.string.settings_music)) }
+                item { SettingsRow(Icons.Outlined.Shuffle, stringResource(R.string.shuffle_behavior), settingLabel(settings.shuffleBehavior), onClick = { viewModel.setShuffleBehavior(settings.shuffleBehavior.next()) }) }
+                item { SettingsRow(Icons.Outlined.Repeat, stringResource(R.string.repeat_behavior), settingLabel(settings.repeatBehavior), onClick = { viewModel.setRepeatBehavior(settings.repeatBehavior.next()) }) }
+                item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.resume_behavior), settingLabel(settings.musicResumeBehavior), onClick = { viewModel.setMusicResume(settings.musicResumeBehavior.next()) }) }
+                item { SettingsRow(Icons.AutoMirrored.Outlined.List, stringResource(R.string.default_sort), settingLabel(settings.defaultLibrarySort), onClick = { viewModel.setDefaultSort(settings.defaultLibrarySort.next()) }) }
+                item { SettingsRow(Icons.AutoMirrored.Outlined.QueueMusic, stringResource(R.string.queue_restoration), checked = settings.restoreQueue) { viewModel.setQueueRestoration(!settings.restoreQueue) } }
             }
-            if (audio.capabilities.replayGain) item {
-                SettingsRow(
-                    Icons.Outlined.MusicNote,
-                    stringResource(R.string.replay_gain),
-                    settings.audioEnhancements.replayGainMode.name.lowercase(),
-                    onClick = {
-                        viewModel.setAudioEnhancements(
-                            settings.audioEnhancements.copy(replayGainMode = settings.audioEnhancements.replayGainMode.next()),
-                        )
-                    },
-                )
+            if (category == null || category == R.string.settings_video) {
+                item { SectionTitle(stringResource(R.string.settings_video)) }
+                item { SettingsRow(Icons.Outlined.Speed, stringResource(R.string.default_speed), "${settings.defaultVideoSpeed}×", onClick = { viewModel.setDefaultVideoSpeed(nextSpeed(settings.defaultVideoSpeed)) }) }
+                item { SettingsRow(Icons.Outlined.TouchApp, stringResource(R.string.player_gesture_controls), onClick = { gestures = true }) }
+                item { SettingsRow(Icons.Outlined.ScreenRotation, stringResource(R.string.auto_rotation), settingLabel(settings.videoRotationBehavior), onClick = { viewModel.setVideoRotation(settings.videoRotationBehavior.next()) }) }
+                item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.resume_behavior), settingLabel(settings.videoResumeBehavior), onClick = { viewModel.setVideoResume(settings.videoResumeBehavior.next()) }) }
+                item { SettingsRow(Icons.Outlined.AspectRatio, stringResource(R.string.aspect_ratio), settingLabel(settings.videoAspectPreference), onClick = { viewModel.setVideoAspect(settings.videoAspectPreference.next()) }) }
+                item { SettingsRow(Icons.Outlined.Memory, stringResource(R.string.decoder), settingLabel(settings.decoderPreference), onClick = { viewModel.setDecoder(settings.decoderPreference.next()) }) }
+
             }
-            if (settings.audioEnhancements.preset == dev.vimivo.playback.EqualizerPreset.CUSTOM) {
-                audio.availableBandsHz.forEach { frequency ->
+            if (category == null || category == R.string.settings_audio) {
+                item { SectionTitle(stringResource(R.string.settings_audio)) }
+                item { EditableLanguageRow(stringResource(R.string.preferred_audio_language), settings.preferredAudioLanguage, viewModel::setPreferredAudioLanguage) }
+                item { SettingsRow(Icons.Outlined.Timer, stringResource(R.string.audio_delay), "${settings.audioDelayMillis} ms", onClick = { viewModel.setAudioDelay(nextDelay(settings.audioDelayMillis)) }) }
+                if (audio.capabilities.graphicEqualizer) {
                     item {
-                        val current = settings.audioEnhancements.bands.minByOrNull {
-                            kotlin.math.abs(it.centerFrequencyHz - frequency)
-                        }?.gainDb ?: 0f
-                        AudioSlider("${frequency} Hz", current, audio.minimumBandGainDb..audio.maximumBandGainDb) { gain ->
-                            val bands = settings.audioEnhancements.bands.filterNot { it.centerFrequencyHz == frequency } +
-                                dev.vimivo.playback.EqualizerBand(frequency, gain)
-                            viewModel.setAudioEnhancements(settings.audioEnhancements.copy(bands = bands))
+                        SettingsRow(
+                            Icons.Outlined.GraphicEq,
+                            stringResource(R.string.equalizer),
+                            audio.route.name.lowercase().replace('_', ' '),
+                            checked = settings.audioEnhancements.enabled,
+                        ) { viewModel.setAudioEnhancements(settings.audioEnhancements.copy(enabled = !settings.audioEnhancements.enabled)) }
+                    }
+                    item {
+                        SettingsRow(
+                            Icons.Outlined.Headphones,
+                            stringResource(R.string.per_device_auto_eq),
+                            "Remember EQ for Bluetooth, headphones & speaker",
+                            checked = settings.deviceAudioProfiles.autoSwitchEnabled,
+                        ) { viewModel.setPerDeviceAutoEq(!settings.deviceAudioProfiles.autoSwitchEnabled) }
+                    }
+                    item {
+                        SettingsRow(
+                            Icons.Outlined.Tune,
+                            stringResource(R.string.equalizer_preset),
+                            settings.audioEnhancements.preset.name.lowercase().replace('_', ' '),
+                            onClick = {
+                                viewModel.setAudioEnhancements(
+                                    settings.audioEnhancements.copy(preset = settings.audioEnhancements.preset.next()),
+                                )
+                            },
+                        )
+                    }
+                    if (audio.capabilities.bassEnhancement) item {
+                        AudioSlider(stringResource(R.string.bass_enhancement), settings.audioEnhancements.bassStrength, 0f..1f) {
+                            viewModel.setAudioEnhancements(settings.audioEnhancements.copy(bassStrength = it))
                         }
                     }
+                    if (audio.capabilities.trebleAdjustment) item {
+                        AudioSlider(stringResource(R.string.treble), settings.audioEnhancements.trebleGainDb, -6f..6f) {
+                            viewModel.setAudioEnhancements(settings.audioEnhancements.copy(trebleGainDb = it))
+                        }
+                    }
+                    if (audio.capabilities.attenuatingPreamp) item {
+                        AudioSlider(stringResource(R.string.preamp), settings.audioEnhancements.preampDb, -12f..0f) {
+                            viewModel.setAudioEnhancements(settings.audioEnhancements.copy(preampDb = it))
+                        }
+                    }
+                    if (audio.capabilities.replayGain) item {
+                        SettingsRow(
+                            Icons.AutoMirrored.Outlined.VolumeUp,
+                            stringResource(R.string.replay_gain),
+                            settings.audioEnhancements.replayGainMode.name.lowercase(),
+                            onClick = {
+                                viewModel.setAudioEnhancements(
+                                    settings.audioEnhancements.copy(replayGainMode = settings.audioEnhancements.replayGainMode.next()),
+                                )
+                            },
+                        )
+                    }
+                    if (settings.audioEnhancements.preset == dev.vimivo.playback.EqualizerPreset.CUSTOM) {
+                        audio.availableBandsHz.forEach { frequency ->
+                            item {
+                                val current = settings.audioEnhancements.bands.minByOrNull {
+                                    kotlin.math.abs(it.centerFrequencyHz - frequency)
+                                }?.gainDb ?: 0f
+                                AudioSlider("${frequency} Hz", current, audio.minimumBandGainDb..audio.maximumBandGainDb) { gain ->
+                                    val bands = settings.audioEnhancements.bands.filterNot { it.centerFrequencyHz == frequency } +
+                                        dev.vimivo.playback.EqualizerBand(frequency, gain)
+                                    viewModel.setAudioEnhancements(settings.audioEnhancements.copy(bands = bands))
+                                }
+                            }
+                        }
+                    }
+                    audio.message?.let { message -> item { Text(message, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) } }
+                } else {
+                    item { Text(audio.capabilities.limitation, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                }
+                item { SettingsRow(Icons.Outlined.HeadsetOff, "Pause on headset unplug", checked = settings.pauseOnHeadsetUnplug) { viewModel.setPauseOnHeadsetUnplug(!settings.pauseOnHeadsetUnplug) } }
+                item { SettingsRow(Icons.Outlined.HeadsetMic, "Resume on headset reconnect", checked = settings.resumeOnHeadsetReconnect) { viewModel.setResumeOnHeadsetReconnect(!settings.resumeOnHeadsetReconnect) } }
+                item { SettingsRow(Icons.Outlined.GraphicEq, stringResource(R.string.audio_visualizer), checked = settings.audioVisualizerEnabled) { viewModel.setAudioVisualizer(!settings.audioVisualizerEnabled) } }
+            }
+            if (category == null || category == R.string.settings_subtitles) {
+                item { SectionTitle(stringResource(R.string.settings_subtitles)) }
+                item { SettingsRow(Icons.Outlined.Subtitles, stringResource(R.string.subtitles_enabled), checked = settings.subtitlesEnabled) { viewModel.setSubtitlesEnabled(!settings.subtitlesEnabled) } }
+                item { EditableLanguageRow(stringResource(R.string.preferred_subtitle_language), settings.preferredSubtitleLanguage, viewModel::setPreferredSubtitleLanguage) }
+                item { SettingsRow(Icons.Outlined.FormatSize, stringResource(R.string.subtitle_size), "${settings.subtitleAppearance.textSizeSp.toInt()} sp", onClick = { viewModel.setSubtitleAppearance(settings.subtitleAppearance.copy(textSizeSp = nextSubtitleSize(settings.subtitleAppearance.textSizeSp))) }) }
+                item { SettingsRow(Icons.Outlined.VerticalAlignBottom, stringResource(R.string.subtitle_position), "${(settings.subtitleAppearance.positionFraction * 100).toInt()}%", onClick = { viewModel.setSubtitleAppearance(settings.subtitleAppearance.copy(positionFraction = nextSubtitlePosition(settings.subtitleAppearance.positionFraction))) }) }
+                item { SettingsRow(Icons.Outlined.FormatColorText, stringResource(R.string.subtitle_style), settingLabel(settings.subtitleAppearance.edgeStyle), onClick = { viewModel.setSubtitleAppearance(settings.subtitleAppearance.copy(edgeStyle = settings.subtitleAppearance.edgeStyle.next())) }) }
+            }
+            if (category == null || category == R.string.settings_library) {
+                item { SectionTitle(stringResource(R.string.settings_library)) }
+                item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.rescan_library), onClick = viewModel::rescan) }
+                item { SettingsRow(Icons.Outlined.Folder, stringResource(R.string.folder_exclusions), "${operations.exclusions.size}", onClick = { exclusionDialog = true }) }
+                operations.exclusions.forEach { path -> item { SettingsRow(Icons.Outlined.Folder, path, stringResource(R.string.remove), onClick = { viewModel.includeFolder(path) }) } }
+                item { SettingsRow(Icons.Outlined.VisibilityOff, stringResource(R.string.hidden_media), settingLabel(settings.hiddenMediaBehavior), onClick = { viewModel.setHiddenMedia(settings.hiddenMediaBehavior.next()) }) }
+                item { SettingsRow(Icons.Outlined.Delete, stringResource(R.string.clear_thumbnails), onClick = viewModel::clearArtworkCache) }
+                item { SettingsRow(Icons.Outlined.Delete, stringResource(R.string.clean_missing), onClick = { confirmAction = "missing" }) }
+            }
+            if (category == null || category == R.string.settings_network) {
+                item { SectionTitle(stringResource(R.string.settings_network)) }
+                item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.auto_reconnect), checked = settings.autoReconnectStreams) { viewModel.setAutoReconnect(!settings.autoReconnectStreams) } }
+            }
+            if (category == null || category == R.string.settings_privacy) {
+                item { SectionTitle(stringResource(R.string.settings_privacy)) }
+                item {
+                    SettingsRow(Icons.Outlined.Notifications, "Notification settings", "Manage Vimivo notifications in Android") {
+                        context.startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName))
+                    }
+                }
+                item { Text(stringResource(R.string.privacy_summary), Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { SettingsRow(Icons.Outlined.Delete, stringResource(R.string.clear_history), onClick = { confirmAction = "history" }) }
+                item { SettingsRow(Icons.Outlined.Delete, stringResource(R.string.clear_streams), onClick = { confirmAction = "streams" }) }
+                item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.reset_settings), onClick = { confirmAction = "reset" }) }
+                item { SettingsRow(Icons.Outlined.Delete, stringResource(R.string.clear_app_data), onClick = { confirmAction = "data" }) }
+            }
+            if (category == null || category == R.string.settings_backup) {
+                item { SectionTitle(stringResource(R.string.settings_backup)) }
+                item { Text(stringResource(R.string.backup_detail), Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                item { SettingsRow(Icons.Outlined.Share, stringResource(R.string.export_backup), onClick = { exportBackup.launch("vimivo-backup.json") }) }
+                item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.restore_backup), onClick = { restoreBackup.launch(arrayOf("application/json", "text/plain")) }) }
+            }
+            if (category == null || category == R.string.settings_about) {
+                item { SectionTitle(stringResource(R.string.settings_about)) }
+                item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.app_version), version) }
+                item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.developer), stringResource(R.string.developer_value)) }
+                item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.licenses), onClick = { noticesVisible = true }) }
+                item { SettingsRow(Icons.Outlined.Link, stringResource(R.string.privacy_policy), onClick = { context.openUrl("https://github.com/Vimivo/Player/blob/main/docs/PRIVACY.md") }) }
+                item { SettingsRow(Icons.Outlined.Link, stringResource(R.string.project_website), "github.com/Vimivo/Player", onClick = { context.openUrl("https://github.com/Vimivo/Player") }) }
+                item {
+                    SettingsRow(
+                        Icons.Outlined.Info,
+                        "Help & Community Feedback",
+                        "Report playback defects, suggest features, or export safe diagnostics",
+                        onClick = { feedbackVisible = true },
+                    )
                 }
             }
-            audio.message?.let { message -> item { Text(message, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) } }
-        } else {
-            item { Text(audio.capabilities.limitation, Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
-        item { SettingsRow(Icons.Outlined.MusicNote, stringResource(R.string.audio_visualizer), checked = settings.audioVisualizerEnabled) { viewModel.setAudioVisualizer(!settings.audioVisualizerEnabled) } }
-
-        item { SectionTitle(stringResource(R.string.settings_subtitles)) }
-        item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.subtitles_enabled), checked = settings.subtitlesEnabled) { viewModel.setSubtitlesEnabled(!settings.subtitlesEnabled) } }
-        item { EditableLanguageRow(stringResource(R.string.preferred_subtitle_language), settings.preferredSubtitleLanguage, viewModel::setPreferredSubtitleLanguage) }
-        item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.subtitle_size), "${settings.subtitleAppearance.textSizeSp.toInt()} sp", onClick = { viewModel.setSubtitleAppearance(settings.subtitleAppearance.copy(textSizeSp = nextSubtitleSize(settings.subtitleAppearance.textSizeSp))) }) }
-        item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.subtitle_position), "${(settings.subtitleAppearance.positionFraction * 100).toInt()}%", onClick = { viewModel.setSubtitleAppearance(settings.subtitleAppearance.copy(positionFraction = nextSubtitlePosition(settings.subtitleAppearance.positionFraction))) }) }
-        item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.subtitle_style), settingLabel(settings.subtitleAppearance.edgeStyle), onClick = { viewModel.setSubtitleAppearance(settings.subtitleAppearance.copy(edgeStyle = settings.subtitleAppearance.edgeStyle.next())) }) }
-
-        item { SectionTitle(stringResource(R.string.settings_library)) }
-        item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.rescan_library), onClick = viewModel::rescan) }
-        item { SettingsRow(Icons.Outlined.Folder, stringResource(R.string.folder_exclusions), "${operations.exclusions.size}", onClick = { exclusionDialog = true }) }
-        operations.exclusions.forEach { path -> item { SettingsRow(Icons.Outlined.Folder, path, stringResource(R.string.remove), onClick = { viewModel.includeFolder(path) }) } }
-        item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.hidden_media), settingLabel(settings.hiddenMediaBehavior), onClick = { viewModel.setHiddenMedia(settings.hiddenMediaBehavior.next()) }) }
-        item { SettingsRow(Icons.Outlined.Delete, stringResource(R.string.clear_thumbnails), onClick = viewModel::clearArtworkCache) }
-        item { SettingsRow(Icons.Outlined.Delete, stringResource(R.string.clean_missing), onClick = { confirmAction = "missing" }) }
-
-        item { SectionTitle(stringResource(R.string.settings_network)) }
-        item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.auto_reconnect), checked = settings.autoReconnectStreams) { viewModel.setAutoReconnect(!settings.autoReconnectStreams) } }
-
-        item { SectionTitle(stringResource(R.string.settings_privacy)) }
-        item { Text(stringResource(R.string.privacy_summary), Modifier.padding(20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        item { SettingsRow(Icons.Outlined.Delete, stringResource(R.string.clear_history), onClick = { confirmAction = "history" }) }
-        item { SettingsRow(Icons.Outlined.Delete, stringResource(R.string.clear_streams), onClick = { confirmAction = "streams" }) }
-        item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.reset_settings), onClick = { confirmAction = "reset" }) }
-        item { SettingsRow(Icons.Outlined.Delete, stringResource(R.string.clear_app_data), onClick = { confirmAction = "data" }) }
-
-        item { SectionTitle(stringResource(R.string.settings_backup)) }
-        item { Text(stringResource(R.string.backup_detail), Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        item { SettingsRow(Icons.Outlined.Share, stringResource(R.string.export_backup), onClick = { exportBackup.launch("vimivo-backup.json") }) }
-        item { SettingsRow(Icons.Outlined.Refresh, stringResource(R.string.restore_backup), onClick = { restoreBackup.launch(arrayOf("application/json", "text/plain")) }) }
-
-        item { SectionTitle(stringResource(R.string.settings_about)) }
-        item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.app_version), version) }
-        item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.developer), stringResource(R.string.developer_value)) }
-        item { SettingsRow(Icons.Outlined.Info, stringResource(R.string.licenses), onClick = { noticesVisible = true }) }
-        item { SettingsRow(Icons.Outlined.Link, stringResource(R.string.privacy_policy), onClick = { context.openUrl("https://github.com/Vimivo/Player/blob/main/docs/PRIVACY.md") }) }
-        item { SettingsRow(Icons.Outlined.Link, stringResource(R.string.project_website), "github.com/Vimivo/Player", onClick = { context.openUrl("https://github.com/Vimivo/Player") }) }
-        item {
-            SettingsRow(
-                Icons.Outlined.Info,
-                "Help & Community Feedback",
-                "Report playback defects, suggest features, or export safe diagnostics",
-                onClick = { feedbackVisible = true },
-            )
-        }
-        operations.message?.let { message -> item { Text(message, Modifier.padding(20.dp), color = MaterialTheme.colorScheme.primary) } }
+    }
+    if (gestures) BottomSheet({ gestures = false }) {
+        SectionTitle(stringResource(R.string.player_gesture_controls))
+        SettingsRow(Icons.Outlined.PlayArrow, stringResource(R.string.player_double_tap_play), checked = settings.doubleTapPlayEnabled) { viewModel.setDoubleTapPlayEnabled(!settings.doubleTapPlayEnabled) }
+        SettingsRow(Icons.Outlined.SkipNext, stringResource(R.string.player_double_tap_sides), checked = settings.doubleTapSeekEnabled) { viewModel.setDoubleTapSeekEnabled(!settings.doubleTapSeekEnabled) }
+        if (settings.doubleTapSeekEnabled) SettingsRow(Icons.Outlined.SkipNext, stringResource(R.string.double_tap_seek), "${settings.doubleTapSeekSeconds} s", onClick = { viewModel.setDoubleTapSeekSeconds(nextSeek(settings.doubleTapSeekSeconds)) })
+        SettingsRow(Icons.Outlined.Speed, stringResource(R.string.player_swipe_speed), checked = settings.gestureSpeedEnabled) { viewModel.setGestureSpeedEnabled(!settings.gestureSpeedEnabled) }
+        SettingsRow(Icons.Outlined.FastForward, stringResource(R.string.player_hold_speed), checked = settings.holdSpeedEnabled) { viewModel.setHoldSpeedEnabled(!settings.holdSpeedEnabled) }
+        SettingsRow(Icons.Outlined.SwapHoriz, stringResource(R.string.player_swipe_seek), checked = settings.gestureSeekEnabled) { viewModel.setGestureSeekEnabled(!settings.gestureSeekEnabled) }
+        SettingsRow(Icons.Outlined.LightMode, stringResource(R.string.player_swipe_brightness), stringResource(if (settings.swapVolumeBrightnessSides) R.string.player_right_side else R.string.player_left_side), checked = settings.gestureBrightnessEnabled) { viewModel.setGestureBrightnessEnabled(!settings.gestureBrightnessEnabled) }
+        SettingsRow(Icons.AutoMirrored.Outlined.VolumeUp, stringResource(R.string.player_swipe_volume), stringResource(if (settings.swapVolumeBrightnessSides) R.string.player_left_side else R.string.player_right_side), checked = settings.gestureVolumeEnabled) { viewModel.setGestureVolumeEnabled(!settings.gestureVolumeEnabled) }
+        SettingsRow(Icons.Outlined.ZoomIn, stringResource(R.string.player_pinch_zoom), checked = settings.gestureZoomEnabled) { viewModel.setGestureZoomEnabled(!settings.gestureZoomEnabled) }
+        SettingsRow(Icons.Outlined.SwapHoriz, stringResource(R.string.player_swap_sides), checked = settings.swapVolumeBrightnessSides) { viewModel.setSwapVolumeBrightnessSides(!settings.swapVolumeBrightnessSides) }
+        Text(stringResource(R.string.gesture_sensitivity), Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
+        Slider(settings.videoGestureSensitivity, viewModel::setVideoGestureSensitivity, valueRange = 0.5f..2f, modifier = Modifier.padding(horizontal = 20.dp))
     }
     if (appearance) BottomSheet({ appearance = false }) {
         Text("Choose theme", style = MaterialTheme.typography.headlineMedium, modifier = Modifier.padding(20.dp))
@@ -2092,19 +2297,20 @@ private fun GlobalSearch(
     playlistViewModel: PlaylistViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsState()
-    val playlistResults by playlistViewModel.searchResults.collectAsState()
+    val playlists by playlistViewModel.searchResults.collectAsState()
+    val playlistResults = if (state.query.kind == null && !state.query.favoritesOnly && state.query.text.isNotBlank()) playlists else emptyList()
+    LaunchedEffect(Unit) { viewModel.startSearch() }
     LaunchedEffect(state.query.text) { playlistViewModel.search(state.query.text) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxSize().imePadding().padding(horizontal = 16.dp)) {
         SearchBar(state.query.text, viewModel::search, onClose)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             item { FilterChip(selected = state.query.kind == null, onClick = { viewModel.filterSearch(kind = null) }, label = { Text("All") }) }
             item { FilterChip(selected = state.query.kind == MediaKind.AUDIO, onClick = { viewModel.filterSearch(kind = MediaKind.AUDIO) }, label = { Text("Audio") }) }
             item { FilterChip(selected = state.query.kind == MediaKind.VIDEO, onClick = { viewModel.filterSearch(kind = MediaKind.VIDEO) }, label = { Text("Video") }) }
             item { FilterChip(selected = state.query.favoritesOnly, onClick = { viewModel.filterSearch(favoritesOnly = !state.query.favoritesOnly) }, label = { Text("Favorites") }) }
-            item { FilterChip(selected = state.query.sort == LibrarySort.DATE_ADDED, onClick = { viewModel.filterSearch(recentlyAdded = true) }, label = { Text("Recently added") }) }
+            item { FilterChip(selected = state.query.sort == LibrarySort.DATE_ADDED, onClick = { viewModel.sort(if (state.query.sort == LibrarySort.DATE_ADDED) LibrarySort.TITLE else LibrarySort.DATE_ADDED, state.query.sort != LibrarySort.DATE_ADDED) }, label = { Text("Recently added") }) }
         }
-        if (state.query.text.isNotBlank()) {
-            LazyColumn(Modifier.fillMaxWidth().height(320.dp)) {
+        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                 items(playlistResults, key = { "playlist:${it.id}" }) { playlist ->
                     ListItem(
                         leadingContent = { Icon(Icons.AutoMirrored.Outlined.QueueMusic, null) },
@@ -2117,7 +2323,7 @@ private fun GlobalSearch(
                         },
                     )
                 }
-                val visibleResults = state.items.take(30)
+                val visibleResults = state.items
                 items(visibleResults, key = { it.id.value }) { result ->
                     SongRow(result, thumbnails, {
                         playback.playQueue(visibleResults, visibleResults.indexOf(result))
@@ -2125,8 +2331,10 @@ private fun GlobalSearch(
                         onClose()
                     })
                 }
-                if (!state.isLoading && state.items.isEmpty() && playlistResults.isEmpty()) item { EmptyState(title = "No results", detail = "Try a different title, artist, album, folder, filename, or playlist.") }
-            }
+                if (state.hasMore && !state.isLoading) item { TextButton({ viewModel.loadMore() }) { Text("Show more") } }
+                if (!state.isLoading && state.items.isEmpty() && playlistResults.isEmpty()) item {
+                    EmptyState(title = "No matching media", detail = "Try another filter or add files to your library.")
+                }
         }
     }
 }
@@ -2302,3 +2510,28 @@ internal fun androidx.media3.common.MediaItem.toDomain() = MediaItem(
 private fun HomeSection.label() = name.lowercase().replace('_', ' ').replaceFirstChar(Char::uppercase)
 
 private fun dev.vimivo.playback.ReplayGainMode.next() = dev.vimivo.playback.ReplayGainMode.entries[(ordinal + 1) % dev.vimivo.playback.ReplayGainMode.entries.size]
+
+@Composable
+internal fun LibraryActions(denied: Boolean, onAllow: () -> Unit, onFiles: () -> Unit, onFolder: () -> Unit) {
+    val padding = PaddingValues(horizontal = 12.dp)
+    FlowRow(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (denied) Button(onAllow, contentPadding = padding) { Text("Allow access") }
+        androidx.compose.material3.FilledTonalButton(onFiles, contentPadding = padding) {
+            if (!denied) {
+                Icon(Icons.Outlined.Add, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(if (denied) "Open files" else "Import files")
+        }
+        androidx.compose.material3.FilledTonalButton(onFolder, contentPadding = padding) {
+            if (!denied) {
+                Icon(Icons.Outlined.CreateNewFolder, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+            }
+            Text("Add folder")
+        }
+    }
+}

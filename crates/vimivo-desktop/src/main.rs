@@ -31,6 +31,27 @@ fn format_duration(millis: Option<i64>) -> String {
     }
 }
 
+fn format_sleep_remaining(seconds: u64) -> String {
+    let m = seconds / 60;
+    let s = seconds % 60;
+    if m >= 60 {
+        format!("🌙 {}:{:02}:{:02}", m / 60, m % 60, s)
+    } else {
+        format!("🌙 {:02}:{:02}", m, s)
+    }
+}
+
+const SPEED_STEPS: [f64; 6] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0];
+const SLEEP_PRESETS_SECS: [u64; 4] = [0, 15 * 60, 30 * 60, 60 * 60];
+
+fn format_speed(speed: f64) -> String {
+    if (speed - speed.round()).abs() < 0.01 {
+        format!("{:.1}x", speed)
+    } else {
+        format!("{}x", format!("{speed:.2}").trim_end_matches('0'))
+    }
+}
+
 fn current_epoch_seconds() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -146,9 +167,12 @@ fn main() -> Result<(), slint::PlatformError> {
     let ab_loop_ref = Rc::new(Mutex::new(AbLoop::new()));
 
     // 3. Populate media list in UI
-    let populate_list = {
+    let active_filter_ref = Rc::new(std::cell::Cell::new(0_i32));
+    let search_text_ref = Rc::new(std::cell::RefCell::new(String::new()));
+    let populate_list = Rc::new({
         let db_ref = Rc::clone(&db_ref);
         let queue_ref = Rc::clone(&queue_ref);
+        let active_filter_ref = Rc::clone(&active_filter_ref);
         let window_weak = main_window.as_weak();
 
         move |search: &str| {
@@ -156,6 +180,12 @@ fn main() -> Result<(), slint::PlatformError> {
                 let db = db_ref.lock().unwrap();
                 let mut q = LibraryQuery::default();
                 q.text = search.to_string();
+                match active_filter_ref.get() {
+                    1 => q.kind = Some(vimivo_core::model::MediaKind::Audio),
+                    2 => q.kind = Some(vimivo_core::model::MediaKind::Video),
+                    3 => q.favorites_only = true,
+                    _ => {}
+                }
 
                 if let Ok(page) = db.query_media_items(&q) {
                     let mut queue = queue_ref.lock().unwrap();
@@ -185,7 +215,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             }
         }
-    };
+    });
 
     populate_list("");
 
@@ -329,9 +359,68 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     {
-        let populate = populate_list;
+        let populate = Rc::clone(&populate_list);
+        let search_ref = Rc::clone(&search_text_ref);
         main_window.on_search_changed(move |text| {
-            populate(text.as_str());
+            let value = text.to_string();
+            *search_ref.borrow_mut() = value.clone();
+            populate(value.as_str());
+        });
+    }
+
+    {
+        let populate = Rc::clone(&populate_list);
+        let filter_ref = Rc::clone(&active_filter_ref);
+        let search_ref = Rc::clone(&search_text_ref);
+        let weak = main_window.as_weak();
+        main_window.on_filter_selected(move |filter_idx| {
+            filter_ref.set(filter_idx);
+            if let Some(w) = weak.upgrade() {
+                w.set_active_filter(filter_idx);
+            }
+            populate(search_ref.borrow().as_str());
+        });
+    }
+
+    let speed_index = Rc::new(std::cell::Cell::new(2_usize)); // 1.0x default
+    {
+        let weak = main_window.as_weak();
+        let tx = player.tx.clone();
+        let speed_idx = Rc::clone(&speed_index);
+        main_window.on_speed_cycled(move || {
+            let next_idx = (speed_idx.get() + 1) % SPEED_STEPS.len();
+            speed_idx.set(next_idx);
+            let speed = SPEED_STEPS[next_idx];
+            let _ = tx.send(Control::Speed(speed));
+            if let Some(w) = weak.upgrade() {
+                w.set_speed_label(format_speed(speed).into());
+            }
+        });
+    }
+
+    let sleep_preset_idx = Rc::new(std::cell::Cell::new(0_usize));
+    let sleep_deadline_epoch = Rc::new(std::cell::Cell::new(None::<u64>));
+    {
+        let weak = main_window.as_weak();
+        let preset_idx = Rc::clone(&sleep_preset_idx);
+        let deadline = Rc::clone(&sleep_deadline_epoch);
+        main_window.on_sleep_timer_cycled(move || {
+            let next = (preset_idx.get() + 1) % SLEEP_PRESETS_SECS.len();
+            preset_idx.set(next);
+            let secs = SLEEP_PRESETS_SECS[next];
+            if secs == 0 {
+                deadline.set(None);
+                if let Some(w) = weak.upgrade() {
+                    w.set_sleep_timer_active(false);
+                    w.set_sleep_timer_label("Sleep".into());
+                }
+            } else {
+                deadline.set(Some(current_epoch_seconds() + secs));
+                if let Some(w) = weak.upgrade() {
+                    w.set_sleep_timer_active(true);
+                    w.set_sleep_timer_label(format_sleep_remaining(secs).into());
+                }
+            }
         });
     }
 
@@ -517,8 +606,22 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     {
         let weak = main_window.as_weak();
+        let deadline = Rc::clone(&sleep_deadline_epoch);
+        let preset_idx = Rc::clone(&sleep_preset_idx);
         main_window.on_refresh_player(move || {
             let Some(w) = weak.upgrade() else { return };
+            if let Some(end_epoch) = deadline.get() {
+                let now = current_epoch_seconds();
+                if now >= end_epoch {
+                    deadline.set(None);
+                    preset_idx.set(0);
+                    w.set_sleep_timer_active(false);
+                    w.set_sleep_timer_label("Sleep".into());
+                    let _ = player.tx.send(Control::Pause);
+                } else {
+                    w.set_sleep_timer_label(format_sleep_remaining(end_epoch - now).into());
+                }
+            }
             while let Ok(event) = player.rx.try_recv() {
                 match event {
                     Update::Error(error) => {
@@ -577,5 +680,14 @@ mod time_tests {
         ] {
             assert_eq!(super::format_duration(input), expected);
         }
+    }
+
+    #[test]
+    fn speed_and_sleep_labels_format_cleanly() {
+        assert_eq!(super::format_speed(1.0), "1.0x");
+        assert_eq!(super::format_speed(1.25), "1.25x");
+        assert_eq!(super::format_speed(1.5), "1.5x");
+        assert_eq!(super::format_sleep_remaining(900), "🌙 15:00");
+        assert_eq!(super::format_sleep_remaining(3665), "🌙 1:01:05");
     }
 }

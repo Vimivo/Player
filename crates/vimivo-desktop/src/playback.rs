@@ -101,8 +101,10 @@ impl Engine {
 pub enum Control {
     Open(String),
     Toggle,
+    Pause,
     Seek(f32),
     Volume(f32),
+    Speed(f64),
     Decoder(&'static str),
     Stop,
 }
@@ -141,7 +143,8 @@ impl Player {
             let mut seek_checks = 0u8;
             loop {
                 let msg = if active {
-                    commands.recv_timeout(Duration::from_millis(200))
+                    let poll_ms = if seek_checks > 0 { 50 } else { 120 };
+                    commands.recv_timeout(Duration::from_millis(poll_ms))
                 } else {
                     commands
                         .recv()
@@ -161,6 +164,10 @@ impl Player {
                         active = true;
                         engine.send(&["cycle", "pause"])
                     }
+                    Ok(Control::Pause) => {
+                        active = true;
+                        engine.send(&["set", "pause", "yes"])
+                    }
                     Ok(Control::Seek(n)) => {
                         // A paused player normally sleeps. Wake it until the new position settles.
                         active = true;
@@ -173,6 +180,9 @@ impl Player {
                     }
                     Ok(Control::Volume(v)) => {
                         engine.send(&["set", "volume", &v.clamp(0., 200.).to_string()])
+                    }
+                    Ok(Control::Speed(s)) => {
+                        engine.send(&["set", "speed", &s.clamp(0.25, 4.0).to_string()])
                     }
                     Ok(Control::Decoder(mode)) => engine.send(&["set", "hwdec", mode]),
                     Ok(Control::Stop) | Err(mpsc::RecvTimeoutError::Disconnected) => break,

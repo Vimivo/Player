@@ -1,0 +1,60 @@
+<!doctype html><meta charset="utf-8"><title>Vimivo store artwork</title>
+<style>body{background:#161823}canvas{max-width:45vw;vertical-align:top;margin:1%}</style>
+<body><script>
+const designs = [
+ ['play/feature',1024,500],['windows/box',1080,1080],['windows/poster',1440,2160],['windows/tile',300,300],
+ ['play/01-music',1080,1920,'Your music, in focus','music'],
+ ['play/02-video',1080,1920,'Watch at your pace','video'],
+ ['play/03-gestures',1080,1920,'Make gestures yours','gestures'],
+ ['play/04-speed',1080,1920,'Fine-tune playback','speed'],
+]
+const sources = null
+async function draw([name,w,h,caption,key]){
+ const im=new Image()
+ im.src=sources?sources[key||'logo']:(key?key+'.png':'../../brand/vimivo-icon-foreground-source.png')
+ if(!im.getAttribute('src')||im.src.endsWith('undefined')) return
+ await im.decode()
+ const c=document.createElement('canvas'); c.width=w;c.height=h
+ const g=c.getContext('2d',{alpha:false})
+ g.imageSmoothingQuality='high'
+ const text=(s,x,y,size,weight=700,color='#ffffff')=>{
+  g.font=weight+' '+size+'px "Helvetica Neue",Arial,sans-serif';g.textAlign='center';g.fillStyle=color;g.fillText(s,x,y,w*.91)
+ }
+ g.fillStyle='#070e24';g.fillRect(0,0,w,h)
+ function halo(x,y,r,color){
+  const glow=g.createRadialGradient(x,y,0,x,y,r);glow.addColorStop(0,color);glow.addColorStop(1,'transparent')
+  g.fillStyle=glow;g.fillRect(0,0,w,h)
+ }
+ halo(w*.1,h*.06,w*.86,'#123c6b');halo(w*.94,h*.87,w*.85,'#362588')
+ if(h>300){
+  g.save()
+  g.lineWidth=w*.00125
+  for(let i=0;i<55;i++){
+   g.beginPath();g.moveTo(-20,h*(.65+i*.004))
+   g.bezierCurveTo(.36*w,h*(1.23-i*.012),.69*w,h*(.23+i*.017),w+30,h*(.57+i*.006))
+   g.strokeStyle='hsla('+(182+i*1.65)+',100%,70%,.26)';g.stroke()
+  }
+  g.restore()
+ }
+ if(caption){
+  text(caption,w/2,169,88)
+  const k=Math.min(816/im.width,1600/im.height)
+  const iw=im.width*k,ih=im.height*k,x=(w-iw)/2,y=250
+  g.shadowColor='#020317aa';g.shadowBlur=60;g.shadowOffsetY=24
+  g.fillStyle='#97b5de';g.beginPath();g.roundRect(x-3,y-3,iw+6,ih+6,48);g.fill();g.shadowColor='transparent'
+  g.beginPath();g.roundRect(x,y,iw,ih,46);g.clip();g.drawImage(im,x,y,iw,ih)
+ }else if(w>h){
+  g.drawImage(im,92,78,335,335);text('Vimivo',646,256,112)
+  text('Music & Video Player',646,315,35,500,'#cceaff')
+ }else if(w===300){g.drawImage(im,0,0,w,h)}
+ else{
+  const size=w*.75
+  g.drawImage(im,(w-size)/2,h*.405-size/2,size,size)
+  text('Vimivo',w/2,h*.405+size*.57,w*.145)
+  if(h>w)text('Music & Video Player',w/2,h*.405+size*.70,w*.046,500,'#cceaff')
+ }
+ if(sources){const data=document.createElement('output');data.id=name;data.textContent=c.toDataURL().split(',')[1];document.body.appendChild(data)}
+ else document.body.appendChild(c)
+}
+(async()=>{for(const d of designs)await draw(d)})()
+</script>

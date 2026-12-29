@@ -215,6 +215,8 @@ internal object DesktopPlayerShortcuts {
         Key.Equals -> DesktopPlayerCommand.SPEED_RESET
         Key.A -> DesktopPlayerCommand.CYCLE_ASPECT_RATIO
         Key.D -> DesktopPlayerCommand.TOGGLE_DEINTERLACE
+        Key.L -> DesktopPlayerCommand.CYCLE_REPEAT
+        Key.R -> DesktopPlayerCommand.TOGGLE_SHUFFLE
         Key.I -> DesktopPlayerCommand.MEDIA_INFO
         else -> null
     }
@@ -222,6 +224,8 @@ internal object DesktopPlayerShortcuts {
     private fun shiftedVlc(key: Key): DesktopPlayerCommand? = when (key) {
         Key.DirectionLeft -> DesktopPlayerCommand.SEEK_BACK_MEDIUM
         Key.DirectionRight -> DesktopPlayerCommand.SEEK_FORWARD_MEDIUM
+        Key.E -> DesktopPlayerCommand.FRAME_STEP_BACKWARD
+        Key.L -> DesktopPlayerCommand.AB_LOOP
         Key.S -> DesktopPlayerCommand.SNAPSHOT
         else -> null
     }

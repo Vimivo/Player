@@ -3,6 +3,7 @@
 package dev.vimivo.platform.android.settings
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
@@ -33,13 +34,14 @@ import dev.vimivo.settings.VideoAspectPreference
 import dev.vimivo.settings.VideoRotationBehavior
 import dev.vimivo.core.model.LibrarySort
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore("vimivo_settings")
 
 class AndroidSettingsRepository(private val context: Context) : SettingsRepository {
-    override val settings: Flow<AppSettings> = context.dataStore.data.map { preferences ->
+    override val settings: Flow<AppSettings> = context.dataStore.data.map(::decode)
+
+    private fun decode(preferences: Preferences): AppSettings =
         AppSettings(
             themeMode = preferences[Keys.theme]
                 ?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() }
@@ -48,83 +50,87 @@ class AndroidSettingsRepository(private val context: Context) : SettingsReposito
             preferredEngine = preferences[Keys.engine]
                 ?.let { runCatching { PreferredEngine.valueOf(it.replace("LIBVLC", "LIBMPV")) }.getOrNull() }
                 ?: PreferredEngine.AUTOMATIC,
-            resumePlayback = preferences[Keys.resume] ?: true,
-            dynamicColor = preferences[Keys.dynamicColor] ?: true,
+            resumePlayback = preferences.value(Keys.resume, true),
+            dynamicColor = preferences.value(Keys.dynamicColor, true),
             accentColor = preferences.enum(Keys.accentColor, AccentColor.AURORA),
-            artworkBasedAccents = preferences[Keys.artworkBasedAccents] ?: true,
-            reduceAnimations = preferences[Keys.reduceAnimations] ?: false,
-            reduceTransparency = preferences[Keys.reduceTransparency] ?: false,
-            highContrast = preferences[Keys.highContrast] ?: false,
-            largerTouchTargets = preferences[Keys.largerTouchTargets] ?: false,
+            artworkBasedAccents = preferences.value(Keys.artworkBasedAccents, true),
+            reduceAnimations = preferences.value(Keys.reduceAnimations, false),
+            reduceTransparency = preferences.value(Keys.reduceTransparency, false),
+            highContrast = preferences.value(Keys.highContrast, false),
+            largerTouchTargets = preferences.value(Keys.largerTouchTargets, false),
             shuffleBehavior = preferences.enum(Keys.shuffleBehavior, ShuffleBehavior.REMEMBER),
             repeatBehavior = preferences.enum(Keys.repeatBehavior, RepeatBehavior.REMEMBER),
             musicResumeBehavior = preferences.enum(Keys.musicResumeBehavior, ResumeBehavior.ALWAYS),
             defaultLibrarySort = preferences.enum(Keys.defaultLibrarySort, LibrarySort.TITLE),
             libraryViewMode = preferences.enum(Keys.libraryViewMode, LibraryViewMode.LIST),
-            restoreQueue = preferences[Keys.restoreQueue] ?: true,
-            defaultVideoSpeed = preferences[Keys.defaultVideoSpeed] ?: 1f,
-            doubleTapSeekSeconds = preferences[Keys.doubleTapSeekSeconds] ?: 10,
-            videoGestureSensitivity = preferences[Keys.videoGestureSensitivity] ?: 1f,
+            restoreQueue = preferences.value(Keys.restoreQueue, true),
+            defaultVideoSpeed = preferences.value(Keys.defaultVideoSpeed, 1f),
+            doubleTapSeekSeconds = preferences.value(Keys.doubleTapSeekSeconds, 10),
+            videoGestureSensitivity = preferences.value(Keys.videoGestureSensitivity, 1f),
             videoRotationBehavior = preferences.enum(Keys.videoRotationBehavior, VideoRotationBehavior.FOLLOW_SYSTEM),
             videoResumeBehavior = preferences.enum(Keys.videoResumeBehavior, ResumeBehavior.ALWAYS),
             videoAspectPreference = preferences.enum(Keys.videoAspectPreference, VideoAspectPreference.FIT),
             decoderPreference = preferences.enum(Keys.decoderPreference, DecoderPreference.AUTOMATIC),
             preferredSubtitleLanguage = preferences[Keys.preferredSubtitleLanguage].orEmpty(),
             preferredAudioLanguage = preferences[Keys.preferredAudioLanguage].orEmpty(),
-            subtitlesEnabled = preferences[Keys.subtitlesEnabled] ?: false,
-            subtitleDelayMillis = preferences[Keys.subtitleDelayMillis] ?: 0,
-            audioDelayMillis = preferences[Keys.audioDelayMillis] ?: 0,
+            subtitlesEnabled = preferences.value(Keys.subtitlesEnabled, false),
+            subtitleDelayMillis = preferences.value(Keys.subtitleDelayMillis, 0),
+            audioDelayMillis = preferences.value(Keys.audioDelayMillis, 0),
             audioEnhancements = AudioEnhancementSettings(
-                enabled = preferences[Keys.eqEnabled] ?: false,
+                enabled = preferences.value(Keys.eqEnabled, false),
                 preset = preferences.enum(Keys.eqPreset, EqualizerPreset.FLAT),
                 bands = preferences[Keys.eqBands].toBands(),
-                bassStrength = preferences[Keys.bassStrength] ?: 0f,
-                trebleGainDb = preferences[Keys.trebleGain] ?: 0f,
-                preampDb = preferences[Keys.preamp] ?: 0f,
+                bassStrength = preferences.value(Keys.bassStrength, 0f),
+                trebleGainDb = preferences.value(Keys.trebleGain, 0f),
+                preampDb = preferences.value(Keys.preamp, 0f),
                 replayGainMode = preferences.enum(Keys.replayGain, ReplayGainMode.OFF),
-                monoDownmix = preferences[Keys.monoDownmix] ?: false,
+                monoDownmix = preferences.value(Keys.monoDownmix, false),
             ),
-            audioVisualizerEnabled = preferences[Keys.audioVisualizer] ?: true,
+            audioVisualizerEnabled = preferences.value(Keys.audioVisualizer, true),
             subtitleAppearance = SubtitleAppearance(
-                textSizeSp = preferences[Keys.subtitleTextSize] ?: 20f,
-                positionFraction = preferences[Keys.subtitlePosition] ?: 0.08f,
-                textColorArgb = preferences[Keys.subtitleTextColor] ?: 0xFFFFFFFF,
-                backgroundColorArgb = preferences[Keys.subtitleBackgroundColor] ?: 0x66000000,
+                textSizeSp = preferences.value(Keys.subtitleTextSize, 20f),
+                positionFraction = preferences.value(Keys.subtitlePosition, 0.08f),
+                textColorArgb = preferences.value(Keys.subtitleTextColor, 0xFFFFFFFF),
+                backgroundColorArgb = preferences.value(Keys.subtitleBackgroundColor, 0x66000000),
                 edgeStyle = preferences[Keys.subtitleEdgeStyle]
                     ?.let { runCatching { SubtitleEdgeStyle.valueOf(it) }.getOrNull() }
                     ?: SubtitleEdgeStyle.OUTLINE,
-                edgeColorArgb = preferences[Keys.subtitleEdgeColor] ?: 0xFF000000,
+                edgeColorArgb = preferences.value(Keys.subtitleEdgeColor, 0xFF000000),
             ),
             hiddenMediaBehavior = preferences.enum(Keys.hiddenMediaBehavior, HiddenMediaBehavior.HIDE),
-            autoReconnectStreams = preferences[Keys.autoReconnectStreams] ?: true,
+            autoReconnectStreams = preferences.value(Keys.autoReconnectStreams, true),
             homeSections = preferences[Keys.homeSections]
                 ?.split(',')
                 ?.mapNotNull { runCatching { HomeSection.valueOf(it) }.getOrNull() }
                 ?.takeIf(List<HomeSection>::isNotEmpty)
                 ?: HomeSection.entries,
-            gestureSeekEnabled = preferences[Keys.gestureSeekEnabled] ?: true,
-            gestureVolumeEnabled = preferences[Keys.gestureVolumeEnabled] ?: true,
-            gestureBrightnessEnabled = preferences[Keys.gestureBrightnessEnabled] ?: true,
-            gestureZoomEnabled = preferences[Keys.gestureZoomEnabled] ?: true,
-            swapVolumeBrightnessSides = preferences[Keys.swapVolumeBrightnessSides] ?: false,
-            nightModeDimFraction = preferences[Keys.nightModeDimFraction] ?: 0f,
-            pauseOnHeadsetUnplug = preferences[Keys.pauseOnHeadsetUnplug] ?: true,
-            resumeOnHeadsetReconnect = preferences[Keys.resumeOnHeadsetReconnect] ?: false,
-            sortAscending = preferences[Keys.sortAscending] ?: true,
-            hiddenFolders = preferences[Keys.hiddenFolders] ?: emptySet(),
-            showHiddenFolders = preferences[Keys.showHiddenFolders] ?: false,
+            doubleTapPlayEnabled = preferences.value(Keys.doubleTapPlayEnabled, true),
+            doubleTapSeekEnabled = preferences.value(Keys.doubleTapSeekEnabled, true),
+            gestureSpeedEnabled = preferences.value(Keys.gestureSpeedEnabled, true),
+            holdSpeedEnabled = preferences.value(Keys.holdSpeedEnabled, true),
+            gestureSeekEnabled = preferences.value(Keys.gestureSeekEnabled, true),
+            gestureVolumeEnabled = preferences.value(Keys.gestureVolumeEnabled, true),
+            gestureBrightnessEnabled = preferences.value(Keys.gestureBrightnessEnabled, true),
+            gestureZoomEnabled = preferences.value(Keys.gestureZoomEnabled, true),
+            swapVolumeBrightnessSides = preferences.value(Keys.swapVolumeBrightnessSides, false),
+            nightModeDimFraction = preferences.value(Keys.nightModeDimFraction, 0f),
+            pauseOnHeadsetUnplug = preferences.value(Keys.pauseOnHeadsetUnplug, true),
+            resumeOnHeadsetReconnect = preferences.value(Keys.resumeOnHeadsetReconnect, false),
+            sortAscending = preferences.value(Keys.sortAscending, true),
+            hiddenFolders = preferences.value(Keys.hiddenFolders, emptySet()),
+            showHiddenFolders = preferences.value(Keys.showHiddenFolders, false),
             privateFolderPinHash = preferences[Keys.privateFolderPinHash]?.takeIf { it.isNotBlank() },
-            appLanguage = preferences[Keys.appLanguage] ?: "system",
-            subtitleEncoding = preferences[Keys.subtitleEncoding] ?: "auto",
+            appLanguage = preferences.value(Keys.appLanguage, "system"),
+            subtitleEncoding = preferences.value(Keys.subtitleEncoding, "auto"),
             deviceAudioProfiles = dev.vimivo.audio.DeviceAudioProfileCatalog.decode(
                 preferences[Keys.deviceAudioProfiles],
             ),
         )
-    }
 
     override suspend fun update(transform: (AppSettings) -> AppSettings) {
-        val updated = transform(settings.first())
         context.dataStore.edit { preferences ->
+            // Read and modify the same transaction so concurrent switch changes cannot overwrite one another.
+            val updated = transform(decode(preferences))
             preferences[Keys.theme] = updated.themeMode.name
             preferences[Keys.engine] = updated.preferredEngine.name
             preferences[Keys.resume] = updated.resumePlayback
@@ -173,6 +179,10 @@ class AndroidSettingsRepository(private val context: Context) : SettingsReposito
             preferences[Keys.homeSections] = updated.homeSections.joinToString(",", transform = HomeSection::name)
             preferences[Keys.hiddenMediaBehavior] = updated.hiddenMediaBehavior.name
             preferences[Keys.autoReconnectStreams] = updated.autoReconnectStreams
+            preferences[Keys.doubleTapPlayEnabled] = updated.doubleTapPlayEnabled
+            preferences[Keys.doubleTapSeekEnabled] = updated.doubleTapSeekEnabled
+            preferences[Keys.gestureSpeedEnabled] = updated.gestureSpeedEnabled
+            preferences[Keys.holdSpeedEnabled] = updated.holdSpeedEnabled
             preferences[Keys.gestureSeekEnabled] = updated.gestureSeekEnabled
             preferences[Keys.gestureVolumeEnabled] = updated.gestureVolumeEnabled
             preferences[Keys.gestureBrightnessEnabled] = updated.gestureBrightnessEnabled
@@ -244,6 +254,10 @@ class AndroidSettingsRepository(private val context: Context) : SettingsReposito
         val homeSections = stringPreferencesKey("home_sections")
         val hiddenMediaBehavior = stringPreferencesKey("hidden_media_behavior")
         val autoReconnectStreams = booleanPreferencesKey("auto_reconnect_streams")
+        val doubleTapPlayEnabled = booleanPreferencesKey("double_tap_play_enabled")
+        val doubleTapSeekEnabled = booleanPreferencesKey("double_tap_seek_enabled")
+        val gestureSpeedEnabled = booleanPreferencesKey("gesture_speed_enabled")
+        val holdSpeedEnabled = booleanPreferencesKey("hold_speed_enabled")
         val gestureSeekEnabled = booleanPreferencesKey("gesture_seek_enabled")
         val gestureVolumeEnabled = booleanPreferencesKey("gesture_volume_enabled")
         val gestureBrightnessEnabled = booleanPreferencesKey("gesture_brightness_enabled")
@@ -267,7 +281,9 @@ private fun String?.toBands(): List<EqualizerBand> = orEmpty().split(';').mapNot
     EqualizerBand(frequency.toIntOrNull() ?: return@mapNotNull null, gain.toFloatOrNull() ?: return@mapNotNull null)
 }
 
-private inline fun <reified T : Enum<T>> androidx.datastore.preferences.core.Preferences.enum(
-    key: androidx.datastore.preferences.core.Preferences.Key<String>,
+private inline fun <reified T : Enum<T>> Preferences.enum(
+    key: Preferences.Key<String>,
     fallback: T,
 ): T = get(key)?.let { value -> enumValues<T>().firstOrNull { it.name == value } } ?: fallback
+
+private fun <T> Preferences.value(key: Preferences.Key<T>, fallback: T): T = this[key] ?: fallback

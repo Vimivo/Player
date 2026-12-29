@@ -357,11 +357,16 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawTimeline(frame:
     }
     if (frame.showThumb) {
         drawCircle(
+            PlayerPalette.trackGlow,
+            THUMB_RADIUS.toPx() * 1.8f,
+            Offset(played, size.height / 2),
+        )
+        drawCircle(
             Color.Black.copy(alpha = 0.35f),
             THUMB_RADIUS.toPx() + 1f,
-            Offset(played, size.height / 2 + 1f)
+            Offset(played, size.height / 2 + 1f),
         )
-        drawCircle(PlayerPalette.trackPlayed, THUMB_RADIUS.toPx(), Offset(played, size.height / 2))
+        drawCircle(Color.White, THUMB_RADIUS.toPx(), Offset(played, size.height / 2))
     }
 }
 

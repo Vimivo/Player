@@ -85,6 +85,10 @@ data class AppSettings(
     val privateFolderPinHash: String? = null,
     val appLanguage: String = "system",
     val subtitleEncoding: String = "auto",
+    val doubleTapPlayEnabled: Boolean = true,
+    val doubleTapSeekEnabled: Boolean = true,
+    val gestureSpeedEnabled: Boolean = true,
+    val holdSpeedEnabled: Boolean = true,
     val deviceAudioProfiles: DeviceAudioProfileCatalog = DeviceAudioProfileCatalog(),
 )
 

@@ -249,6 +249,24 @@ class DesktopPlayerCommandsTest {
         assertEquals(2f, MpvCapabilities.forPlatform(dev.vimivo.desktop.platform.DesktopPlatform.LINUX).maxVolume)
     }
 
+    @Test
+    fun vlcHotkeyPresetCoversCorePowerUserBindings() {
+        val previous = DesktopPlayerShortcuts.preset
+        try {
+            DesktopPlayerShortcuts.preset = HotkeyPreset.VLC
+            assertEquals(DesktopPlayerCommand.CYCLE_REPEAT, DesktopPlayerShortcuts.resolve(Key.L, false, false, false, false))
+            assertEquals(DesktopPlayerCommand.TOGGLE_SHUFFLE, DesktopPlayerShortcuts.resolve(Key.R, false, false, false, false))
+            assertEquals(DesktopPlayerCommand.AB_LOOP, DesktopPlayerShortcuts.resolve(Key.L, true, false, false, false))
+            assertEquals(DesktopPlayerCommand.FRAME_STEP_BACKWARD, DesktopPlayerShortcuts.resolve(Key.E, true, false, false, false))
+            assertEquals(DesktopPlayerCommand.CYCLE_SUBTITLE_TRACK, DesktopPlayerShortcuts.resolve(Key.V, false, false, false, false))
+            assertEquals(DesktopPlayerCommand.CYCLE_AUDIO_TRACK, DesktopPlayerShortcuts.resolve(Key.B, false, false, false, false))
+            assertEquals(DesktopPlayerCommand.CYCLE_ASPECT_RATIO, DesktopPlayerShortcuts.resolve(Key.A, false, false, false, false))
+            assertEquals(DesktopPlayerCommand.SNAPSHOT, DesktopPlayerShortcuts.resolve(Key.S, true, false, false, false))
+        } finally {
+            DesktopPlayerShortcuts.preset = previous
+        }
+    }
+
     private fun loaded(position: Long = 0, duration: Long = 120_000, volume: Float = 1f, speed: Float = 1f) = PlaybackState(
         engine = EngineId.MPV,
         media = MediaItem(MediaId("m"), "file:///m.mkv", "Movie", kind = MediaKind.VIDEO),

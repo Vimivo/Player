@@ -26,7 +26,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CircleShape
@@ -42,6 +46,7 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -98,6 +103,18 @@ internal fun PlayerIconButton(
     )
 }
 
+@Composable
+private fun rememberTransportPressScale(emphasized: Boolean, pressed: Boolean): Float =
+    if (emphasized && !LocalReducedMotion.current) {
+        animateFloatAsState(
+            targetValue = if (pressed) 0.91f else 1f,
+            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+            label = "Transport press scale",
+        ).value
+    } else {
+        1f
+    }
+
 /** The look of [PlayerIconButton] without its click handling, for buttons with their own gestures. */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -126,6 +143,7 @@ internal fun PlayerIconFace(
     } else {
         null
     }
+    val pressScale = rememberTransportPressScale(emphasized, pressed)
     // A name appears after a short hover, so an icon never has to be guessed.
     TooltipArea(
         modifier = modifier,
@@ -140,6 +158,10 @@ internal fun PlayerIconFace(
         Box(
             Modifier
                 .size(size)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
                 .clip(shape)
                 .drawBehind { drawIconBackground(emphasized, focused, highlightAlpha?.value ?: highlight) }
                 .hoverable(interaction)
@@ -284,7 +306,7 @@ internal fun VimivoSlider(
     }
 }
 
-/** Volume: speaker icon (click mutes) and a 0–max slider with a stop mark at 100 % and amber boost above it. */
+/** Volume: speaker icon (click mutes), 0–max slider with 100% mark + amber boost above it, and live % readout. */
 @Composable
 internal fun PlayerVolumeControl(
     volume: Float,
@@ -295,20 +317,30 @@ internal fun PlayerVolumeControl(
     onVolume: (Float) -> Unit,
     onToggleMute: () -> Unit,
     onRelativeVolume: (Float) -> Unit,
-    sliderWidth: Dp = 96.dp,
+    sliderWidth: Dp = 84.dp,
 ) {
+    val percent = (volume * PERCENT).toInt()
+    val boosted = percent > PERCENT
     PlayerIconButton(if (volume == 0f) muteIcon else volumeIcon, label, onClick = onToggleMute)
     VimivoSlider(
         value = volume,
         onValueChange = onVolume,
         valueRange = 0f..maxVolume,
         label = label,
-        valueText = "${(volume * PERCENT).toInt()}%",
+        valueText = "$percent%",
         resetValue = 1f,
         boostFrom = if (maxVolume > 1f) 1f else null,
         keyStep = PlaybackControlPolicy.DEFAULT_VOLUME_STEP,
         onRelativeChange = onRelativeVolume,
         modifier = Modifier.size(width = sliderWidth, height = HIT_HEIGHT),
+    )
+    Text(
+        text = "$percent%",
+        color = if (boosted) PlayerPalette.boost else PlayerPalette.contentMuted,
+        style = TextStyle(fontSize = 11.sp, fontWeight = if (boosted) FontWeight.SemiBold else FontWeight.Normal, fontFeatureSettings = "tnum"),
+        maxLines = 1,
+        softWrap = false,
+        modifier = Modifier.padding(start = 6.dp).widthIn(min = 32.dp),
     )
 }
 

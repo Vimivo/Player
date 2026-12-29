@@ -94,6 +94,10 @@ class SettingsViewModel(
     fun setDefaultSort(value: LibrarySort) = update { it.copy(defaultLibrarySort = value) }
     fun setQueueRestoration(enabled: Boolean) = update { it.copy(restoreQueue = enabled) }
     fun setDefaultVideoSpeed(value: Float) = update { it.copy(defaultVideoSpeed = value.coerceIn(0.25f, 4f)) }
+    fun setDoubleTapPlayEnabled(enabled: Boolean) = update { it.copy(doubleTapPlayEnabled = enabled) }
+    fun setDoubleTapSeekEnabled(enabled: Boolean) = update { it.copy(doubleTapSeekEnabled = enabled) }
+    fun setGestureSpeedEnabled(enabled: Boolean) = update { it.copy(gestureSpeedEnabled = enabled) }
+    fun setHoldSpeedEnabled(enabled: Boolean) = update { it.copy(holdSpeedEnabled = enabled) }
     fun setGestureSeekEnabled(enabled: Boolean) = update { it.copy(gestureSeekEnabled = enabled) }
     fun setGestureVolumeEnabled(enabled: Boolean) = update { it.copy(gestureVolumeEnabled = enabled) }
     fun setGestureBrightnessEnabled(enabled: Boolean) = update { it.copy(gestureBrightnessEnabled = enabled) }

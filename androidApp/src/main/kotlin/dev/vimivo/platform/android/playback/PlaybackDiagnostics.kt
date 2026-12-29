@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** Process-local, read-mostly bridge for engine details not represented by MediaController. */
 class PlaybackDiagnostics {
+    internal val meter = PcmMeter()
     private val mutableState = MutableStateFlow(PlaybackState())
     private val mutableAudio = MutableStateFlow(
         AudioEnhancementState(AudioEnhancementCapabilities(limitation = "No active playback engine")),
@@ -98,6 +99,10 @@ class PlaybackDiagnostics {
     fun applyVideoAdjustments(adjustments: VideoAdjustments): Result<Unit> =
         manager?.activeEngine?.value?.applyVideoAdjustments(adjustments)
             ?: Result.failure(IllegalStateException("Playback service is unavailable"))
+
+    fun jumpSubtitle(forward: Boolean): Result<Unit> =
+        (manager?.activeEngine?.value as? LibmpvPlayerEngine)?.jumpSubtitle(forward)
+            ?: Result.failure(IllegalStateException("Subtitle seeking requires the libmpv decoder"))
 
     fun frameStep(forward: Boolean): Result<Unit> = manager?.activeEngine?.value?.frameStep(forward)
         ?: Result.failure(IllegalStateException("Playback service is unavailable"))
