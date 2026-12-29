@@ -476,8 +476,12 @@ private fun desktopApplication(
                 withFrameNanos { }
                 StartupTrace.mark("interactive")
             }
-            LaunchedEffect(window, libraryState.themeMode) {
-                if (libraryState.themeMode != ThemeMode.LIGHT) DesktopWindowChrome.applyDark(window)
+            val isSystemDark = androidx.compose.foundation.isSystemInDarkTheme()
+            LaunchedEffect(window, libraryState.themeMode, isSystemDark) {
+                val darkChrome = libraryState.themeMode == ThemeMode.DARK ||
+                    libraryState.themeMode == ThemeMode.AMOLED ||
+                    (libraryState.themeMode == ThemeMode.SYSTEM && isSystemDark)
+                if (darkChrome) DesktopWindowChrome.applyDark(window)
             }
             LaunchedEffect(window) {
                 window.minimumSize = java.awt.Dimension(

@@ -40,7 +40,7 @@ private data class AccentPalette(
 
 private fun accentPaletteFor(accent: AccentColor, dark: Boolean): AccentPalette = if (dark) {
     when (accent) {
-        AccentColor.AURORA -> AccentPalette(VimivoColors.NeonCyan, Color(0xFF00363D), Color(0xFF004E57), Color(0xFF9CF4FF))
+        AccentColor.AURORA -> AccentPalette(VimivoColors.NeonCyan, Color(0xFF04131D), Color(0xFF103147), Color(0xFFC5EEFF))
         AccentColor.VIOLET -> AccentPalette(Color(0xFFC4B5FD), Color(0xFF2E1065), Color(0xFF4C1D95), Color(0xFFEDE9FE))
         AccentColor.BLUE -> AccentPalette(Color(0xFF7DD3FC), Color(0xFF082F49), Color(0xFF0C4A6E), Color(0xFFE0F2FE))
         AccentColor.GREEN -> AccentPalette(Color(0xFF6EE7B7), Color(0xFF064E3B), Color(0xFF065F46), Color(0xFFD1FAE5))
@@ -49,7 +49,7 @@ private fun accentPaletteFor(accent: AccentColor, dark: Boolean): AccentPalette 
     }
 } else {
     when (accent) {
-        AccentColor.AURORA -> AccentPalette(VimivoColors.AuroraTeal, Color.White, Color(0xFFA0F2E9), Color(0xFF00201E))
+        AccentColor.AURORA -> AccentPalette(VimivoColors.AuroraTeal, Color.White, Color(0xFFD9F0FF), Color(0xFF06253A))
         AccentColor.VIOLET -> AccentPalette(Color(0xFF6C5CE7), Color.White, Color(0xFFE9E6FF), Color(0xFF211466))
         AccentColor.BLUE -> AccentPalette(Color(0xFF1769E0), Color.White, Color(0xFFD7E6FF), Color(0xFF001C4D))
         AccentColor.GREEN -> AccentPalette(Color(0xFF087F5B), Color.White, Color(0xFFCFFAEA), Color(0xFF00291C))

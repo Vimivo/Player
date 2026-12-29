@@ -666,66 +666,79 @@ private fun PlayerControlBar(
             )
             TimeReadout(state, onIntent)
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-                PlayerVolumeControl(
-                    volume = playback.volume,
-                    maxVolume = state.maxVolume,
-                    muteIcon = Icons.AutoMirrored.Outlined.VolumeOff,
-                    volumeIcon = Icons.AutoMirrored.Outlined.VolumeUp,
-                    label = stringResource(Res.string.player_volume),
-                    onVolume = { onIntent(PlayerIntent.SetVolume(it)) },
-                    onToggleMute = { onIntent(PlayerIntent.Command(DesktopPlayerCommand.TOGGLE_MUTE)) },
-                    onRelativeVolume = adjustVolume,
-                )
-                Spacer(Modifier.width(8.dp))
-                QuickSpeedPill(playback.speed, onSetSpeed = { onIntent(PlayerIntent.SetSpeed(it)) })
-                if (sleepRemainingLabel != null) {
-                    Spacer(Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0x3D55CEFF),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x8855CEFF)),
-                        modifier = Modifier
-                            .pointerHoverIcon(PointerIcon.Hand)
-                            .clickable { onIntent(PlayerIntent.ToggleSleepTimer) },
-                    ) {
-                        Row(
-                            Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val compactBar = maxWidth < 780.dp
+            val tightBar = maxWidth < 620.dp
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                    PlayerVolumeControl(
+                        volume = playback.volume,
+                        maxVolume = state.maxVolume,
+                        muteIcon = Icons.AutoMirrored.Outlined.VolumeOff,
+                        volumeIcon = Icons.AutoMirrored.Outlined.VolumeUp,
+                        label = stringResource(Res.string.player_volume),
+                        onVolume = { onIntent(PlayerIntent.SetVolume(it)) },
+                        onToggleMute = { onIntent(PlayerIntent.Command(DesktopPlayerCommand.TOGGLE_MUTE)) },
+                        onRelativeVolume = adjustVolume,
+                        sliderWidth = if (tightBar) 48.dp else if (compactBar) 62.dp else 80.dp,
+                    )
+                    if (!tightBar) {
+                        Spacer(Modifier.width(8.dp))
+                        QuickSpeedPill(playback.speed, onSetSpeed = { onIntent(PlayerIntent.SetSpeed(it)) })
+                    }
+                    if (sleepRemainingLabel != null && !tightBar) {
+                        Spacer(Modifier.width(6.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color(0x3D55CEFF),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x8855CEFF)),
+                            modifier = Modifier
+                                .pointerHoverIcon(PointerIcon.Hand)
+                                .clickable { onIntent(PlayerIntent.ToggleSleepTimer) },
                         ) {
-                            Icon(Icons.Outlined.Bedtime, "Sleep timer", tint = Color(0xFF9BE7FF), modifier = Modifier.size(13.dp))
-                            Text(
-                                sleepRemainingLabel,
-                                color = Color(0xFF9BE7FF),
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                style = TextStyle(fontFeatureSettings = "tnum"),
-                            )
+                            Row(
+                                Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Outlined.Bedtime, "Sleep timer", tint = Color(0xFF9BE7FF), modifier = Modifier.size(13.dp))
+                                Text(
+                                    sleepRemainingLabel,
+                                    color = Color(0xFF9BE7FF),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                )
+                            }
                         }
                     }
+                    if (!compactBar) {
+                        Spacer(Modifier.width(6.dp))
+                        PlayerIconButton(Icons.Outlined.Stop, stringResource(Res.string.player_stop)) { onIntent(PlayerIntent.Stop) }
+                    }
                 }
-                Spacer(Modifier.width(6.dp))
-                PlayerIconButton(Icons.Outlined.Stop, stringResource(Res.string.player_stop)) { onIntent(PlayerIntent.Stop) }
-            }
-            PlayerTransport(
-                playing = playback.status == PlaybackStatus.Playing,
-                shuffle = state.queue.shuffleEnabled,
-                repeatMode = state.queue.repeatMode,
-                onIntent = onIntent,
-            )
-            Row(
-                Modifier.weight(1f),
-                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PlayerTools(
-                    state = state,
-                    engine = engine,
-                    commands = commands,
+                PlayerTransport(
+                    playing = playback.status == PlaybackStatus.Playing,
+                    shuffle = state.queue.shuffleEnabled,
+                    repeatMode = state.queue.repeatMode,
+                    compact = compactBar,
                     onIntent = onIntent,
                 )
+                Row(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(if (compactBar) 2.dp else 4.dp, Alignment.End),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlayerTools(
+                        state = state,
+                        engine = engine,
+                        commands = commands,
+                        compact = compactBar,
+                        onIntent = onIntent,
+                    )
+                }
             }
         }
         }
@@ -737,6 +750,7 @@ private fun PlayerTransport(
     playing: Boolean,
     shuffle: Boolean,
     repeatMode: QueueRepeatMode,
+    compact: Boolean = false,
     onIntent: (PlayerIntent) -> Unit,
 ) {
     val repeatIcon = if (repeatMode == QueueRepeatMode.ONE) Icons.Outlined.RepeatOne else Icons.Outlined.Repeat
@@ -746,13 +760,15 @@ private fun PlayerTransport(
         QueueRepeatMode.ONE -> "Repeat: One (R)"
     }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        PlayerIconButton(
-            Icons.Outlined.Shuffle,
-            if (shuffle) "Shuffle: On (S)" else "Shuffle: Off (S)",
-            selected = shuffle,
-            size = 30.dp,
-            iconSize = 16.dp,
-        ) { onIntent(PlayerIntent.Command(DesktopPlayerCommand.TOGGLE_SHUFFLE)) }
+        if (!compact) {
+            PlayerIconButton(
+                Icons.Outlined.Shuffle,
+                if (shuffle) "Shuffle: On (S)" else "Shuffle: Off (S)",
+                selected = shuffle,
+                size = 30.dp,
+                iconSize = 16.dp,
+            ) { onIntent(PlayerIntent.Command(DesktopPlayerCommand.TOGGLE_SHUFFLE)) }
+        }
         PlayerIconButton(Icons.Outlined.SkipPrevious, stringResource(Res.string.player_previous)) {
             onIntent(PlayerIntent.Previous)
         }
@@ -766,13 +782,15 @@ private fun PlayerTransport(
         PlayerIconButton(Icons.Outlined.SkipNext, stringResource(Res.string.player_next)) {
             onIntent(PlayerIntent.Next)
         }
-        PlayerIconButton(
-            repeatIcon,
-            repeatLabel,
-            selected = repeatMode != QueueRepeatMode.OFF,
-            size = 30.dp,
-            iconSize = 16.dp,
-        ) { onIntent(PlayerIntent.Command(DesktopPlayerCommand.CYCLE_REPEAT)) }
+        if (!compact) {
+            PlayerIconButton(
+                repeatIcon,
+                repeatLabel,
+                selected = repeatMode != QueueRepeatMode.OFF,
+                size = 30.dp,
+                iconSize = 16.dp,
+            ) { onIntent(PlayerIntent.Command(DesktopPlayerCommand.CYCLE_REPEAT)) }
+        }
     }
 }
 
@@ -781,6 +799,7 @@ private fun PlayerTools(
     state: PlayerState,
     engine: MpvPlayerEngine,
     commands: DesktopPlayerCommandExecutor,
+    compact: Boolean = false,
     onIntent: (PlayerIntent) -> Unit,
 ) {
     val config = state.toolbarConfig
@@ -792,7 +811,7 @@ private fun PlayerTools(
 
     if (video) {
         QuickSubtitleMenuButton(state, engine, commands, onIntent)
-        QuickAudioTrackMenuButton(state, engine, commands, onIntent)
+        if (!compact) QuickAudioTrackMenuButton(state, engine, commands, onIntent)
     }
     PlayerIconButton(
         Icons.AutoMirrored.Outlined.QueueMusic,
@@ -802,8 +821,10 @@ private fun PlayerTools(
         onIntent(PlayerIntent.ShowPanel(if (state.panel == PlayerPanel.PLAYLIST) null else PlayerPanel.PLAYLIST))
     }
     val paletteShortcut = remember { if (DesktopPlatform.detect() == DesktopPlatform.MACOS) "⌘K" else "Ctrl+K" }
-    PlayerIconButton(Icons.Outlined.Search, "Command Palette ($paletteShortcut)") {
-        onIntent(PlayerIntent.ToggleCommandPalette)
+    if (!compact) {
+        PlayerIconButton(Icons.Outlined.Search, "Command Palette ($paletteShortcut)") {
+            onIntent(PlayerIntent.ToggleCommandPalette)
+        }
     }
     if (config.showAudioOnly && video) {
         PlayerIconButton(
@@ -1028,6 +1049,8 @@ private fun QuickSpeedPill(speed: Float, onSetSpeed: (Float) -> Unit) {
                 color = if (isCustomSpeed) Color(0xFF9BE7FF) else Color.White,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false,
                 style = TextStyle(fontFeatureSettings = "tnum"),
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             )

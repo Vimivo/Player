@@ -228,7 +228,7 @@ internal fun DesktopPlaylistsPanel(
                             }
                         }
 
-                        // Compact, uncluttered action row
+                        // Primary action pills on header right
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Surface(
                                 onClick = { if (playlist.items.isNotEmpty()) onPlay(playlist.id) },
@@ -242,6 +242,8 @@ internal fun DesktopPlaylistsPanel(
                                     "Play",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                                 )
                             }
@@ -250,33 +252,39 @@ internal fun DesktopPlaylistsPanel(
                                     onClick = { onShufflePlay(playlist.id) },
                                     enabled = playlist.items.isNotEmpty(),
                                     shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-                                ) { Text("Shuffle") }
+                                ) { Text("Shuffle", maxLines = 1, softWrap = false) }
                             }
-                            if (onPlayNext != null) {
-                                TextButton(
-                                    onClick = { onPlayNext(playlist.id) },
-                                    enabled = playlist.items.isNotEmpty(),
-                                ) { Text("Play Next") }
+                        }
+                    }
+
+                    // Responsive secondary playlist actions (wraps cleanly on narrow windows, never crushes title!)
+                    androidx.compose.foundation.layout.FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (onPlayNext != null) {
+                            TextButton(
+                                onClick = { onPlayNext(playlist.id) },
+                                enabled = playlist.items.isNotEmpty(),
+                            ) { Text("Play Next") }
+                        }
+                        if (onAddToQueue != null) {
+                            TextButton(
+                                onClick = { onAddToQueue(playlist.id) },
+                                enabled = playlist.items.isNotEmpty(),
+                            ) { Text("+ Queue") }
+                        }
+                        TextButton(onClick = { renamingId = if (renamingId == playlist.id) null else playlist.id }) {
+                            Text("Rename")
+                        }
+                        TextButton(onClick = { onDuplicate(playlist.id) }) { Text("Duplicate") }
+                        if (onExportM3u != null) {
+                            TextButton(onClick = { saveM3uFile(playlist.name)?.let { file -> onExportM3u(playlist.id, file) } }) {
+                                Text("Export")
                             }
-                            if (onAddToQueue != null) {
-                                OutlinedButton(
-                                    onClick = { onAddToQueue(playlist.id) },
-                                    enabled = playlist.items.isNotEmpty(),
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
-                                ) { Text("+ Queue") }
-                            }
-                            TextButton(onClick = { renamingId = if (renamingId == playlist.id) null else playlist.id }) {
-                                Text("Rename")
-                            }
-                            TextButton(onClick = { onDuplicate(playlist.id) }) { Text("Duplicate") }
-                            if (onExportM3u != null) {
-                                TextButton(onClick = { saveM3uFile(playlist.name)?.let { file -> onExportM3u(playlist.id, file) } }) {
-                                    Text("Export")
-                                }
-                            }
-                            TextButton(onClick = { pendingDelete = playlist.id }) {
-                                Text("Delete", color = colors.error)
-                            }
+                        }
+                        TextButton(onClick = { pendingDelete = playlist.id }) {
+                            Text("Delete", color = colors.error)
                         }
                     }
 
