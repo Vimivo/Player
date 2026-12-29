@@ -207,7 +207,12 @@ internal enum class DragMode {
 /** Transient overlay shown while a gesture or quick action is in progress. */
 private sealed interface GestureFeedback {
     data class Seek(val targetMillis: Long, val deltaMillis: Long, val durationMillis: Long) : GestureFeedback
-    data class Level(val icon: ImageVector, val label: String, val fraction: Float) : GestureFeedback
+    data class Level(
+        val icon: ImageVector,
+        val percent: Int,
+        val fraction: Float,
+        val isVolume: Boolean,
+    ) : GestureFeedback
     data class Message(val icon: ImageVector?, val text: String) : GestureFeedback
 }
 
@@ -598,9 +603,10 @@ fun AdvancedVideoPlayer(
                                             level = (level - delta.y / size.height * 1.4f * settings.videoGestureSensitivity).coerceIn(0.01f, 1f)
                                             activity?.setWindowBrightness(level)
                                             feedback = GestureFeedback.Level(
-                                                if (level < 0.4f) Icons.Rounded.BrightnessLow else Icons.Rounded.BrightnessHigh,
-                                                "Brightness ${(level * 100).roundToInt()}%",
-                                                level,
+                                                icon = if (level < 0.4f) Icons.Rounded.BrightnessLow else Icons.Rounded.BrightnessHigh,
+                                                percent = (level * 100).roundToInt(),
+                                                fraction = level,
+                                                isVolume = false,
                                             )
                                         }
                                         DragMode.VOLUME -> {
@@ -617,9 +623,10 @@ fun AdvancedVideoPlayer(
                                                 lastBoost = boost
                                             }
                                             feedback = GestureFeedback.Level(
-                                                if (steps == 0) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
-                                                "Volume ${(level * 100).roundToInt()}%",
-                                                level / AndroidAudioEnhancementController.MAX_BOOST,
+                                                icon = if (steps == 0) Icons.AutoMirrored.Rounded.VolumeOff else Icons.AutoMirrored.Rounded.VolumeUp,
+                                                percent = (level * 100).roundToInt(),
+                                                fraction = level / AndroidAudioEnhancementController.MAX_BOOST,
+                                                isVolume = true,
                                             )
                                         }
                                         else -> Unit
@@ -703,7 +710,7 @@ fun AdvancedVideoPlayer(
                 }
             }
             if (doubleTapSide != 0) DoubleTapSeekIndicator(doubleTapSide, doubleTapTotalSeconds)
-            feedback?.let { GestureFeedbackHud(it, Modifier.align(Alignment.TopCenter).safeDrawingPadding().padding(top = 72.dp)) }
+            feedback?.let { GestureFeedbackOverlay(it) }
 
             if (nightModeDim > 0f) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = nightModeDim)))
@@ -1176,22 +1183,20 @@ private fun VideoSeekBar(
     val scrubbingMs = seekState.value.scrubMillis
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         if (scrubbingMs != null && player.durationMillis > 0) {
-            Surface(
-                shape = CircleShape,
-                color = Color(0xCC0D1829),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0x6679DEFF)),
-                modifier = Modifier.padding(bottom = 4.dp),
-            ) {
-                Text(
-                    text = "${dev.vimivo.playback.TimelineGeometry.clockLabel(scrubbingMs, player.durationMillis)} / ${formatVideoTime(player.durationMillis)}",
-                    color = Color.White,
-                    style = MaterialTheme.typography.labelMedium.copy(
-                        fontFeatureSettings = TABULAR_FIGURES,
-                        fontWeight = FontWeight.SemiBold,
+            Text(
+                text = "${dev.vimivo.playback.TimelineGeometry.clockLabel(scrubbingMs, player.durationMillis)} / ${formatVideoTime(player.durationMillis)}",
+                color = Color.White,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFeatureSettings = TABULAR_FIGURES,
+                    fontWeight = FontWeight.SemiBold,
+                    shadow = androidx.compose.ui.graphics.Shadow(
+                        color = Color(0xD9000000),
+                        offset = Offset(0f, 2f),
+                        blurRadius = 10f,
                     ),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                )
-            }
+                ),
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -1229,7 +1234,7 @@ private fun PlayerIconButton(
     description: String,
     enabled: Boolean = true,
     size: Int = 22,
-    glassBackdrop: Boolean = true,
+    glassBackdrop: Boolean = false,
     onClick: () -> Unit,
 ) {
     val reduced = dev.vimivo.ui.theme.LocalReducedTransparency.current
@@ -1316,98 +1321,150 @@ private fun PlayerPill(
     }
 }
 
+private val CinemaTextShadow = androidx.compose.ui.graphics.Shadow(
+    color = Color(0xE6000000),
+    offset = Offset(0f, 2f),
+    blurRadius = 12f,
+)
+
 @Composable
-private fun GestureFeedbackHud(feedback: GestureFeedback, modifier: Modifier) {
-    Surface(
-        modifier,
-        shape = RoundedCornerShape(22.dp),
-        color = Color(0xCC0B1322),
-        contentColor = Color.White,
-        border = androidx.compose.foundation.BorderStroke(
-            1.dp,
-            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.08f))),
-        ),
-        shadowElevation = 8.dp,
-    ) {
-        when (feedback) {
-            is GestureFeedback.Seek -> Column(Modifier.padding(horizontal = 28.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    formatVideoTime(feedback.targetMillis),
-                    style = MaterialTheme.typography.headlineMedium.copy(fontFeatureSettings = TABULAR_FIGURES),
+private fun ShadowedHudIcon(icon: ImageVector, tint: Color, size: androidx.compose.ui.unit.Dp) {
+    Box(contentAlignment = Alignment.Center) {
+        Icon(
+            icon,
+            null,
+            tint = Color(0x99000000),
+            modifier = Modifier.size(size).graphicsLayer { translationY = 2f },
+        )
+        Icon(icon, null, tint = tint, modifier = Modifier.size(size))
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.GestureFeedbackOverlay(feedback: GestureFeedback) {
+    val wide = LocalConfiguration.current.screenWidthDp >= 540
+    when (feedback) {
+        is GestureFeedback.Seek -> Column(
+            modifier = Modifier.align(Alignment.Center),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(
+                formatVideoTime(feedback.targetMillis),
+                style = MaterialTheme.typography.displaySmall.copy(
+                    fontFeatureSettings = TABULAR_FIGURES,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    shadow = CinemaTextShadow,
+                ),
+                color = Color.White,
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val isForward = feedback.deltaMillis >= 0
+                Text(
+                    (if (isForward) "+" else "−") + formatVideoTime(abs(feedback.deltaMillis)),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFeatureSettings = TABULAR_FIGURES,
+                        fontWeight = FontWeight.SemiBold,
+                        shadow = CinemaTextShadow,
+                    ),
+                    color = if (isForward) Color(0xFF55CEFF) else Color(0xFFFBBF24),
                 )
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val isForward = feedback.deltaMillis >= 0
-                    Surface(
-                        shape = RoundedCornerShape(6.dp),
-                        color = if (isForward) Color(0xFF064E3B) else Color(0xFF451A03),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, if (isForward) Color(0xFF059669) else Color(0xFFD97706)),
-                    ) {
-                        Text(
-                            (if (isForward) "+" else "−") + formatVideoTime(abs(feedback.deltaMillis)),
-                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = TABULAR_FIGURES),
-                            color = if (isForward) Color(0xFF34D399) else Color(0xFFF59E0B),
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                Text(
+                    "  /  ${formatVideoTime(feedback.durationMillis)}",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFeatureSettings = TABULAR_FIGURES,
+                        fontWeight = FontWeight.Medium,
+                        shadow = CinemaTextShadow,
+                    ),
+                    color = Color.White.copy(alpha = 0.80f),
+                )
+            }
+        }
+        is GestureFeedback.Level -> {
+            val isBoost = feedback.isVolume && feedback.percent > 100
+            val activeColor = when {
+                isBoost -> Color(0xFFFBBF24)
+                feedback.isVolume -> Color(0xFF55CEFF)
+                else -> Color.White
+            }
+            val edgeAlign = if (feedback.isVolume) Alignment.CenterEnd else Alignment.CenterStart
+            val sideInset = if (wide) 36.dp else 22.dp
+            Column(
+                modifier = Modifier
+                    .align(edgeAlign)
+                    .safeDrawingPadding()
+                    .padding(horizontal = sideInset),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                ShadowedHudIcon(feedback.icon, activeColor, 22.dp)
+                Spacer(Modifier.height(10.dp))
+                androidx.compose.foundation.Canvas(
+                    modifier = Modifier.width(6.dp).height(if (wide) 118.dp else 136.dp),
+                ) {
+                    val radius = androidx.compose.ui.geometry.CornerRadius(size.width / 2f, size.width / 2f)
+                    // Subtle dark halo behind the slim track keeps it legible on pure white scenes without any card box.
+                    drawRoundRect(
+                        color = Color(0x66000000),
+                        topLeft = Offset(-1.5f, -1.5f),
+                        size = androidx.compose.ui.geometry.Size(size.width + 3f, size.height + 3f),
+                        cornerRadius = radius,
+                    )
+                    drawRoundRect(
+                        color = Color.White.copy(alpha = 0.28f),
+                        cornerRadius = radius,
+                    )
+                    val filled = (size.height * feedback.fraction.coerceIn(0f, 1f))
+                    if (filled > 0f) {
+                        drawRoundRect(
+                            color = activeColor,
+                            topLeft = Offset(0f, size.height - filled),
+                            size = androidx.compose.ui.geometry.Size(size.width, filled),
+                            cornerRadius = radius,
                         )
                     }
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        formatVideoTime(feedback.durationMillis),
-                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = TABULAR_FIGURES),
-                        color = Color.White.copy(alpha = 0.65f),
-                    )
-                }
-            }
-            is GestureFeedback.Level -> {
-                val isVolume = feedback.label.startsWith("Volume", ignoreCase = true)
-                val isBoost = isVolume && feedback.fraction > 0.5f
-                val activeColor = when {
-                    isBoost -> Color(0xFFF59E0B) // Amber for soft-knee volume boost (> 100%)
-                    isVolume -> Color(0xFF38BDF8) // Cinema Blue for standard volume
-                    else -> Color(0xFF38BDF8)    // Cinema Blue for brightness
-                }
-                Column(Modifier.padding(horizontal = 24.dp, vertical = 18.dp).width(170.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(feedback.icon, null, Modifier.size(28.dp), tint = activeColor)
-                    Spacer(Modifier.height(10.dp))
-                    LinearProgressIndicator(
-                        progress = { feedback.fraction },
-                        modifier = Modifier.fillMaxWidth().height(5.dp),
-                        color = activeColor,
-                        trackColor = Color.White.copy(alpha = 0.20f),
-                        drawStopIndicator = {},
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(feedback.label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        if (isBoost) {
-                            Spacer(Modifier.width(6.dp))
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = Color(0xFF451A03),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFD97706)),
-                            ) {
-                                Text(
-                                    "BOOST",
-                                    color = Color(0xFFF59E0B),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                                )
-                            }
-                        }
+                    // Subtle 100% reference notch on Volume bar so normal vs boost range is immediately intuitive.
+                    if (feedback.isVolume) {
+                        val midY = size.height * 0.5f
+                        drawLine(
+                            color = Color(0xB3000000),
+                            start = Offset(0f, midY),
+                            end = Offset(size.width, midY),
+                            strokeWidth = 2f,
+                        )
                     }
                 }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "${feedback.percent}%",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFeatureSettings = TABULAR_FIGURES,
+                        fontWeight = FontWeight.SemiBold,
+                        shadow = CinemaTextShadow,
+                    ),
+                    color = if (isBoost) Color(0xFFFBBF24) else Color.White,
+                )
             }
-            is GestureFeedback.Message -> Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                feedback.icon?.let {
-                    Icon(it, null, Modifier.size(20.dp), tint = Color(0xFF38BDF8))
-                    Spacer(Modifier.width(8.dp))
-                }
-                Text(feedback.text, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        }
+        is GestureFeedback.Message -> Row(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .safeDrawingPadding()
+                .padding(top = if (wide) 22.dp else 32.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            feedback.icon?.let {
+                ShadowedHudIcon(it, Color(0xFF55CEFF), 19.dp)
+                Spacer(Modifier.width(7.dp))
             }
+            Text(
+                feedback.text,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontFeatureSettings = TABULAR_FIGURES,
+                    fontWeight = FontWeight.SemiBold,
+                    shadow = CinemaTextShadow,
+                ),
+                color = Color.White,
+            )
         }
     }
 }
@@ -1415,23 +1472,29 @@ private fun GestureFeedbackHud(feedback: GestureFeedback, modifier: Modifier) {
 @Composable
 private fun DoubleTapSeekIndicator(side: Int, seconds: Int) {
     val forward = side > 0
-    val accentColor = if (forward) Color(0xFF38BDF8) else Color(0xFFF59E0B)
     Box(Modifier.fillMaxSize(), contentAlignment = if (forward) Alignment.CenterEnd else Alignment.CenterStart) {
         Box(
-            Modifier.fillMaxHeight().fillMaxWidth(0.36f).background(
-                accentColor.copy(alpha = 0.12f),
+            Modifier.fillMaxHeight().fillMaxWidth(0.34f).background(
+                Color.White.copy(alpha = 0.08f),
                 if (forward) RoundedCornerShape(topStartPercent = 50, bottomStartPercent = 50) else RoundedCornerShape(topEndPercent = 50, bottomEndPercent = 50),
             ),
             contentAlignment = Alignment.Center,
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(if (forward) Icons.Rounded.FastForward else Icons.Rounded.FastRewind, null, tint = accentColor, modifier = Modifier.size(38.dp))
+                ShadowedHudIcon(
+                    if (forward) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
+                    Color.White,
+                    34.dp,
+                )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "${if (forward) "+" else "−"}$seconds s",
+                    "${if (forward) "+" else "−"}${seconds}s",
                     color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFeatureSettings = TABULAR_FIGURES,
+                        fontWeight = FontWeight.Bold,
+                        shadow = CinemaTextShadow,
+                    ),
                 )
             }
         }
