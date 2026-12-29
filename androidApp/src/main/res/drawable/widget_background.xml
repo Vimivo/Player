@@ -1,10 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
-<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
-    <gradient
-        android:angle="135"
-        android:startColor="#EB121B2B"
-        android:centerColor="#F20C1220"
-        android:endColor="#F5080D16" />
-    <corners android:radius="24dp" />
-    <stroke android:width="1dp" android:color="#387BE4FF" />
-</shape>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Translucent midnight Liquid Glass base -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="135"
+                android:startColor="#D6142238"
+                android:centerColor="#DE0D1728"
+                android:endColor="#E6080E1A" />
+            <corners android:radius="28dp" />
+        </shape>
+    </item>
+    <!-- Top convex Apple Liquid Glass light sheen -->
+    <item android:left="1dp" android:top="1dp" android:right="1dp" android:bottom="36dp">
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:startColor="#29FFFFFF"
+                android:centerColor="#0BFFFFFF"
+                android:endColor="#00FFFFFF" />
+            <corners android:radius="27dp" />
+        </shape>
+    </item>
+    <!-- Luminous specular frost rim -->
+    <item>
+        <shape android:shape="rectangle">
+            <solid android:color="@android:color/transparent" />
+            <corners android:radius="28dp" />
+            <stroke android:width="1dp" android:color="#4D9BE7FF" />
+        </shape>
+    </item>
+</layer-list>

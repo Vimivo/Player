@@ -19,6 +19,22 @@
         android:contentDescription="@null"
         android:src="@drawable/widget_square_scrim" />
 
+    <FrameLayout
+        android:layout_width="28dp"
+        android:layout_height="28dp"
+        android:layout_gravity="top|start"
+        android:layout_margin="10dp"
+        android:background="@drawable/widget_badge_pill">
+
+        <ImageView
+            android:layout_width="15dp"
+            android:layout_height="15dp"
+            android:layout_gravity="center"
+            android:contentDescription="@string/app_name"
+            android:src="@drawable/ic_launcher_monochrome"
+            android:tint="#FF7BE4FF" />
+    </FrameLayout>
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -62,6 +78,8 @@
             android:layout_height="40dp"
             android:background="@drawable/widget_play_circle"
             android:contentDescription="@string/play"
+            android:minWidth="0dp"
+            android:minHeight="0dp"
             android:padding="9dp"
             android:scaleType="fitCenter"
             android:src="@drawable/ic_widget_play" />

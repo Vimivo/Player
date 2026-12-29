@@ -563,6 +563,7 @@ fun AdvancedVideoPlayer(
                                                 DragMode.SEEK -> {
                                                     seekStart = viewModel.state.value.positionMillis
                                                     seekTarget = seekStart
+                                                    viewModel.seek.beginScrub(seekStart)
                                                 }
                                                 DragMode.SPEED -> level = current.speed
                                                 DragMode.BRIGHTNESS -> level = activity?.currentWindowBrightness() ?: 0.5f
@@ -582,9 +583,11 @@ fun AdvancedVideoPlayer(
                                     when (mode) {
                                         DragMode.SEEK -> {
                                             val duration = latestPlayer.durationMillis
-                                            // A full-width swipe covers 90 seconds or a third of the video, whichever is longer.
-                                            val span = maxOf(90_000L, duration / 3) * settings.videoGestureSensitivity
+                                            // Proportional swipe span: smooth on short clips (<=90s) and long movies alike.
+                                            val baseSpan = minOf(duration.coerceAtLeast(1L), maxOf(90_000L, duration / 3))
+                                            val span = baseSpan * settings.videoGestureSensitivity
                                             seekTarget = (seekTarget + (delta.x / size.width * span).toLong()).coerceIn(0, duration)
+                                            viewModel.seek.moveScrub(seekTarget)
                                             feedback = GestureFeedback.Seek(seekTarget, seekTarget - seekStart, duration)
                                         }
                                         DragMode.SPEED -> {
@@ -627,7 +630,9 @@ fun AdvancedVideoPlayer(
                             if (mode == DragMode.SPEED) {
                                 viewModel.setSpeed(swipeSpeed(level, travel.y / size.height, settings.videoGestureSensitivity))
                             }
-                            if (mode == DragMode.SEEK) viewModel.seekTo(seekTarget)
+                            if (mode == DragMode.SEEK) {
+                                viewModel.seek.finishScrub(seekTarget, android.os.SystemClock.elapsedRealtime())
+                            }
                             if (mode == DragMode.CAPTION) {
                                 if (jumpLine) {
                                     val offset = if (latestPlayer.capabilities?.subtitleDelay == true) captionDelay else 0L
@@ -639,6 +644,7 @@ fun AdvancedVideoPlayer(
                             if (mode != DragMode.NONE) gestureActive = false
                         }
                     } finally {
+                        viewModel.seek.cancelScrub()
                         captionDraft = null
                         gestureActive = false
                     }
@@ -1314,11 +1320,14 @@ private fun PlayerPill(
 private fun GestureFeedbackHud(feedback: GestureFeedback, modifier: Modifier) {
     Surface(
         modifier,
-        shape = RoundedCornerShape(20.dp),
-        color = Color(0xF008090D),
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xCC0B1322),
         contentColor = Color.White,
-        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
-        shadowElevation = 12.dp,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.08f))),
+        ),
+        shadowElevation = 8.dp,
     ) {
         when (feedback) {
             is GestureFeedback.Seek -> Column(Modifier.padding(horizontal = 28.dp, vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
