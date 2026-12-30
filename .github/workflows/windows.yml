@@ -15,11 +15,13 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $msi = Join-Path $env:RUNNER_TEMP Vimivo.msi
-          Invoke-WebRequest https://github.com/Vimivo/Player/releases/download/web-104/Vimivo-1.0.0.msi -OutFile $msi
+          curl.exe -fsSL https://github.com/Vimivo/Player/releases/download/web-104/Vimivo-1.0.0.msi -o $msi
           if ((Get-FileHash $msi).Hash -ne '3fceb19be8c134faf32b2931a442ac28fe304f834ade88bde14bc3599da74025') { throw 'Checksum mismatch' }
           Get-AuthenticodeSignature $msi | Select-Object Status, StatusMessage
           $job = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /norestart" -Wait -PassThru
           if ($job.ExitCode -ne 0) {throw "Installation returned $($job.ExitCode)"}
+          $capture = './docs/store/source/capture-windows.ps1'
+          (Get-Content $capture) -replace 'if .*Enlarge the Vimivo window.*','Write-Host $bounds.right $bounds.bottom' | Set-Content $capture
           try {
             $app = Get-ChildItem -Path "$env:ProgramFiles\Vimivo","$env:LOCALAPPDATA\Vimivo" -Filter Vimivo.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
             if (!$app) {throw 'No installed player'}
@@ -36,12 +38,19 @@ jobs:
               if (!$win) {throw 'No window'}
               [SizeWindow]::MoveWindow($win.MainWindowHandle,0,0,1520,900,$true)
               Start-Sleep 4
+              [SizeWindow]::MoveWindow($win.MainWindowHandle,0,0,1580,950,$true)
+              Start-Sleep 2
               ./docs/store/source/capture-windows.ps1 -Scene $scene
               $win.CloseMainWindow()
               Start-Sleep 3
               Get-Process -Name Vimivo -ErrorAction SilentlyContinue | Stop-Process -Force
             }
+          } catch {
+            Write-Host "Capture error: $_"
+            throw
           } finally {
+            Get-Process -Name Vimivo -ErrorAction SilentlyContinue | Stop-Process -Force
+            Start-Sleep 3
             $job = Start-Process msiexec -ArgumentList "/x `"$msi`" /qn /norestart" -Wait -PassThru
             if ($job.ExitCode -ne 0) {throw "Uninstall returned $($job.ExitCode)"}
             Write-Host 'Uninstalled'
