@@ -14,6 +14,8 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
+          if (Get-Command Set-DisplayResolution -ErrorAction SilentlyContinue) { Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction Continue }
+          $env:SKIKO_RENDER_API = 'SOFTWARE'
           $msi = Join-Path $env:RUNNER_TEMP Vimivo.msi
           curl.exe -fsSL https://github.com/Vimivo/Player/releases/download/web-104/Vimivo-1.0.0.msi -o $msi
           if ((Get-FileHash $msi).Hash -ne '3fceb19be8c134faf32b2931a442ac28fe304f834ade88bde14bc3599da74025') { throw 'Checksum mismatch' }
@@ -22,12 +24,15 @@ jobs:
           if ($job.ExitCode -ne 0) {throw "Installation returned $($job.ExitCode)"}
           $capture = './docs/store/source/capture-windows.ps1'
           (Get-Content $capture) -replace 'if .*Enlarge the Vimivo window.*','Write-Host $bounds.right $bounds.bottom' | Set-Content $capture
+          $original = Get-Content -Raw $capture
+          $original = $original.Replace('[DllImport("user32.dll")] public static extern bool IsIconic', '[DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref Bounds b); [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow(); [DllImport("user32.dll")] public static extern bool IsIconic')
+          $original | Set-Content $capture
           try {
             $app = Get-ChildItem -Path "$env:ProgramFiles\Vimivo","$env:LOCALAPPDATA\Vimivo" -Filter Vimivo.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
             if (!$app) {throw 'No installed player'}
             Get-AuthenticodeSignature $app.FullName | Select-Object Status, StatusMessage
             Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public class SizeWindow { [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr h,int x,int y,int w,int b,bool r); }'
-            foreach ($scene in 'audio','video','library') {
+            foreach ($scene in 'library','audio','video') {
               $media = @{audio='track2_lunar.mp3';video='video_landscape.mp4'}
               if ($media[$scene]) { Start-Process $app.FullName -ArgumentList ('"' + (Resolve-Path "testmedia/$($media[$scene])").Path + '"') } else {Start-Process $app.FullName}
               for ($i=0;$i -lt 35;$i++) {
@@ -40,7 +45,21 @@ jobs:
               Start-Sleep 4
               [SizeWindow]::MoveWindow($win.MainWindowHandle,0,0,1580,950,$true)
               Start-Sleep 2
+              Start-Sleep 4
               ./docs/store/source/capture-windows.ps1 -Scene $scene
+              $origin = New-Object VimivoCapture+Bounds
+              $size = New-Object VimivoCapture+Bounds
+              $hwnd = $win.MainWindowHandle
+              [VimivoCapture]::GetClientRect($hwnd,[ref]$size)
+              [VimivoCapture]::ClientToScreen($hwnd,[ref]$origin)
+              if ([VimivoCapture]::GetForegroundWindow() -eq $hwnd -and $origin.left -ge 0 -and $origin.top -ge 0) {
+                $bmp = [Drawing.Bitmap]::new($size.right,$size.bottom)
+                $g = [Drawing.Graphics]::FromImage($bmp)
+                $g.CopyFromScreen($origin.left,$origin.top,0,0,$bmp.Size)
+                $bmp.Save("$pwd/docs/store/windows/screen-$scene-client.png",[Drawing.Imaging.ImageFormat]::Png)
+                $g.Dispose()
+                $bmp.Dispose()
+              }
               $win.CloseMainWindow()
               Start-Sleep 3
               Get-Process -Name Vimivo -ErrorAction SilentlyContinue | Stop-Process -Force
